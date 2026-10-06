@@ -89,6 +89,9 @@ type PlayerCtx = {
   /** Drop the entry at the given position in the play order (no-op for the
    * currently playing one). */
   removeFromQueueAt: (orderPos: number) => void
+  /** Drop every queue entry of a track that no longer exists on the server. If
+   * it's the one playing, the next track takes over (or playback stops). */
+  dropTrack: (track: TrackKey) => void
   /** Jump playback to the given position in the play order. */
   jumpTo: (orderPos: number) => void
   /** The queue in play order — what's up next, top to bottom. */
@@ -97,7 +100,9 @@ type PlayerCtx = {
 
 const Ctx = createContext<PlayerCtx | null>(null)
 
-function trackKey(t: LibraryItem) {
+type TrackKey = Pick<LibraryItem, 'video_id' | 'codec' | 'bitrate'>
+
+function trackKey(t: TrackKey) {
   return `${t.video_id}/${t.codec}/${t.bitrate}`
 }
 
@@ -395,6 +400,35 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
     setIsPlaying(false)
     setPlaybackTime({ position: 0, duration: NaN })
   }, [])
+
+  const dropTrack = useCallback(
+    (track: TrackKey) => {
+      const k = trackKey(track)
+      const gone = new Set<number>()
+      queue.forEach((t, i) => {
+        if (trackKey(t) === k) gone.add(i)
+      })
+      if (gone.size === 0 || pos < 0) return
+      // Removed entries before the current one shift it back; a removed current
+      // hands over to whichever survivor now sits at its position.
+      const newPos = pos - order.slice(0, pos).filter((i) => gone.has(i)).length
+      const remap = new Map<number, number>()
+      queue.forEach((_, i) => {
+        if (!gone.has(i)) remap.set(i, remap.size)
+      })
+      const newOrder = order.filter((i) => !gone.has(i)).map((i) => remap.get(i)!)
+      if (newPos >= newOrder.length) {
+        stop()
+        return
+      }
+      // A paused player stays paused on the track that takes over.
+      if (gone.has(order[pos])) autoplayRef.current = !audioRef.current?.paused
+      setQueue(queue.filter((_, i) => !gone.has(i)))
+      setOrder(newOrder)
+      setPos(newPos)
+    },
+    [queue, order, pos, stop],
+  )
 
   // Stop playback the moment there's no session — on logout or when a 401
   // clears the user. Otherwise the <audio> element keeps streaming (and the
@@ -717,6 +751,7 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
       playNext,
       enqueue,
       removeFromQueueAt,
+      dropTrack,
       jumpTo,
       orderedQueue,
     }),
@@ -724,7 +759,7 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
       current, coverUrl, queue, index, pos, canGoNext, canGoPrev, isPlaying, isBuffering,
       shuffle, repeat, volume, setVolume,
       play, togglePlay, next, prev, stop, seek, toggleShuffle, cycleRepeat,
-      playNext, enqueue, removeFromQueueAt, jumpTo, orderedQueue,
+      playNext, enqueue, removeFromQueueAt, dropTrack, jumpTo, orderedQueue,
     ],
   )
 

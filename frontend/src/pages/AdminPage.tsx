@@ -7,6 +7,7 @@ import {
 import { AppHeader } from '@/shared/ui/AppHeader'
 import { ConfirmButton } from '@/shared/ui/ConfirmButton'
 import { api } from '@/shared/api/client'
+import { useAudioPlayer } from '@/features/player/AudioPlayerProvider'
 import { useMutationErrorToast } from '@/shared/lib/mutationError'
 import { countActive, useJobs } from '@/shared/api/useJobs'
 import { fmtDuration } from '@/shared/lib/format'
@@ -445,6 +446,7 @@ const TRACK_SORTS: { id: AdminTrackSort; label: string }[] = [
 
 function StorageView() {
   const queryClient = useQueryClient()
+  const { dropTrack } = useAudioPlayer()
   const [sort, setSort] = useState<AdminTrackSort>('largest')
 
   const q = useQuery({
@@ -468,7 +470,12 @@ function StorageView() {
       api.adminDeleteTrack(args.videoId, args.codec, args.bitrate, {
         force: args.force,
       }),
-    onSuccess: invalidate,
+    onSuccess: (_data, args) => {
+      dropTrack({ video_id: args.videoId, codec: args.codec, bitrate: args.bitrate })
+      // A hard delete cascades out of every library, playlist, mix and play
+      // history, so no cached list anywhere can be trusted to still be right.
+      queryClient.invalidateQueries()
+    },
     onError: useMutationErrorToast()('delete'),
   })
 

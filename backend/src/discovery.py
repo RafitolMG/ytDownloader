@@ -560,7 +560,7 @@ def _daily_mixes_impl(count: int, size: int, user: CurrentUser, nonce: int = 0):
     with _lineup_lock:
         hit = _lineup_cache.get(cache_key)
         if hit is not None and hit[0] == day_seed:
-            return _reconcile_downloaded(hit[1], user)
+            return _reconcile_with_catalog(hit[1], user)
     result = _build_daily_mixes(count, size, user, _roll_seed(day_seed, nonce))
     with _lineup_lock:
         _lineup_cache[cache_key] = (day_seed, result)
@@ -574,55 +574,64 @@ def _daily_mixes_impl(count: int, size: int, user: CurrentUser, nonce: int = 0):
         )
         for k in variants[:-_MAX_MIX_ROLLS]:
             _lineup_cache.pop(k, None)
-    return _reconcile_downloaded(result, user)
+    return _reconcile_with_catalog(result, user)
 
 
-def _reconcile_downloaded(result: dict, user: CurrentUser) -> dict:
-    """Promote any of a mix's `external` (not-yet-downloaded) suggestions that
-    have since been downloaded into its playable `tracks`.
+def _reconcile_with_catalog(result: dict, user: CurrentUser) -> dict:
+    """Bring a cached lineup in line with what's on the server right now: drop
+    tracks that have since been deleted, and promote `external` (not-yet-
+    downloaded) suggestions that have since been downloaded into `tracks`.
 
-    The lineup is cached for the whole day (see `_daily_mixes_impl`), so a track
-    downloaded from a mix's "download to play" list would otherwise stay stranded
-    in `external` — un-playable — until tomorrow's rebuild. Re-checking the
-    catalog on each serve is cheap (one indexed lookup) and keeps the mix stable
-    while still reflecting what's now on the server. Returns a copy; the cached
+    The lineup is cached for the whole day (see `_daily_mixes_impl`), so without
+    this an admin-deleted track keeps showing (and 404s on play), and a track
+    downloaded from a mix's "download to play" list stays stranded in `external`,
+    until tomorrow's rebuild. Re-checking the catalog on each serve is cheap (one
+    indexed lookup) and keeps the mix stable otherwise. Returns a copy; the cached
     lineup is never mutated."""
+    def key(t: dict) -> tuple:
+        return (t["video_id"], t["codec"], t["bitrate"])
+
     mixes = result.get("mixes") or []
+    track_ids = {t["video_id"] for m in mixes for t in m.get("tracks", [])}
     ext_ids = {
         e["video_id"]
         for m in mixes
         for e in m.get("external", [])
         if e.get("video_id")
     }
-    if not ext_ids:
+    if not track_ids and not ext_ids:
         return result
 
-    rows = db.list_catalog_by_video_ids(user.user_id, list(ext_ids))
+    rows = db.list_catalog_by_video_ids(user.user_id, list(track_ids | ext_ids))
+    live = {key(r) for r in rows}
     by_vid: dict[str, dict] = {}
     for r in rows:
+        if r["video_id"] not in ext_ids:
+            continue
         # One catalog row per video_id — prefer the copy already in most
         # libraries, then the newest download, so a re-encode doesn't shadow it.
         cur = by_vid.get(r["video_id"])
         if cur is None or (r.get("owner_count") or 0) > (cur.get("owner_count") or 0):
             by_vid[r["video_id"]] = r
-    if not by_vid:
+    deleted = any(key(t) not in live for m in mixes for t in m.get("tracks", []))
+    if not by_vid and not deleted:
         return result
 
     out = copy.deepcopy(result)
     for m in out["mixes"]:
-        have = {(t["video_id"], t["codec"], t["bitrate"]) for t in m["tracks"]}
+        m["tracks"] = [t for t in m["tracks"] if key(t) in live]
+        have = {key(t) for t in m["tracks"]}
         keep_external: list[dict] = []
         for e in m.get("external", []):
             row = by_vid.get(e.get("video_id"))
             if row is None:
                 keep_external.append(e)
                 continue
-            key = (row["video_id"], row["codec"], row["bitrate"])
-            if key not in have:
+            if key(row) not in have:
                 m["tracks"].append(row)
-                have.add(key)
+                have.add(key(row))
         m["external"] = keep_external
-        # Cover collage may have leaned on an external thumbnail that's now a
+        # The cover collage may show a deleted track or an external that's now a
         # track — recompute from the reconciled lists (tracks first).
         urls: list[str] = []
         for t in list(m["tracks"]) + list(m["external"]):
@@ -632,6 +641,7 @@ def _reconcile_downloaded(result: dict, user: CurrentUser) -> dict:
             if len(urls) >= 4:
                 break
         m["cover_urls"] = urls
+    out["mixes"] = [m for m in out["mixes"] if m["tracks"] or m["external"]]
     return out
 
 
