@@ -272,13 +272,23 @@ class _ProgressHub:
     subscriber's own event loop via call_soon_threadsafe, so no thread blocks.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, job_id: str | None = None) -> None:
         self._subs: dict[asyncio.Queue, asyncio.AbstractEventLoop] = {}
         self._lock = threading.Lock()
+        self._job_id = job_id
+        self._metadata: dict | None = None
+        self._terminal: dict | None = None
 
     def put(self, event: dict) -> None:
         with self._lock:
             items = list(self._subs.items())
+            kind = event.get("type")
+            if kind == "metadata":
+                self._metadata = event
+            elif kind in _TERMINAL_EVENTS:
+                self._terminal = event
+                if self._job_id:
+                    _remember_end(self._job_id, self._metadata, event)
         for q, loop in items:
             try:
                 loop.call_soon_threadsafe(q.put_nowait, event)
@@ -294,6 +304,42 @@ class _ProgressHub:
     def unsubscribe(self, q: asyncio.Queue) -> None:
         with self._lock:
             self._subs.pop(q, None)
+
+    def replay(self) -> tuple[dict | None, dict | None]:
+        with self._lock:
+            return self._metadata, self._terminal
+
+
+_TERMINAL_EVENTS = ("done", "error", "cancelled")
+
+# A job can finish before its client opens /ws/progress (a cached track, an
+# import where nothing matches), and most jobs drop their runtime entry when
+# they end. The DB row has the status but not the outcome (filename, import
+# tallies), so keep the last metadata + terminal event of recent jobs for late
+# subscribers.
+_ENDS_TTL_S = 900
+_ENDS_MAX = 256
+_recent_ends: dict[str, tuple[float, dict | None, dict]] = {}
+_recent_ends_lock = threading.Lock()
+
+
+def _remember_end(job_id: str, metadata: dict | None, terminal: dict) -> None:
+    now = time.monotonic()
+    with _recent_ends_lock:
+        _recent_ends[job_id] = (now, metadata, terminal)
+        if len(_recent_ends) > _ENDS_MAX:
+            for k in [k for k, (t, _, _) in _recent_ends.items() if now - t > _ENDS_TTL_S]:
+                del _recent_ends[k]
+            while len(_recent_ends) > _ENDS_MAX:
+                del _recent_ends[next(iter(_recent_ends))]
+
+
+def _recent_end(job_id: str) -> tuple[dict | None, dict | None]:
+    with _recent_ends_lock:
+        hit = _recent_ends.get(job_id)
+    if hit is None or time.monotonic() - hit[0] > _ENDS_TTL_S:
+        return None, None
+    return hit[1], hit[2]
 
 
 # job_id -> {"queue": _ProgressHub, "file_path": str | None, "tmp_dir": str}
@@ -600,7 +646,7 @@ def start_download(
     is_audio_file = is_audio_preset and body.as_file
 
     job_id = str(uuid.uuid4())
-    progress_queue: _ProgressHub = _ProgressHub()
+    progress_queue: _ProgressHub = _ProgressHub(job_id)
     # For library imports we don't need a tmp_dir at the job level — the
     # per-track downloader manages its own scratch space under LIBRARY_DIR.
     tmp_dir = None if is_audio_import else tempfile.mkdtemp(prefix="ytdl_")
@@ -909,7 +955,7 @@ def start_playlist_download(
         raise HTTPException(status_code=400, detail=safe_error(e))
 
     job_id = str(uuid.uuid4())
-    progress_queue: _ProgressHub = _ProgressHub()
+    progress_queue: _ProgressHub = _ProgressHub(job_id)
     # Zip flow stages everything in a tmp_dir; in-app flow writes straight
     # to LIBRARY_DIR via the per-track downloader and needs no scratch space.
     tmp_dir = tempfile.mkdtemp(prefix="ytdl_pl_") if body.as_file else None
@@ -1242,7 +1288,7 @@ def start_tracklist_import(
     codec, bitrate, ext = ytDownloaderFunctions.parse_audio_quality('mp3-320')
 
     job_id = str(uuid.uuid4())
-    progress_queue: _ProgressHub = _ProgressHub()
+    progress_queue: _ProgressHub = _ProgressHub(job_id)
     _jobs[job_id] = {"queue": progress_queue, "file_path": None, "tmp_dir": None}
     source = body.source
     db.create_job(
@@ -1450,14 +1496,30 @@ async def progress_ws(websocket: WebSocket, job_id: str):
     # queued behind the snapshot.
     row = db.get(job_id) or row
     await websocket.send_json({"type": "snapshot", "job": _public_job(row)})
+    metadata, terminal = hub.replay() if hub is not None else _recent_end(job_id)
+    if metadata is not None:
+        await websocket.send_json(metadata)
 
     # The DB row is the authority on whether the job is still running — not the
     # presence of a runtime entry. A finished file job keeps its entry until the
     # file is fetched (serve_file needs the path), and subscribing to its dead
     # hub used to hang the client until it gave up.
     if sub is None or row["status"] not in db.ACTIVE_STATUSES:
+        # The worker marks the row finished just before it publishes the
+        # terminal event, so it may still be on its way.
+        if terminal is None and sub is not None:
+            try:
+                while (event := await asyncio.wait_for(sub.get(), 2))["type"] not in _TERMINAL_EVENTS:
+                    pass
+                terminal = event
+            except TimeoutError:
+                pass
+        if terminal is None:
+            terminal = _recent_end(job_id)[1]
         if hub is not None and sub is not None:
             hub.unsubscribe(sub)
+        if terminal is not None:
+            await websocket.send_json(terminal)
         await websocket.close()
         return
 
@@ -1485,7 +1547,7 @@ async def progress_ws(websocket: WebSocket, job_id: str):
                 break
             event = getter.result()
             await websocket.send_json(event)
-            if event["type"] in ("done", "error", "cancelled"):
+            if event["type"] in _TERMINAL_EVENTS:
                 break
     except WebSocketDisconnect:
         pass

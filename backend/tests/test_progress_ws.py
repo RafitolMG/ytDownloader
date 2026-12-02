@@ -92,3 +92,26 @@ def test_ws_streams_published_events_end_to_end(monkeypatch):
                 assert ws.receive_json() == {"type": "done"}
     finally:
         routes._jobs.pop("job-x", None)
+
+
+def test_late_subscriber_gets_the_outcome_of_a_finished_job(monkeypatch):
+    """A job that ended before its client subscribed (and dropped its runtime
+    entry) still hands over its metadata and terminal event — the row alone
+    has no filename or import tallies."""
+    monkeypatch.setattr(config, "DEV_AUTH_BYPASS", True)
+    monkeypatch.setattr(
+        db, "get",
+        lambda jid: {"id": jid, "owner_id": "dev-user", "status": "done"} if jid == "job-late" else None,
+    )
+    hub = _ProgressHub("job-late")
+    hub.put({"type": "metadata", "title": "Mix"})
+    hub.put({"type": "done", "imported": 2})
+    routes._jobs.pop("job-late", None)
+    try:
+        with TestClient(routes.app) as client:
+            with client.websocket_connect("/ws/progress/job-late") as ws:
+                assert ws.receive_json()["type"] == "snapshot"
+                assert ws.receive_json() == {"type": "metadata", "title": "Mix"}
+                assert ws.receive_json() == {"type": "done", "imported": 2}
+    finally:
+        routes._recent_ends.pop("job-late", None)

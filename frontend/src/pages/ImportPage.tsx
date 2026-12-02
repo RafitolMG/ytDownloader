@@ -53,9 +53,17 @@ export default function ImportPage() {
     // dropped mid-import", which otherwise leaves the page stuck on progress
     // that will never advance (same guard as useCapture).
     let terminated = false
+    let snapshotStatus: string | null = null
     ws.onmessage = (ev) => {
       const d = JSON.parse(ev.data) as Record<string, unknown>
       switch (d.type) {
+        case 'snapshot': {
+          const job = d.job as Record<string, unknown>
+          snapshotStatus = (job.status as string) ?? null
+          if (job.playlist_title) setPlaylistName(job.playlist_title as string)
+          if (job.playlist_count) setTotal(job.playlist_count as number)
+          break
+        }
         case 'metadata':
           setPlaylistName((d.title as string) ?? null)
           setTotal((d.count as number) ?? 0)
@@ -111,6 +119,13 @@ export default function ImportPage() {
     ws.onclose = () => {
       if (wsRef.current === ws) wsRef.current = null
       if (terminated) return
+      // Finished before we subscribed and its outcome has expired server-side:
+      // the row still says how it ended.
+      if (snapshotStatus === 'done') {
+        setPct(100)
+        setPhase('done')
+        return
+      }
       // The import is still running server-side; we just can't follow it.
       setErrorMsg(
         (m) => m ?? 'lost connection — the import may still be running, check the queue',
