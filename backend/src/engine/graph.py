@@ -21,15 +21,16 @@ _WINDOW = 4
 _TOP_NEIGHBORS = 80
 
 
+# Tuned together with queue.Params (see there).
 @dataclass(frozen=True)
 class Weights:
     colisten: float = 0.55
-    playlist: float = 0.20
-    album: float = 0.12
+    playlist: float = 0.40
+    album: float = 0.25
     same_primary: float = 0.30
     shared_member: float = 0.22
     artist_colisten: float = 0.18
-    shrink: float = 1.5
+    shrink: float = 0.5
 
 
 DEFAULT = Weights()

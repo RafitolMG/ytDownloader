@@ -57,6 +57,18 @@ Offline replay on real history: train on plays before a cut date, then for
 every later session ask the engine for the next 20 tracks at each step and
 check whether the track actually played next (only first plays in a session
 that were listened through). Metrics: HR@10, HR@20, MRR, artist diversity in
-the top 10. Weights in `queue.Params` / `graph.Weights` were tuned on a
-validation window and checked on a later holdout window; see the numbers in
-the PR. Re-tune when the signals change — not by hand.
+the top 10. Weights in `queue.Params` / `graph.Weights` were tuned by
+coordinate search on a validation window (2026-09-01 → 09-20), with the
+diversity knobs picked under an artist-diversity floor of 0.55, then checked
+once on the later holdout window (372 transitions):
+
+| | HR@10 | HR@20 | MRR | artist div@10 |
+|---|---|---|---|---|
+| old auto-radio | 0.134 | 0.177 | 0.056 | 0.78 |
+| engine, hand-set weights | 0.207 | 0.355 | 0.085 | 0.60 |
+| engine, tuned (shipped) | 0.315 | 0.401 | 0.108 | 0.59 |
+| engine, tuned without the floor | 0.339 | 0.430 | 0.126 | 0.48 |
+
+The last row is more accurate but lets one artist fill half the queue; that
+mirrors how the history was listened to, not what a radio should do.
+Re-tune when the signals change — not by hand.

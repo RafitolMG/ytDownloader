@@ -26,21 +26,24 @@ from src.engine import taste as taste_mod
 from src.engine.model import Snapshot, snapshot
 
 
+# Tuned by offline replay (docs/engine.md): coordinate search on a validation
+# window, with the diversity terms chosen under an artist-diversity floor of
+# 0.55 so accuracy isn't bought with single-artist runs.
 @dataclass(frozen=True)
 class Params:
-    recency_decay: float = 0.6
+    recency_decay: float = 0.4
     max_context: int = 8
-    radio_seeds: int = 3
-    w_local: float = 1.0
-    w_radio: float = 0.9
-    w_taste: float = 0.35
+    radio_seeds: int = 1
+    w_local: float = 1.5
+    w_radio: float = 0.5
+    w_taste: float = 0.1
     w_skip_sim: float = 0.5
-    w_fatigue: float = 0.6
+    w_fatigue: float = 0.2
     w_recent_skip: float = 0.8
     w_jitter: float = 0.04
     diversity_artist: float = 0.25
-    diversity_redundancy: float = 0.12
-    artist_share: float = 0.3
+    diversity_redundancy: float = 0.3
+    artist_share: float = 0.45
     explore_every: int = 4
 
 
