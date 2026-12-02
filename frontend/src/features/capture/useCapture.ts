@@ -162,11 +162,13 @@ export function useCapture() {
       // mid-download disconnect, so the latter surfaces an error instead of
       // leaving the UI stuck on "downloading" forever.
       let terminated = false
+      let snapshotStatus: string | null = null
 
       ws.onmessage = (ev) => {
         const data = JSON.parse(ev.data) as WsEvent
         switch (data.type) {
           case 'snapshot':
+            snapshotStatus = data.job.status
             setStatus(data.job.status)
             setProgress(data.job.progress_pct)
             if (data.job.title) {
@@ -273,6 +275,14 @@ export function useCapture() {
         setErrorMsg('lost connection to backend')
       }
       ws.onclose = () => {
+        // Finished before we subscribed and its outcome has expired
+        // server-side: the row still says how it ended.
+        if (!terminated && snapshotStatus === 'done') {
+          setProgress(100)
+          setPhase('done')
+          queryClient.invalidateQueries({ queryKey: ['jobs'] })
+          return
+        }
         // A close without a preceding terminal event means the connection
         // dropped mid-download — don't leave the UI frozen on "downloading".
         if (!terminated) {

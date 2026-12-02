@@ -58,7 +58,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Seed from cache so we render signed-in immediately, even offline. whoami
   // below reconciles against the server once (if) the network answers.
   const [user, setUserState] = useState<AuthedUser | null>(readCachedUser)
-  const [loading, setLoading] = useState(true)
+  // With a cached user the app renders at once and whoami only reconciles
+  // (a rejected session still lands on /login via the 401 handler). Blocking
+  // on it cost a full round-trip before the first paint on every cold start.
+  const [loading, setLoading] = useState(() => readCachedUser() === null)
   const navigate = useNavigate()
   const queryClient = useQueryClient()
 
@@ -70,6 +73,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // Hydrate on mount — backend tells us if the session cookie is valid.
   useEffect(() => {
+    if (readCachedUser()) void ensureMediaToken()
     api
       .whoami()
       .then((u) => {
@@ -125,12 +129,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     navigate('/login', { replace: true })
   }, [navigate, setUser, queryClient])
 
-  // Wire the global 401 handler — when any API call gets a 401, redirect to /login.
+  // Wire the global 401 handler — when any API call gets a 401, redirect to
+  // /login, remembering where the user was (the startup session check 401s
+  // too, and would otherwise drop a deep link that RequireAuth preserved).
   useEffect(() => {
     setUnauthorizedHandler(() => {
       setUser(null)
       queryClient.clear()
-      navigate('/login', { replace: true })
+      const here = window.location.pathname + window.location.search
+      if (!here.startsWith('/login')) {
+        navigate('/login', { replace: true, state: { from: here } })
+      }
     })
     return () => setUnauthorizedHandler(null)
   }, [navigate, setUser, queryClient])

@@ -23,6 +23,7 @@ This is the curated, deduplicated improvement backlog for ytDownloader, distille
 - **Depends on:** —
 
 ### Auto-radio: keep playing related tracks when the queue ends
+- **Status:** done — session-aware continuation via `POST /api/queue/next`, see [engine.md](engine.md).
 - **Problem:** When a queue finishes, `advanceOrReshuffle()` in AudioPlayerProvider just stops (unless repeat='all'). The radio endpoint (routes.py:1246, `/api/catalog/radio/{video_id}`) already returns playable catalog tracks for any seed, but is only invoked from a context menu.
 - **Proposal:** Add an autoplay toggle (∞ glyph, persisted) to PlayerBar transport. When on and the queue hits its tail, fetch `api.radio(current.video_id)` and enqueue only the returned playable `db[]` tracks (externals ignored — no silent downloads). Guard loops by tracking seen video_ids; debounce so a burst of queue-ends doesn't stack yt-dlp `related()` calls.
 - **Files:** frontend/src/features/player/AudioPlayerProvider.tsx, frontend/src/features/player/PlayerBar.tsx, frontend/src/shared/api/client.ts

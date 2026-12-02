@@ -30,6 +30,9 @@ _DB_PATH = os.path.join(_DATA_DIR, "queue.db")
 # Thread-local connection so each worker thread gets its own handle.
 _local = threading.local()
 _write_lock = threading.Lock()
+# Bumped on every committed write so in-memory readers (the engine snapshot)
+# notice this process's changes immediately instead of waiting for a poll.
+generation = 0
 
 
 # ── Connection / schema ───────────────────────────────────────────────────────
@@ -78,11 +81,13 @@ def _get_conn() -> sqlite3.Connection:
 @contextmanager
 def _write() -> Iterator[sqlite3.Connection]:
     """Serialize writes across threads. SQLite handles concurrent readers."""
+    global generation
     conn = _get_conn()
     with _write_lock:
         try:
             yield conn
             conn.commit()
+            generation += 1
         except Exception:
             conn.rollback()
             raise
@@ -308,6 +313,34 @@ def _migrate_jobs_retry_inputs(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE jobs ADD COLUMN import_source TEXT")
 
 
+def _migrate_engine_tables(conn: sqlite3.Connection) -> None:
+    # `plays` only holds listens that passed the ~20s gate, so the engine never
+    # saw a skip. listen_events records how each track ended (complete / skip /
+    # partial) and in which context it was started. related_cache persists
+    # upstream radio lists across restarts so a YouTube outage degrades to stale
+    # recommendations instead of none.
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS listen_events (
+            user_id       TEXT NOT NULL,
+            video_id      TEXT NOT NULL,
+            at            TEXT NOT NULL,
+            listened_sec  REAL,
+            listened_frac REAL,
+            outcome       TEXT NOT NULL,
+            context       TEXT,
+            session_id    TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_listen_events_user_time ON listen_events(user_id, at);
+        CREATE TABLE IF NOT EXISTS related_cache (
+            seed       TEXT PRIMARY KEY,
+            fetched_at REAL NOT NULL,
+            payload    TEXT NOT NULL
+        );
+        """
+    )
+
+
 # (version, migration_fn) in apply order. Bump past `current` runs only the new ones.
 _MIGRATIONS: list[tuple[int, Any]] = [
     (1, _migrate_jobs_owner_id),
@@ -315,6 +348,7 @@ _MIGRATIONS: list[tuple[int, Any]] = [
     (3, _migrate_drop_track_likes),
     (4, _migrate_jobs_as_file),
     (5, _migrate_jobs_retry_inputs),
+    (6, _migrate_engine_tables),
 ]
 
 
@@ -1719,3 +1753,39 @@ def count_playlist_refs(video_id: str, codec: str, bitrate: str) -> int:
         (video_id, codec, bitrate),
     ).fetchone()
     return int(row["n"]) if row else 0
+
+
+# ── Listening feedback / upstream cache (engine) ───────────────────────────────
+
+LISTEN_OUTCOMES = ("complete", "skip", "partial")
+
+
+def record_listen(
+    user_id: str, video_id: str, *, listened_sec: float | None,
+    listened_frac: float | None, outcome: str, context: str | None,
+    session_id: str | None,
+) -> None:
+    with _write() as conn:
+        conn.execute(
+            "INSERT INTO listen_events (user_id, video_id, at, listened_sec,"
+            " listened_frac, outcome, context, session_id) VALUES (?,?,?,?,?,?,?,?)",
+            (user_id, video_id, _now(), listened_sec, listened_frac, outcome,
+             context, session_id),
+        )
+
+
+def related_cache_get(seed: str) -> tuple[float, str] | None:
+    row = _get_conn().execute(
+        "SELECT fetched_at, payload FROM related_cache WHERE seed = ?", (seed,)
+    ).fetchone()
+    return (row[0], row[1]) if row else None
+
+
+def related_cache_put(seed: str, fetched_at: float, payload: str) -> None:
+    with _write() as conn:
+        conn.execute(
+            "INSERT INTO related_cache (seed, fetched_at, payload) VALUES (?,?,?)"
+            " ON CONFLICT(seed) DO UPDATE SET fetched_at=excluded.fetched_at,"
+            " payload=excluded.payload",
+            (seed, fetched_at, payload),
+        )

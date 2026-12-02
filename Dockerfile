@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.7
 
 # ── Stage 1: build the SPA ────────────────────────────────────────────────────
-FROM node:22-alpine AS frontend-build
+FROM node:26-alpine AS frontend-build
 
 WORKDIR /build
 
@@ -16,7 +16,8 @@ RUN npm run build
 
 
 # ── Stage 2: backend runtime ──────────────────────────────────────────────────
-FROM python:3.12-slim AS runtime
+# Pinned to the Debian release the Node binary below is copied from.
+FROM python:3.14-slim-trixie AS runtime
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -30,13 +31,13 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 # returns only image (storyboard) formats and any audio/video download fails
 # with "Requested format is not available".
 #
-# yt-dlp-ejs requires Node ≥ 22 (bookworm's apt nodejs is 18.x, too old). Copy
-# the Node 22 binary straight from the official image instead of piping
-# NodeSource's install script into bash — no curl|bash supply-chain step and no
-# third-party apt repo/key. Same Debian base (bookworm) as this stage, and the
-# libstdc++6 the binary needs is pulled in by ffmpeg below. yt-dlp only needs the
-# `node` runtime (not npm) to run the bundled challenge JS.
-COPY --from=node:22-bookworm-slim /usr/local/bin/node /usr/local/bin/node
+# yt-dlp-ejs requires Node ≥ 22, newer than Debian's apt nodejs. Copy the Node
+# LTS binary straight from the official image instead of piping NodeSource's
+# install script into bash — no curl|bash supply-chain step and no third-party
+# apt repo/key. Same Debian base (trixie) as this stage, and the libstdc++6 the
+# binary needs is pulled in by ffmpeg below. yt-dlp only needs the `node`
+# runtime (not npm) to run the bundled challenge JS.
+COPY --from=node:26-trixie-slim /usr/local/bin/node /usr/local/bin/node
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ffmpeg ca-certificates \

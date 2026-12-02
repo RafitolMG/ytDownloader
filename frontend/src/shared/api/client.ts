@@ -23,6 +23,8 @@ import type {
   CategoryFeed,
   DailyMixesResponse,
   RadioFeed,
+  QueueNextResponse,
+  ListenOutcome,
   RecentResponse,
   StatsResponse,
   ResolutionsResponse,
@@ -30,8 +32,7 @@ import type {
   SuggestionsResponse,
   SuggestResponse,
 } from './types'
-import type { ZodType } from 'zod'
-import { mediaTokenSchema, whoamiSchema } from './schemas'
+import { mediaTokenSchema, whoamiSchema, type Validator } from './schemas'
 
 /**
  * Absolute base URL for the API. Empty on the web build — the SPA is served
@@ -83,19 +84,27 @@ const coverCache = new Map<string, string | null>()
 
 /** Fetch + cache the media token, refreshing when near expiry. Returns null
  *  (and does nothing) on the web, where the cookie rides along same-origin. */
+let mediaTokenInflight: Promise<string | null> | null = null
+
 export async function ensureMediaToken(force = false): Promise<string | null> {
   if (!IS_REMOTE) return null
   const fresh = mediaToken && Date.now() < mediaTokenExpiresAt - MEDIA_TOKEN_REFRESH_MARGIN_MS
   if (fresh && !force) return mediaToken
-  try {
-    const r = await json('/api/auth/media-token', undefined, mediaTokenSchema)
-    mediaToken = r.token
-    mediaTokenExpiresAt = Date.now() + (r.expires_in ?? 3600) * 1000
-  } catch {
-    mediaToken = null
-    mediaTokenExpiresAt = 0
-  }
-  return mediaToken
+  if (mediaTokenInflight && !force) return mediaTokenInflight
+  mediaTokenInflight = (async () => {
+    try {
+      const r = await json('/api/auth/media-token', undefined, mediaTokenSchema)
+      mediaToken = r.token
+      mediaTokenExpiresAt = Date.now() + (r.expires_in ?? 3600) * 1000
+    } catch {
+      mediaToken = null
+      mediaTokenExpiresAt = 0
+    }
+    return mediaToken
+  })().finally(() => {
+    mediaTokenInflight = null
+  })
+  return mediaTokenInflight
 }
 
 /** One-shot token for /api/file. Not cached: it is used immediately and expires
@@ -133,6 +142,22 @@ export class ApiError extends Error {
 
 let onUnauthorized: (() => void) | null = null
 
+let onJobsChanged: (() => void) | null = null
+
+/** Register a handler for every request that creates, restarts or ends a job:
+ * the jobs list only polls while something is active, so it has to be told
+ * when that changes from outside the queue page. */
+export function setJobsChangedHandler(fn: (() => void) | null) {
+  onJobsChanged = fn
+}
+
+function jobsChanged<T>(p: Promise<T>): Promise<T> {
+  return p.then((r) => {
+    onJobsChanged?.()
+    return r
+  })
+}
+
 /** Register a global handler invoked whenever the backend returns 401. */
 export function setUnauthorizedHandler(fn: (() => void) | null) {
   onUnauthorized = fn
@@ -141,7 +166,7 @@ export function setUnauthorizedHandler(fn: (() => void) | null) {
 async function json<T>(
   input: RequestInfo,
   init?: RequestInit,
-  schema?: ZodType<T>,
+  schema?: Validator<T>,
 ): Promise<T> {
   const res = await fetch(typeof input === 'string' ? apiUrl(input) : input, {
     credentials: 'include',
@@ -165,12 +190,11 @@ async function json<T>(
   // Validate at the boundary when a schema is supplied — a contract drift then
   // surfaces as a clear error here instead of a bad type deep in a component.
   if (schema) {
-    const parsed = schema.safeParse(data)
-    if (!parsed.success) {
+    if (!schema(data)) {
       const where = typeof input === 'string' ? input : 'response'
       throw new ApiError(res.status, `unexpected response shape from ${where}`)
     }
-    return parsed.data
+    return data
   }
   return data as T
 }
@@ -191,43 +215,49 @@ export const api = {
     /** false → register in the shared catalog without owning (favouriting) it. */
     own?: boolean
   }) =>
-    json<{ job_id: string }>('/api/download', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
+    jobsChanged(
+      json<{ job_id: string }>('/api/download', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+    ),
 
   downloadPlaylist: (
     url: string,
     opts: { quality?: string; as_file?: boolean } = {},
   ) =>
-    json<{ job_id: string }>('/api/download-playlist', {
-      method: 'POST',
-      body: JSON.stringify({
-        url,
-        quality: opts.quality ?? 'mp3-320',
-        as_file: opts.as_file ?? false,
+    jobsChanged(
+      json<{ job_id: string }>('/api/download-playlist', {
+        method: 'POST',
+        body: JSON.stringify({
+          url,
+          quality: opts.quality ?? 'mp3-320',
+          as_file: opts.as_file ?? false,
+        }),
       }),
-    }),
+    ),
 
   /** Bulk-import a Spotify playlist link or a pasted "Artist - Title" / CSV
    *  list. Each track is re-found on YT Music and downloaded. Returns a job id
    *  to follow over the same /ws/progress channel as a playlist download. */
   importTracklist: (source: string) =>
-    json<{ job_id: string }>('/api/import/tracklist', {
-      method: 'POST',
-      body: JSON.stringify({ source }),
-    }),
+    jobsChanged(
+      json<{ job_id: string }>('/api/import/tracklist', {
+        method: 'POST',
+        body: JSON.stringify({ source }),
+      }),
+    ),
 
   jobs: () => json<{ jobs: JobRow[] }>('/api/jobs'),
 
   retry: (jobId: string) =>
-    json<{ job_id: string }>(`/api/jobs/${jobId}/retry`, { method: 'POST' }),
+    jobsChanged(json<{ job_id: string }>(`/api/jobs/${jobId}/retry`, { method: 'POST' })),
 
   cancel: (jobId: string) =>
-    json<{ ok: true }>(`/api/jobs/${jobId}/cancel`, { method: 'POST' }),
+    jobsChanged(json<{ ok: true }>(`/api/jobs/${jobId}/cancel`, { method: 'POST' })),
 
   delete: (jobId: string) =>
-    json<{ ok: true }>(`/api/jobs/${jobId}`, { method: 'DELETE' }),
+    jobsChanged(json<{ ok: true }>(`/api/jobs/${jobId}`, { method: 'DELETE' })),
 
   /** URL for a finished job's file. Async because /api/file takes its own
    *  narrow, seconds-long token — a streaming `mt` is not accepted there, so a
@@ -368,9 +398,15 @@ export const api = {
     return json<CatalogResponse>(`/api/catalog/tracks${tail ? `?${tail}` : ''}`)
   },
 
-  discover: (params: { q: string; limit?: number; external_limit?: number }) => {
+  discover: (params: {
+    q: string
+    limit?: number
+    external_limit?: number
+    scope?: 'all' | 'local' | 'external'
+  }) => {
     const qs = new URLSearchParams()
     qs.set('q', params.q)
+    if (params.scope) qs.set('scope', params.scope)
     if (params.limit != null) qs.set('limit', String(params.limit))
     if (params.external_limit != null) qs.set('external_limit', String(params.external_limit))
     return json<DiscoverResponse>(`/api/catalog/discover?${qs.toString()}`)
@@ -391,6 +427,29 @@ export const api = {
     json<{ ok: true }>('/api/track/play', {
       method: 'POST',
       body: JSON.stringify(key),
+    }),
+
+  recordListen: (body: {
+    video_id: string
+    listened_sec: number
+    duration_sec: number | null
+    outcome: ListenOutcome
+    context?: string
+    session_id?: string
+  }) =>
+    json<{ ok: true }>('/api/track/listen', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  queueNext: (body: {
+    context: { video_id: string; skipped: boolean }[]
+    exclude: string[]
+    count?: number
+  }) =>
+    json<QueueNextResponse>('/api/queue/next', {
+      method: 'POST',
+      body: JSON.stringify(body),
     }),
 
   recentPlays: (limit = 20) =>

@@ -4,13 +4,15 @@ import { api } from '@/shared/api/client'
 import type { CatalogItem, ExternalCatalogItem } from '@/shared/api/types'
 import { fmtDuration } from '@/shared/lib/format'
 import { catalogToLibrary as toLibraryItem } from '@/shared/lib/libraryItem'
-import { useAudioPlayer } from '@/features/player/AudioPlayerProvider'
+import { usePlayerActions } from '@/features/player/AudioPlayerProvider'
+import { useTrackPlayback, usePreviewPlayback } from '@/features/player/nowPlayingStore'
 import { AddToPlaylistMenu } from '@/features/playlists/AddToPlaylistMenu'
 import { NowPlayingTick } from '@/shared/ui/NowPlayingTick'
 import { useToast } from '@/shared/ui/ToastProvider'
 import { useRadio } from './RadioContext'
 import { useExternalDownload } from './useExternalDownload'
 import { toPreviewItem } from './lib'
+import { listThumbnail } from '@/shared/lib/thumbnail'
 
 // Memoized: in the 300-row full catalog, a parent re-render that doesn't change
 // a row's props (item/position/allItems are referentially stable per query)
@@ -24,7 +26,7 @@ export const CatalogRow = memo(function CatalogRow({
   position: number
   allItems: CatalogItem[]
 }) {
-  const player = useAudioPlayer()
+  const player = usePlayerActions()
   const queryClient = useQueryClient()
   const openRadio = useRadio()
   const showToast = useToast()
@@ -49,10 +51,7 @@ export const CatalogRow = memo(function CatalogRow({
       }),
   })
 
-  const isCurrent =
-    player.current?.video_id === item.video_id &&
-    player.current?.codec === item.codec &&
-    player.current?.bitrate === item.bitrate
+  const { isCurrent, isPlaying: trackPlaying } = useTrackPlayback(item.video_id, item.codec, item.bitrate)
 
   function handlePlay() {
     // Play the whole current catalog view starting at this row — encourages
@@ -79,13 +78,13 @@ export const CatalogRow = memo(function CatalogRow({
           handlePlay()
         }
       }}
-      className={`flex items-center gap-2 sm:gap-3 px-2 sm:px-3 py-2.5 sm:py-3 cursor-pointer transition group ${
+      className={`cv-row flex items-center gap-2 sm:gap-3 px-2 sm:px-3 py-2.5 sm:py-3 cursor-pointer transition group ${
         isCurrent ? 'bg-hot/10' : 'hover:bg-violet/10'
       }`}
     >
       <div className="font-pixel text-xs sm:text-sm text-ink-lo w-6 sm:w-8 text-right tabular-nums">
         {isCurrent ? (
-          <NowPlayingTick playing={player.isPlaying} />
+          <NowPlayingTick playing={trackPlaying} />
         ) : (
           String(position).padStart(2, '0')
         )}
@@ -94,7 +93,7 @@ export const CatalogRow = memo(function CatalogRow({
       <div className="relative w-14 sm:w-20 aspect-video flex-shrink-0 rounded-xs overflow-hidden border border-border bg-page-mid">
         {item.thumbnail_url ? (
           <img
-            src={item.thumbnail_url}
+            src={listThumbnail(item.thumbnail_url)}
             alt=""
             className="w-full h-full object-cover"
             loading="lazy"
@@ -247,10 +246,8 @@ export const ExternalRow = memo(function ExternalRow({
   own?: boolean
 }) {
   const dl = useExternalDownload(item, { own })
-  const player = useAudioPlayer()
-  const isPreviewing =
-    player.current?.video_id === item.video_id &&
-    player.current?.codec === 'preview'
+  const player = usePlayerActions()
+  const { isCurrent: isPreviewing, isPlaying: previewPlaying } = usePreviewPlayback(item.video_id)
 
   return (
     <li className="flex items-center gap-2 sm:gap-3 px-2 sm:px-3 py-2 transition opacity-90">
@@ -261,7 +258,7 @@ export const ExternalRow = memo(function ExternalRow({
       <div className="relative w-14 sm:w-20 aspect-video flex-shrink-0 rounded-xs overflow-hidden border border-border bg-page-mid">
         {item.thumbnail_url ? (
           <img
-            src={item.thumbnail_url}
+            src={listThumbnail(item.thumbnail_url)}
             alt=""
             className="w-full h-full object-cover"
             loading="lazy"
@@ -307,7 +304,7 @@ export const ExternalRow = memo(function ExternalRow({
             : 'border-border text-ink-mid hover:text-hot hover:border-hot/60'
         }`}
       >
-        {isPreviewing && player.isPlaying ? '❚❚' : '▶'}
+        {previewPlaying ? '❚❚' : '▶'}
       </button>
 
       <button

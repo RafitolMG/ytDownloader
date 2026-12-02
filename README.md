@@ -142,7 +142,7 @@ prefix is enough to keep the upgrade headers. No special label required.
 
 ## Stack
 
-- **Backend**: Python 3.12 + FastAPI + httpx + yt-dlp + ffmpeg + SQLite (WAL).
+- **Backend**: Python 3.14 + FastAPI + httpx + yt-dlp + ffmpeg + SQLite (WAL).
 - **Frontend**: React 19 + Vite + TypeScript + Tailwind v4 + react-query.
 - **Auth**: HomeAuth (external) via server-to-server JWT validation.
 

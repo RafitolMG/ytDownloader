@@ -11,6 +11,7 @@ import { offlineIndex } from '@/features/offline/offlineIndex'
 import { api } from '@/shared/api/client'
 import { G } from '@/shared/ui/glyphs'
 import { fmtTime } from '@/shared/lib/format'
+import { listThumbnail } from '@/shared/lib/thumbnail'
 
 /** Marks "loading, not playing yet". Without it a tap on ▶ over a slow
  *  connection showed ❚❚ and silence, which only reads as broken — and tapping
@@ -53,9 +54,11 @@ function SeekBar({ fallbackDuration }: { fallbackDuration: number }) {
         p.seek(ratio * dur)
       }}
     >
+      {/* scaleX, not width: same look (the gradient spans the filled part
+          either way) without a layout pass on every timeupdate. */}
       <div
-        className="absolute inset-y-0 left-0 bg-gradient-to-r from-violet via-hot to-cool transition-[width]"
-        style={{ width: `${pct}%` }}
+        className="absolute inset-0 origin-left bg-gradient-to-r from-violet via-hot to-cool will-change-transform"
+        style={{ transform: `scaleX(${pct / 100})` }}
       />
       <div
         className="absolute inset-y-0 w-2 -ml-1 bg-ink-hi shadow-[var(--shadow-glow-hot)] opacity-0 group-hover:opacity-100 transition"
@@ -115,7 +118,7 @@ export function PlayerBar() {
   const loading = p.isBuffering && p.isPlaying
 
   return (
-    <div className="fixed bottom-[calc(3.5rem+env(safe-area-inset-bottom))] sm:bottom-0 left-0 right-0 z-40 border-t border-border bg-page-mid shadow-[0_-8px_32px_rgba(0,0,0,0.6)]">
+    <div data-testid="player-bar" className="fixed bottom-[calc(3.5rem+env(safe-area-inset-bottom))] sm:bottom-0 left-0 right-0 z-40 border-t border-border bg-page-mid shadow-[0_-8px_32px_rgba(0,0,0,0.6)]">
       {queueOpen && <PlayQueuePanel onClose={() => setQueueOpen(false)} />}
       {expanded && <NowPlayingView onClose={() => setExpanded(false)} />}
       <SeekBar fallbackDuration={t.duration_sec ?? 0} />
@@ -328,7 +331,7 @@ function PlayerToggle({
 function PlayQueuePanel({ onClose }: { onClose: () => void }) {
   const p = useAudioPlayer()
   return (
-    <div className="absolute bottom-full right-0 mb-px w-full sm:w-[26rem] sm:right-2 max-h-[60vh] flex flex-col card-vapor rounded-t-sm border border-border shadow-[var(--shadow-glow-cool)]">
+    <div data-testid="play-queue" className="absolute bottom-full right-0 mb-px w-full sm:w-[26rem] sm:right-2 max-h-[60vh] flex flex-col card-vapor rounded-t-sm border border-border shadow-[var(--shadow-glow-cool)]">
       <div className="flex items-center justify-between px-4 py-3 border-b border-border/60">
         <span className="font-pixel text-xs text-cool uppercase tracking-[0.2em]">
           ░▒▓ play queue ▓▒░
@@ -366,7 +369,7 @@ function PlayQueuePanel({ onClose }: { onClose: () => void }) {
               <div className="relative w-10 aspect-video flex-shrink-0 rounded-xs overflow-hidden border border-border bg-page">
                 {offlineIndex.getCover(track.video_id) ?? track.thumbnail_url ? (
                   <img
-                    src={offlineIndex.getCover(track.video_id) ?? track.thumbnail_url ?? undefined}
+                    src={offlineIndex.getCover(track.video_id) ?? listThumbnail(track.thumbnail_url)}
                     alt=""
                     className="w-full h-full object-cover"
                     loading="lazy"

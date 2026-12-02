@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { useCallback, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { AppHeader } from '@/shared/ui/AppHeader'
 import { useBackClose } from '@/shared/lib/backStack'
 import { api } from '@/shared/api/client'
@@ -16,7 +16,7 @@ import { useDebouncedValue } from '@/shared/lib/useDebouncedValue'
 import { catalogToLibrary as toLibraryItem } from '@/shared/lib/libraryItem'
 import { SectionHeader } from '@/shared/ui/SectionHeader'
 import { RefreshButton } from '@/shared/ui/RefreshButton'
-import { useAudioPlayer } from '@/features/player/AudioPlayerProvider'
+import { usePlayerActions } from '@/features/player/AudioPlayerProvider'
 import { RadioCtx } from '@/features/catalog/RadioContext'
 import { CatalogRow, ExternalRow } from '@/features/catalog/rows'
 import { SuggestionCard, SuggestionSkeleton } from '@/features/catalog/cards'
@@ -31,7 +31,7 @@ const SORT_LABELS: Record<CatalogSort, string> = {
 }
 
 export default function CatalogPage() {
-  const player = useAudioPlayer()
+  const player = usePlayerActions()
   const jobsQuery = useJobs()
   const activeCount = countActive(jobsQuery.data)
   const [query, setQuery] = useState('')
@@ -45,12 +45,15 @@ export default function CatalogPage() {
   const isMine = false
 
   const trimmed = query.trim()
+  // Library hits are answered from server memory, so they can follow the
+  // typing closely; the YouTube Music round-trip waits for a pause.
+  const localQuery = useDebouncedValue(trimmed, 150)
   const debouncedQuery = useDebouncedValue(trimmed, 400)
-  const isSearching = debouncedQuery.length > 0
+  const isSearching = localQuery.length > 0
 
-  // Two parallel queries; only one is "enabled" at a time. The catalog query
-  // (no q) drives the idle browse + sort buttons. The discover query (with q)
-  // returns DB hits plus external candidates from ytsearch.
+  // The catalog query (no q) drives the idle browse + sort buttons. While
+  // searching, library hits and YouTube Music results are separate requests so
+  // the library renders without waiting on the upstream round-trip.
   const catalogQuery = useQuery({
     queryKey: ['catalog', { sort }],
     queryFn: () => api.catalog({ sort, limit: 300 }),
@@ -61,12 +64,18 @@ export default function CatalogPage() {
     placeholderData: (prev) => prev,
   })
   const discoverQuery = useQuery({
-    queryKey: ['discover', { q: debouncedQuery }],
-    queryFn: () => api.discover({ q: debouncedQuery, limit: 60, external_limit: 12 }),
+    queryKey: ['discover', 'local', localQuery],
+    queryFn: () => api.discover({ q: localQuery, limit: 60, scope: 'local' }),
     enabled: isSearching,
-    // ytsearch is cached server-side already; keep the client side cool too
-    // so re-typing the same query doesn't ping again.
     staleTime: 30_000,
+    placeholderData: keepPreviousData,
+  })
+  const externalSearchQuery = useQuery({
+    queryKey: ['discover', 'external', debouncedQuery],
+    queryFn: () =>
+      api.discover({ q: debouncedQuery, external_limit: 12, scope: 'external' }),
+    enabled: isSearching && debouncedQuery.length > 0,
+    staleTime: 5 * 60_000,
   })
   // At-rest discovery: YouTube Mix tracks related to the catalog's popular
   // songs that aren't downloaded yet. Only fetched while browsing (no query);
@@ -129,7 +138,7 @@ export default function CatalogPage() {
   const [dailyRoll, setDailyRoll] = useState(0)
   const dailyMixesQuery = useQuery({
     queryKey: ['daily-mixes', dailyRoll],
-    queryFn: () => api.dailyMixes({ refresh: dailyRoll }),
+    queryFn: () => api.dailyMixes({ count: 6, refresh: dailyRoll }),
     enabled: browseHome,
     staleTime: 5 * 60_000,
     placeholderData: keepPreviousData,
@@ -178,18 +187,28 @@ export default function CatalogPage() {
   const topArtists = browseHome ? statsQuery.data?.top_artists ?? [] : []
   const activity = browseHome ? activityQuery.data?.items ?? [] : []
 
-  const dbItems: CatalogItem[] = isSearching
-    ? discoverQuery.data?.db ?? []
-    : catalogQuery.data?.items ?? []
-  const externals: ExternalCatalogItem[] = isSearching
-    ? discoverQuery.data?.external ?? []
-    : []
+  const dbItems: CatalogItem[] = useMemo(() => {
+    if (!isSearching) return catalogQuery.data?.items ?? []
+    const local = discoverQuery.data?.db ?? []
+    // Upstream hits that are already on the server but didn't match the text.
+    const seen = new Set(local.map((it) => it.video_id))
+    const known = (externalSearchQuery.data?.db ?? []).filter((it) => !seen.has(it.video_id))
+    return [...local, ...known]
+  }, [isSearching, catalogQuery.data, discoverQuery.data, externalSearchQuery.data])
+  // The two scopes refetch independently, so a result downloaded a moment ago
+  // can still be listed as upstream-only: the library side wins.
+  const externals: ExternalCatalogItem[] = useMemo(() => {
+    if (!isSearching) return []
+    const inLibrary = new Set(dbItems.map((it) => it.video_id))
+    return (externalSearchQuery.data?.external ?? []).filter((it) => !inLibrary.has(it.video_id))
+  }, [isSearching, dbItems, externalSearchQuery.data])
   const suggestions: ExternalCatalogItem[] =
     isSearching || isMine ? [] : suggestionsQuery.data?.external ?? []
 
   const activeQuery = isSearching ? discoverQuery : catalogQuery
   const showEmpty =
     activeQuery.data !== undefined &&
+    (!isSearching || !externalSearchQuery.isFetching) &&
     dbItems.length === 0 &&
     externals.length === 0
 
@@ -428,6 +447,16 @@ export default function CatalogPage() {
               </section>
             )}
 
+            {isSearching && externalSearchQuery.isFetching && externals.length === 0 && (
+              <div className="mt-6 font-pixel text-sm text-ink-mid">
+                ··· searching youtube music ···
+              </div>
+            )}
+            {isSearching && externalSearchQuery.isError && (
+              <div className="mt-6 font-pixel text-sm text-crit">
+                ⚠ youtube music search failed — showing your library only.
+              </div>
+            )}
             {externals.length > 0 && (
               <>
                 <div className="mt-6 mb-3 flex items-center gap-3 font-pixel text-xs text-ink-lo uppercase tracking-[0.2em]">

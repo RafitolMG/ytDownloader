@@ -8,25 +8,25 @@ import type {
 } from '@/shared/api/types'
 import { fmtDuration } from '@/shared/lib/format'
 import { catalogToLibrary as toLibraryItem } from '@/shared/lib/libraryItem'
-import { useAudioPlayer } from '@/features/player/AudioPlayerProvider'
+import { usePlayerActions } from '@/features/player/AudioPlayerProvider'
+import { usePreviewPlayback } from '@/features/player/nowPlayingStore'
 import { useExternalDownload } from './useExternalDownload'
 import { ACCENT, toPreviewItem } from './lib'
+import { listThumbnail } from '@/shared/lib/thumbnail'
 
 /** Compact card for the at-rest suggestions carousel. Same download flow as
  * ExternalRow, laid out vertically so a row of them scrolls horizontally. */
 export function SuggestionCard({ item }: { item: ExternalCatalogItem }) {
   const dl = useExternalDownload(item)
-  const player = useAudioPlayer()
-  const isPreviewing =
-    player.current?.video_id === item.video_id &&
-    player.current?.codec === 'preview'
+  const player = usePlayerActions()
+  const { isCurrent: isPreviewing, isPlaying: previewPlaying } = usePreviewPlayback(item.video_id)
 
   return (
     <div className="group w-40 sm:w-44 flex-shrink-0 snap-start card-vapor rounded-sm overflow-hidden border border-border">
       <div className="relative aspect-video bg-page-mid">
         {item.thumbnail_url ? (
           <img
-            src={item.thumbnail_url}
+            src={listThumbnail(item.thumbnail_url)}
             alt=""
             className="w-full h-full object-cover"
             loading="lazy"
@@ -53,7 +53,7 @@ export function SuggestionCard({ item }: { item: ExternalCatalogItem }) {
             }`}
           >
             <span style={{ textShadow: '0 0 10px var(--color-hot)' }}>
-              {isPreviewing && player.isPlaying ? '❚❚' : '▶'}
+              {previewPlaying ? '❚❚' : '▶'}
             </span>
           </button>
         )}
@@ -121,7 +121,7 @@ export function RecentCard({
   queue: CatalogItem[]
   index: number
 }) {
-  const player = useAudioPlayer()
+  const player = usePlayerActions()
   return (
     <button
       type="button"
@@ -132,7 +132,7 @@ export function RecentCard({
       <div className="relative aspect-square rounded-sm overflow-hidden border border-border bg-page-mid">
         {item.thumbnail_url ? (
           <img
-            src={item.thumbnail_url}
+            src={listThumbnail(item.thumbnail_url)}
             alt=""
             className="w-full h-full object-cover"
             loading="lazy"
@@ -156,7 +156,7 @@ export function RecentCard({
 /** Daily mix tile. Click the card to preview the tracklist; the ▶ badge plays
  * the whole mix straight away. */
 export function DailyMixCard({ mix, onOpen }: { mix: DailyMix; onOpen: () => void }) {
-  const player = useAudioPlayer()
+  const player = usePlayerActions()
   const a = ACCENT[mix.accent]
   const covers =
     mix.cover_urls?.length
@@ -280,7 +280,7 @@ export function ActivityRow({
   queue: ActivityItem[]
   index: number
 }) {
-  const player = useAudioPlayer()
+  const player = usePlayerActions()
   const toLib = (a: ActivityItem): LibraryItem => ({
     video_id: a.video_id,
     codec: a.codec,
@@ -311,7 +311,7 @@ export function ActivityRow({
       <div className="relative w-12 sm:w-14 aspect-video flex-shrink-0 rounded-xs overflow-hidden border border-border bg-page-mid">
         {item.thumbnail_url ? (
           <img
-            src={item.thumbnail_url}
+            src={listThumbnail(item.thumbnail_url)}
             alt=""
             className="w-full h-full object-cover"
             loading="lazy"

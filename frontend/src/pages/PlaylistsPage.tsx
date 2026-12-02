@@ -53,13 +53,9 @@ export default function PlaylistsPage() {
     queryFn: () => api.playlists(tab === 'mine' ? { owner: 'me' } : {}),
     staleTime: 5_000,
   })
-  const libraryQuery = useQuery({
-    queryKey: ['library'],
-    queryFn: () => api.library(),
-    enabled: tab === 'mine',
-    staleTime: 10_000,
-  })
-  const likedCount = libraryQuery.data?.items.length ?? 0
+  // The playlist list carries the liked count, so this page no longer pulls
+  // the whole library just to count it.
+  const likedCount = playlistsQuery.data?.liked_count ?? 0
 
   // This page is the only way to *reach* a playlist, so when the fetch fails it
   // has to offer what's on the device — otherwise a downloaded-for-the-flight
@@ -68,10 +64,9 @@ export default function PlaylistsPage() {
   const offlineCollections =
     playlistsQuery.isError && off.ready ? off.downloadedCollections() : []
 
-  // Splitting at render-time keeps a single query in cache covering both tabs
-  // (the "all" call includes mine + public).
+  // The unscoped call also returns the caller's own private playlists.
   const items = playlistsQuery.data?.items ?? []
-  const visible = tab === 'mine' ? items.filter((p) => p.is_owner) : items
+  const visible = items.filter((p) => (tab === 'mine' ? p.is_owner : p.visibility === 'public'))
 
   return (
     <div className="relative z-10 min-h-full">
@@ -167,8 +162,9 @@ export default function PlaylistsPage() {
 }
 
 /** Import a playlist from a JSON file (exported elsewhere): create it, then add
- * each track. Tracks already in the shared catalog link instantly; ones not in
- * the catalog are reported as skipped (they'd need a real download first). */
+ * its tracks in order. Tracks already in the shared catalog link instantly;
+ * ones not in the catalog are reported as skipped (they'd need a real
+ * download first). */
 function ImportButton() {
   const qc = useQueryClient()
   const showToast = useToast()
@@ -187,15 +183,17 @@ function ImportButton() {
         description: typeof data?.description === 'string' ? data.description : null,
         visibility: 'private',
       })
-      const results = await Promise.allSettled(
-        tracks.map((t) =>
-          t?.video_id && t?.codec && t?.bitrate
-            ? api.addToPlaylist(id, { video_id: t.video_id, codec: t.codec, bitrate: t.bitrate })
-            : Promise.reject(new Error('bad track')),
-        ),
+      const keys = tracks.flatMap((t) =>
+        t?.video_id && t?.codec && t?.bitrate
+          ? [{ video_id: t.video_id, codec: t.codec, bitrate: t.bitrate }]
+          : [],
       )
-      const added = results.filter((r) => r.status === 'fulfilled').length
-      const missing = results.length - added
+      // Bulk and sequential: parallel single adds landed in completion order.
+      let added = 0
+      for (let i = 0; i < keys.length; i += 500) {
+        added += (await api.addTracksToPlaylist(id, keys.slice(i, i + 500))).added
+      }
+      const missing = tracks.length - added
       qc.invalidateQueries({ queryKey: ['playlists'] })
       showToast({
         message: `imported "${name}" — ${added} added${missing ? `, ${missing} not in catalog yet` : ''}`,

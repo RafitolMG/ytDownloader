@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useModalDismiss } from '@/shared/lib/backStack'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { AppHeader } from '@/shared/ui/AppHeader'
@@ -19,10 +20,12 @@ import type {
 import { countActive, useJobs } from '@/shared/api/useJobs'
 import { fmtDuration } from '@/shared/lib/format'
 import { playlistRowToLibrary as toLibraryItem } from '@/shared/lib/libraryItem'
-import { useAudioPlayer } from '@/features/player/AudioPlayerProvider'
+import { usePlayerActions } from '@/features/player/AudioPlayerProvider'
+import { useTrackPlayback } from '@/features/player/nowPlayingStore'
 import { useOffline } from '@/features/offline/OfflineProvider'
 import { OfflineDownloadButton } from '@/features/offline/OfflineDownloadButton'
 import { offlineIndex } from '@/features/offline/offlineIndex'
+import { listThumbnail } from '@/shared/lib/thumbnail'
 
 export default function PlaylistDetailPage() {
   const { id = '' } = useParams<{ id: string }>()
@@ -109,7 +112,7 @@ function PlaylistDetailView() {
     onError: () => showToast({ message: "couldn't delete the playlist", variant: 'err' }),
   })
 
-  const player = useAudioPlayer()
+  const player = usePlayerActions()
   const off = useOffline()
 
   if (playlistQuery.isLoading) {
@@ -297,7 +300,7 @@ function OfflinePlaylistView({
   tracks: PlaylistTrackRow[]
   queueCount: number
 }) {
-  const player = useAudioPlayer()
+  const player = usePlayerActions()
 
   function playAll(startAt = 0) {
     const queue = tracks.map(toLibraryItem)
@@ -401,15 +404,11 @@ function TrackRow({
   canMoveDown?: boolean
   onRemove: () => void
 }) {
-  const player = useAudioPlayer()
   const off = useOffline()
   const [over, setOver] = useState(false)
 
   const isOffline = off.isDownloaded(track.video_id, track.codec, track.bitrate)
-  const isCurrent =
-    player.current?.video_id === track.video_id &&
-    player.current?.codec === track.codec &&
-    player.current?.bitrate === track.bitrate
+  const { isCurrent, isPlaying: trackPlaying } = useTrackPlayback(track.video_id, track.codec, track.bitrate)
 
   return (
     <li
@@ -443,7 +442,7 @@ function TrackRow({
         const from = Number(e.dataTransfer.getData('text/plain'))
         if (!Number.isNaN(from)) onDropAt(from)
       }}
-      className={`flex items-center gap-2 sm:gap-3 px-2 sm:px-3 py-2.5 sm:py-3 cursor-pointer transition group ${
+      className={`cv-row flex items-center gap-2 sm:gap-3 px-2 sm:px-3 py-2.5 sm:py-3 cursor-pointer transition group ${
         isCurrent ? 'bg-hot/10' : 'hover:bg-violet/10'
       } ${over ? 'border-t-2 border-cool' : ''}`}
     >
@@ -466,7 +465,7 @@ function TrackRow({
       )}
       <div className="font-pixel text-xs sm:text-sm text-ink-lo w-6 sm:w-8 text-right tabular-nums">
         {isCurrent ? (
-          <NowPlayingTick playing={player.isPlaying} />
+          <NowPlayingTick playing={trackPlaying} />
         ) : (
           String(position + 1).padStart(2, '0')
         )}
@@ -475,7 +474,7 @@ function TrackRow({
       <div className="relative w-14 sm:w-20 aspect-video flex-shrink-0 rounded-xs overflow-hidden border border-border bg-page-mid">
         {offlineIndex.getCover(track.video_id) ?? track.thumbnail_url ? (
           <img
-            src={offlineIndex.getCover(track.video_id) ?? track.thumbnail_url ?? undefined}
+            src={offlineIndex.getCover(track.video_id) ?? listThumbnail(track.thumbnail_url)}
             alt=""
             className="w-full h-full object-cover"
             loading="lazy"
@@ -595,7 +594,10 @@ function EditDialog({
     onError: () => showToast({ message: "couldn't save changes", variant: 'err' }),
   })
 
-  return (
+  // Portaled: the header it is opened from is .card-vapor, whose
+  // backdrop-filter makes it the containing block for `fixed`, so the overlay
+  // was clipped to the header and the track list painted over its buttons.
+  return createPortal(
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-page/80 backdrop-blur-sm"
       onClick={onClose}
@@ -672,7 +674,8 @@ function EditDialog({
           </button>
         </div>
       </form>
-    </div>
+    </div>,
+    document.body,
   )
 }
 

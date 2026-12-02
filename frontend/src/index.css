@@ -332,11 +332,25 @@ body::after {
   * {
     scrollbar-width: none;
   }
+  /* Blurring a smooth gradient is visually almost a no-op but costs a
+     full-layer GPU pass per card on every scroll frame on phones. */
+  .card-vapor {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
   ::-webkit-scrollbar {
     display: none;
     width: 0;
     height: 0;
   }
+}
+
+/* Long track lists (catalog 300, playlists): rows off screen skip layout and
+   paint entirely. Row menus render in a portal, so paint containment clips
+   nothing. The size hint keeps the scrollbar honest before a row is measured. */
+.cv-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 64px;
 }
 
 /* Now-playing equalizer tick (NowPlayingTick) — marks the active row. */
@@ -351,10 +365,12 @@ body::after {
 }
 .nptick > span {
   width: 3px;
-  height: 35%;
+  height: 100%;
   border-radius: 1px;
   background: var(--color-cool);
   box-shadow: 0 0 4px var(--color-cool);
+  transform: scaleY(0.35);
+  transform-origin: bottom;
 }
 .nptick[data-playing='true'] > span {
   animation: nptick 0.9s ease-in-out infinite;
@@ -362,12 +378,13 @@ body::after {
 .nptick > span:nth-child(1) { animation-delay: -0.20s; }
 .nptick > span:nth-child(2) { animation-delay: -0.55s; }
 .nptick > span:nth-child(3) { animation-delay: -0.35s; }
+/* transform, not height: animating height re-ran layout every frame. */
 @keyframes nptick {
-  0%, 100% { height: 30%; }
-  50% { height: 100%; }
+  0%, 100% { transform: scaleY(0.3); }
+  50% { transform: scaleY(1); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .nptick > span { animation: none !important; height: 70%; }
+  .nptick > span { animation: none !important; transform: scaleY(0.7); }
 }
 
 /* Accessible focus ring — only on keyboard focus (focus-visible), cyan to fit

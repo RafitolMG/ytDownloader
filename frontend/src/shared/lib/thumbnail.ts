@@ -56,3 +56,13 @@ export function thumbnailFallback(
   const placeholder = img.naturalWidth > 0 && img.naturalWidth <= 120
   if (failed || placeholder) img.src = original
 }
+
+/** The 320×180 frame for list rows and small cards. ~40% of stored
+ *  thumbnails are the 1280×720 maxres frame (100–200 KB each) drawn at 40–160
+ *  CSS px; mqdefault is ~15 KB and, being 16:9 without hqdefault's letterbox
+ *  bars, crops cleanly into the square slots. Always exists for a video. */
+export function listThumbnail(url: string | null | undefined): string | undefined {
+  if (!url) return undefined
+  const m = url.match(/i\.ytimg\.com\/vi\/([^/]+)\//)
+  return m ? `https://i.ytimg.com/vi/${m[1]}/mqdefault.jpg` : url
+}

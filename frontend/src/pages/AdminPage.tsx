@@ -7,7 +7,7 @@ import {
 import { AppHeader } from '@/shared/ui/AppHeader'
 import { ConfirmButton } from '@/shared/ui/ConfirmButton'
 import { api } from '@/shared/api/client'
-import { useAudioPlayer } from '@/features/player/AudioPlayerProvider'
+import { usePlayerActions } from '@/features/player/AudioPlayerProvider'
 import { useMutationErrorToast } from '@/shared/lib/mutationError'
 import { countActive, useJobs } from '@/shared/api/useJobs'
 import { fmtDuration } from '@/shared/lib/format'
@@ -446,7 +446,7 @@ const TRACK_SORTS: { id: AdminTrackSort; label: string }[] = [
 
 function StorageView() {
   const queryClient = useQueryClient()
-  const { dropTrack } = useAudioPlayer()
+  const { dropTrack } = usePlayerActions()
   const [sort, setSort] = useState<AdminTrackSort>('largest')
 
   const q = useQuery({

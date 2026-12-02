@@ -70,9 +70,8 @@ android {
             if (keystorePropsFile.exists()) {
                 signingConfig signingConfigs.release
             }
-            // Optional: shrink + obfuscate the release APK.
-            // minifyEnabled true
-            // proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            // already in the repo's build.gradle:
+            // minifyEnabled true / shrinkResources true
         }
     }
 }
@@ -97,6 +96,15 @@ versionName "1.1"
 ```
 
 ## Notes
+
+- Release builds run R8 (`minifyEnabled` + `shrinkResources`): the APK drops
+  from ~4.0 MB to ~1.8 MB. Capacitor finds plugins by reflection, so
+  `app/proguard-rules.pro` keeps every plugin class; a new native plugin from a
+  package outside `com.getcapacitor`, `com.capacitorjs`, `io.ionic` or
+  `io.github.jofr` needs its own `-keep` line there, or it fails at runtime only
+  in release builds.
+- Offline audio (`files/offline/`) is excluded from Android backup and device
+  transfer (`res/xml/backup_rules.xml`, `data_extraction_rules.xml`).
 
 - The manifest declares only `INTERNET` + the two foreground-service permissions
   the media-session plugin needs — keep it minimal.

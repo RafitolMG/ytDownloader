@@ -38,8 +38,9 @@ export default function SettingsPage() {
             // playback
           </div>
           <p className="font-pixel text-sm text-ink-mid leading-relaxed">
-            Infinite radio (∞) is <span className="text-cool">always on</span>: when the
-            queue runs out, related tracks from your library are chained on.
+            Infinite radio (∞) is <span className="text-cool">always on</span>: before the
+            queue runs out, tracks picked from your session (what you played and what you
+            skipped) are chained on. Repeat-all is the only mode that loops.
           </p>
         </section>
 

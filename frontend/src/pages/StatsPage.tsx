@@ -8,7 +8,8 @@ import type { CatalogItem } from '@/shared/api/types'
 import { countActive, useJobs } from '@/shared/api/useJobs'
 import { catalogToLibrary as toLibraryItem } from '@/shared/lib/libraryItem'
 import { SectionHeader } from '@/shared/ui/SectionHeader'
-import { useAudioPlayer } from '@/features/player/AudioPlayerProvider'
+import { usePlayerActions } from '@/features/player/AudioPlayerProvider'
+import { listThumbnail } from '@/shared/lib/thumbnail'
 
 /** Listening "Wrapped" — total plays + top artists/tracks over a chosen window.
  * Pure read of /api/me/stats, which already supports any window incl. all-time
@@ -23,7 +24,7 @@ const WINDOWS: { label: string; days: number }[] = [
 export default function StatsPage() {
   const jobsQuery = useJobs()
   const activeCount = countActive(jobsQuery.data)
-  const player = useAudioPlayer()
+  const player = usePlayerActions()
   const [days, setDays] = useState(30)
 
   const q = useQuery({
@@ -149,7 +150,7 @@ export default function StatsPage() {
                       <span className="font-pixel text-sm text-ink-lo w-6 text-right tabular-nums">
                         {i + 1}
                       </span>
-                      <Thumb src={t.thumbnail_url} className="w-14 sm:w-20" />
+                      <Thumb src={listThumbnail(t.thumbnail_url)} className="w-14 sm:w-20" />
                       <div className="flex-1 min-w-0">
                         <div className="font-sans text-sm font-medium text-ink-hi truncate">
                           {t.title ?? t.video_id}
