@@ -66,16 +66,7 @@ test('upload a CSV tracklist', async ({ page }) => {
   await expectLiked(page, ["Midnight at Mabel's", 'Signal Lost'])
 })
 
-// BUG: when the import job is already finished by the time /ws/progress
-// connects, the backend sends a single `snapshot` and closes. ImportPage's
-// socket handler (frontend/src/pages/ImportPage.tsx:58) has no `snapshot` case,
-// so onclose (:111) reports "lost connection — the import may still be
-// running" instead of the result. A list where nothing matches finishes in
-// milliseconds, so this is what users usually see for it. The same gap drops
-// the playlist name/count header whenever `metadata` fires before the socket
-// subscribes. The socket is held back here to make the race deterministic.
 test('an import that finishes before the progress socket connects still shows its result', async ({ page, apiURL }) => {
-  test.fail()
   const sp = world.spotify[0]
   await holdProgressSocketUntilFinished(page, apiURL)
   await openImport(page)

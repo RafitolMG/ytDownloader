@@ -129,14 +129,16 @@ test('repeat cycles off → all → one, and repeat-one replays the track', asyn
 test('repeat-all wraps from the last track back to the first', async ({ page }) => {
   await playLateNight(page)
   const bar = playerBar(page)
+  // Before the jump: with repeat off, nearing the tail asks the engine for more.
+  await bar.repeat.click()
+  await expect(bar.repeat).toHaveAccessibleName('repeat: all')
   await bar.queueButton.click()
   const last = lateNightTitles[lateNightTitles.length - 1]
   await page.getByTestId('play-queue').getByRole('button', { name: new RegExp(last) }).click()
   await expectNowPlaying(page, last)
   await expect(bar.root.getByText(`${lateNightTitles.length}/${lateNightTitles.length}`)).toBeVisible()
+  await expectAudible(page)
 
-  await bar.repeat.click()
-  await expect(bar.repeat).toHaveAccessibleName('repeat: all')
   await seekNearEnd(page)
   await expectNowPlaying(page, lateNightTitles[0])
   await expect(bar.root.getByText(`1/${lateNightTitles.length}`)).toBeVisible()
@@ -150,6 +152,8 @@ test('a track ending advances to the next one', async ({ page }) => {
 })
 
 test('play queue panel: jump, remove and save as a playlist', async ({ page }) => {
+  // Keep the queue to the playlist: near the tail the player tops it up.
+  await page.route('**/api/queue/next', (r) => r.fulfill({ json: { items: [], external: [] } }))
   await playLateNight(page)
   const bar = playerBar(page)
   await bar.queueButton.click()
@@ -180,11 +184,7 @@ test('play queue panel: jump, remove and save as a playlist', async ({ page }) =
   await expect(queue).toBeHidden()
 })
 
-// BUG: removeFromQueueAt (AudioPlayerProvider.tsx:316-322) only drops the entry
-// from `order`, but the bar's counter (PlayerBar.tsx:232) divides by
-// `queue.length`, so after removing a track it still reports the old total.
 test('the queue counter total drops when a track is removed', async ({ page }) => {
-  test.fail()
   await playLateNight(page)
   const bar = playerBar(page)
   await expect(bar.root.getByText(`1/${lateNightTitles.length}`)).toBeVisible()
@@ -194,11 +194,7 @@ test('the queue counter total drops when a track is removed', async ({ page }) =
   await expect(bar.root.getByText(`1/${lateNightTitles.length - 1}`)).toBeVisible({ timeout: 3_000 })
 })
 
-// BUG: toggleShuffle (AudioPlayerProvider.tsx:457) rebuilds the order as
-// 0..order.length-1 over `queue`, so a track removed from the play queue comes
-// back (and the last queued track silently drops out) once shuffle is toggled.
 test('a track removed from the queue stays removed after toggling shuffle', async ({ page }) => {
-  test.fail()
   await playLateNight(page)
   const bar = playerBar(page)
   await bar.queueButton.click()
@@ -245,13 +241,14 @@ test('reaching the end of the queue continues with radio from the library', asyn
   await page.goto('/playlists/liked')
   await page.getByRole('textbox', { name: 'search your liked songs' }).fill('Fuego')
   await expect(page.getByRole('button', { name: /^play / })).toHaveCount(1)
+  // A one-track queue is already at its tail, so the top-up starts with playback.
+  const more = page.waitForResponse((r) => r.url().endsWith('/api/queue/next') && r.ok())
   await page.getByRole('button', { name: '▶ play all' }).click()
   await expectNowPlaying(page, 'Fuego Lento')
   await expectAudible(page)
+  await more
 
-  const radio = page.waitForResponse((r) => r.url().includes('/api/catalog/radio/') && r.ok())
   await seekNearEnd(page)
-  await radio
   const bar = playerBar(page)
   await expect(bar.title).not.toContainText('Fuego Lento')
   await expect(bar.root.getByText(/^2\/\d+$/)).toBeVisible()
@@ -268,7 +265,7 @@ test('queue, track and position survive a reload @mobile', async ({ page }) => {
   await expect.poll(() =>
     page.evaluate(() => [
       Number(localStorage.getItem('ytdl.player.position')),
-      JSON.parse(localStorage.getItem('ytdl.player.v1') ?? '{}').pos,
+      Number(localStorage.getItem('ytdl.player.pos')),
     ]),
   ).toEqual([12, 1])
 

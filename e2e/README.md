@@ -7,12 +7,13 @@ from the same seeded library.
 
 ## Running
 
-Prerequisites: Node 20+, Python 3.12 and `ffmpeg` on `PATH`.
+Prerequisites: Node 26, Python 3.14 and `ffmpeg` on `PATH` (the versions CI
+and the production image use).
 
 ```sh
 # once
-cd backend  && uv venv -p 3.12 .venv && uv pip install -r requirements-dev.txt
-cd frontend && npm ci --legacy-peer-deps
+cd backend  && uv venv -p 3.14 .venv && uv pip install -r requirements-dev.txt
+cd frontend && npm ci
 cd e2e      && npm ci && npx playwright install chromium
 
 # every time
@@ -145,9 +146,9 @@ offline badge, error states with retry, and buffered audio that keeps playing.
 
 ## Known app bugs
 
-Tests marked `test.fail()` reproduce real bugs. Each one has a `BUG:` comment
-naming the code at fault. Once a bug is fixed, Playwright reports that test as
-"unexpectedly passed". Delete the `test.fail()` line then.
+None open. To pin one down before fixing it, write the test, mark it
+`test.fail()` and add a `BUG:` comment naming the code at fault; once the fix
+lands Playwright reports it as "unexpectedly passed" — delete both then.
 
 ## Writing tests
 

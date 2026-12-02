@@ -10,7 +10,8 @@ from datetime import datetime, timedelta, timezone
 import world as W
 
 CODEC, BITRATE = "mp3", "320"
-_TABLES = ("playlist_tracks", "playlists", "plays", "track_owners", "tracks", "jobs", "sessions")
+_TABLES = ("playlist_tracks", "playlists", "listen_events", "plays", "track_owners",
+           "tracks", "jobs", "sessions", "related_cache")
 
 
 def _ff(*args: str) -> None:

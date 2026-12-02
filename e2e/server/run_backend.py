@@ -62,7 +62,7 @@ def _clear_process_caches() -> None:
             continue
         for attr, val in list(vars(mod).items()):
             low = attr.lower()
-            if not ("cache" in low or attr in ("_roll_memory", "_last_touch")):
+            if not ("cache" in low or attr in ("_roll_memory", "_last_touch", "_mem")):
                 continue
             if isinstance(val, (dict, set, list)):
                 val.clear()

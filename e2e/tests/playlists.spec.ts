@@ -43,13 +43,7 @@ test('lists my playlists with liked songs first, and public ones from the crew @
   await expect(page.getByRole('link', { name: /Liked Songs/ })).toHaveCount(0)
 })
 
-// BUG: the "◉ public" tab (frontend/src/pages/PlaylistsPage.tsx:74) renders
-// every playlist the API returns for the unscoped query — which includes the
-// caller's own *private* ones — so private playlists show up under "public"
-// (and its "nobody has published a public playlist yet" empty state can never
-// appear for anyone who has a private playlist).
 test('the public tab lists only public playlists', async ({ page }) => {
-  test.fail()
   await page.goto('/playlists')
   await page.getByRole('button', { name: '◉ public' }).click()
   await expect(page.getByRole('link', { name: /Marta's Picks/ })).toBeVisible()
@@ -146,14 +140,7 @@ test('rename, describe and publish a playlist', async ({ page }) => {
   await expect(page.getByRole('link', { name: /Sunday Reset/ })).toBeVisible()
 })
 
-// BUG: EditPlaylistButton renders its `fixed inset-0 z-50` overlay inside the
-// page <header class="card-vapor"> (frontend/src/pages/PlaylistDetailPage.tsx:193,
-// overlay at :600). `.card-vapor` sets backdrop-filter (index.css:235), which
-// makes the header the containing block and stacking context for that overlay:
-// the dialog is clipped to the header area and the track list paints over it,
-// so its lower half — including "save" and "cancel" — can't be clicked.
 test('the edit-playlist dialog save button is clickable', async ({ page }) => {
-  test.fail()
   await openPlaylist(page, 'Sunday Chill')
   await page.getByRole('button', { name: '✎ edit' }).click()
   const dialog = page.getByRole('dialog', { name: 'edit playlist' })
@@ -261,12 +248,7 @@ test('export to JSON and import it back as a new playlist', async ({ page }, tes
   for (const t of lateNightTitles) await expect(catalogRow(page, t)).toBeVisible()
 })
 
-// BUG: ImportButton (frontend/src/pages/PlaylistsPage.tsx:190-196) fires every
-// addToPlaylist POST at once via Promise.allSettled, so tracks land in whatever
-// order the requests finish and an imported playlist loses its order. Holding
-// back the first request makes the race deterministic.
 test('importing a playlist keeps its track order', async ({ page }, testInfo) => {
-  test.fail()
   const data = await exportLateNight(page, testInfo.outputPath('export.json'))
   let held: import('@playwright/test').Route | undefined
   let settled = 0

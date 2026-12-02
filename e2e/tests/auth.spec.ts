@@ -32,14 +32,7 @@ test('protected pages redirect to login', async ({ page }) => {
   }
 })
 
-// BUG: the API client calls the global 401 handler for *every* 401
-// (frontend/src/shared/api/client.ts:151), including the boot-time whoami of a
-// signed-out visitor. That handler (frontend/src/features/auth/AuthProvider.tsx:130-134)
-// does navigate('/login') with no state, so it beats RequireAuth's
-// <Navigate state={{ from }}> (RequireAuth.tsx:20) and the deep link is lost:
-// after logging in you land on "/" instead of the page you opened.
 test('a protected deep link goes through login and back', async ({ page }) => {
-  test.fail()
   await page.goto('/playlists/pl-gym')
   await expect(page).toHaveURL(/\/login$/)
   await fillLogin(page, 'rafa', USERS.rafa.password)

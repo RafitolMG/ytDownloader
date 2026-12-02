@@ -76,14 +76,7 @@ test.describe('single video', () => {
     await expect(page.getByText('✓ track imported')).toHaveCount(0)
   })
 
-  // BUG: if the job is already finished when /ws/progress connects, the backend
-  // sends one terminal `snapshot` and closes. useCapture's `snapshot` case
-  // (frontend/src/features/capture/useCapture.ts:169) only copies the status,
-  // so onclose (:275) treats the close as a dropped connection: the page shows
-  // "lost connection to backend" and never saves the finished file. Short
-  // downloads on a fast box hit this; the socket is held back to force it.
   test('a download that finishes before the progress socket connects still completes', async ({ page, apiURL }) => {
-    test.fail()
     await holdProgressSocketUntilFinished(page, apiURL)
     const t = track('Driftwood')
     await analyze(page, watchUrl(t.id))
