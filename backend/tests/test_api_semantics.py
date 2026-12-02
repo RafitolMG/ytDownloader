@@ -2,7 +2,7 @@
 look like a successful one."""
 import pytest
 
-from src import db, discovery, search
+from src import db, search
 
 
 def test_get_album_distinguishes_a_dead_upstream_from_a_missing_album(monkeypatch):
@@ -38,16 +38,17 @@ def test_a_failed_upstream_is_never_cached_as_an_empty_album(monkeypatch):
 
 
 def test_discover_surfaces_a_search_outage_instead_of_an_empty_feed(monkeypatch):
-    monkeypatch.setattr(discovery.ytmusic, "search_songs", lambda q, limit: [])
+    from src.api import routes
+
+    monkeypatch.setattr(routes.ytmusic, "search_songs", lambda q, limit: [])
 
     def boom(q, limit):
         raise RuntimeError("HTTP Error 429: Too Many Requests")
 
-    monkeypatch.setattr(discovery.search_mod, "search", boom)
-    monkeypatch.setattr(discovery.db, "list_catalog", lambda *a, **kw: [])
+    monkeypatch.setattr(routes.search_mod, "search", boom)
 
     with pytest.raises(search.UpstreamUnavailable):
-        discovery._discover_feed("u1", "nine inch nails", 20, 12)
+        routes._external_search("u1", "nine inch nails", 12, music_only=False)
 
 
 def test_update_playlist_rejects_a_bad_visibility_instead_of_dropping_the_patch():

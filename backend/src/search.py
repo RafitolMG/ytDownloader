@@ -344,18 +344,84 @@ def _album_header(album_id: str, info: dict, entries: list[dict]) -> dict:
     }
 
 
+def _ytm_client():
+    from src import config, ytmusic
+
+    if not config.YTMUSIC_ENABLED:
+        return None
+    return ytmusic._get_client()
+
+
+def _ytm_album(album_id: str) -> dict | None:
+    """Album header + tracklist straight from YouTube Music's API (~0.3s),
+    shaped like the yt-dlp path. None when YT Music can't answer."""
+    client = _ytm_client()
+    if client is None:
+        return None
+    try:
+        browse_id = album_id
+        if album_id.startswith("OLAK5uy_"):
+            browse_id = client.get_album_browse_id(album_id)
+            if not browse_id:
+                return None
+        data = client.get_album(browse_id)
+    except Exception as e:
+        log.info("ytm album failed for %r: %s", album_id, e)
+        return None
+    thumbs = data.get("thumbnails") or []
+    cover = thumbs[-1].get("url") if thumbs else None
+    album_artist = ", ".join(a.get("name") for a in (data.get("artists") or []) if a.get("name")) or None
+    tracks = []
+    for t in data.get("tracks") or []:
+        vid = t.get("videoId")
+        if not vid:
+            continue  # unavailable in this region
+        artists = ", ".join(a.get("name") for a in (t.get("artists") or []) if a.get("name"))
+        tracks.append({
+            "id": vid,
+            "title": t.get("title") or "(untitled)",
+            "channel": artists or album_artist,
+            "channel_url": None,
+            "thumbnail": cover or f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg",
+            "duration_seconds": t.get("duration_seconds"),
+            "view_count": None,
+            "url": f"https://www.youtube.com/watch?v={vid}",
+        })
+    if not tracks:
+        return None
+    return {
+        "album_id": album_id,
+        "title": data.get("title"),
+        "artist": album_artist or tracks[0]["channel"],
+        "thumbnail": cover or tracks[0]["thumbnail"],
+        "track_count": data.get("trackCount") or len(tracks),
+        "url": album_browse_url(album_id),
+        "tracks": tracks,
+    }
+
+
+def _ytm_album_ids(q: str, limit: int) -> list[str] | None:
+    client = _ytm_client()
+    if client is None:
+        return None
+    try:
+        results = client.search(q, filter="albums", limit=limit)
+    except Exception as e:
+        log.info("ytm album search failed for %r: %s", q, e)
+        return None
+    ids = []
+    for r in results or []:
+        bid = r.get("browseId")
+        if bid and _is_album_id(bid) and bid not in ids:
+            ids.append(bid)
+    return ids[:limit]
+
+
 def _album_card(album_id: str) -> dict | None:
-    """Lightweight album summary (header only) for the search grid."""
-    info = _extract_album_raw(album_id)
-    if not info:
-        return None
-    entries = [e for e in (info.get("entries") or []) if e and e.get("id")]
-    if not entries:
-        return None
-    return _album_header(album_id, info, entries)
-
-
-
+    """Album header for the search grid. Goes through get_album so opening the
+    card afterwards is a cache hit."""
+    album = get_album(album_id)
+    return {k: v for k, v in album.items() if k != "tracks"} if album else None
 
 
 def _search_album_ids(q: str, limit: int) -> list[str]:
@@ -373,6 +439,9 @@ def _search_album_ids(q: str, limit: int) -> list[str]:
         "ignore_no_formats_error": True,
         **_get_cookie_opts(),
     }
+    ids = _ytm_album_ids(q, limit)
+    if ids is not None:
+        return ids
     url = f"https://music.youtube.com/search?q={quote(q)}#albums"
     try:
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
@@ -448,6 +517,11 @@ def get_album(album_id: str) -> dict | None:
     cached = _ALBUM_CACHE.get(album_id)
     if cached is not None:
         return _album_copy(cached)
+
+    fast = _ytm_album(album_id)
+    if fast is not None:
+        _ALBUM_CACHE.set(album_id, fast)
+        return _album_copy(fast)
 
     info = _extract_album_raw(album_id)
     if not info:

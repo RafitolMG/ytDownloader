@@ -13,7 +13,7 @@ import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
-from typing import Callable, Literal
+from typing import Annotated, Callable, Literal
 from urllib.parse import urlparse
 
 import yt_dlp
@@ -23,6 +23,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
+from starlette.concurrency import run_in_threadpool
 
 from src import (
     catalog_categories as categories_mod,
@@ -39,20 +40,12 @@ from src.api.admin_routes import router as admin_router
 from src.api.auth_routes import router as auth_router
 from src.auth import CurrentUser, current_user, media_user, media_user_for
 from src.extraction_pool import run_extraction
-from src.discovery import (
-    _daily_mixes_impl,
-    _discover_feed,
-    _external_item,
-    _is_music_candidate,
-    _matches_owned,
-    _owned_signatures,
-    _same_song,
-    _song_fingerprint,
-    record_roll,
-    roll_exclusions,
-    rotate_pick,
-    weighted_seed_ids,
-)
+from src.discovery import record_roll, roll_exclusions
+from src.engine import model as engine_model
+from src.engine import queue as engine_queue
+from src.engine import recommend as engine_recommend
+from src.engine import related as engine_related
+from src.engine import search as engine_search
 
 
 def _ensure_owner(job: dict, user: CurrentUser) -> None:
@@ -1619,38 +1612,83 @@ def list_catalog(
     return {"items": items}
 
 
+def _external_item(entry: dict) -> dict:
+    return {
+        "video_id": entry.get("id"),
+        "title": entry.get("title"),
+        "artist": entry.get("channel"),
+        "thumbnail_url": entry.get("thumbnail"),
+        "duration_sec": entry.get("duration_seconds"),
+        "source_url": entry.get("url"),
+    }
+
+
+def _external_search(user_id: str, q: str, limit: int, *, music_only: bool) -> tuple[list[dict], list[dict]]:
+    """YouTube Music songs for `q` (plain YouTube as fallback) split into
+    (catalog rows already on the server, ranked downloadable candidates)."""
+    raw = ytmusic.search_songs(q, limit=min(40, limit * 2 + 10))
+    if not raw:
+        try:
+            raw = search_mod.search(q, limit=min(50, limit * 2 + 10))
+        except Exception as e:
+            raise search_mod.UpstreamUnavailable(str(e)) from e
+    snap = engine_model.snapshot()
+    known: list[dict] = []
+    seen: set[str] = set()
+    candidates: list[dict] = []
+    for entry in raw:
+        item = _external_item(entry)
+        if not item["video_id"]:
+            continue
+        vid = engine_related.match_catalog(snap, item)
+        if vid is not None:
+            if vid not in seen:
+                seen.add(vid)
+                known.append(snap.tracks[vid].row(user_id))
+            continue
+        dur = item.get("duration_sec")
+        if music_only and not (item["artist"] or "").endswith(" - Topic") and not (dur and 60 <= dur <= 900):
+            continue
+        candidates.append(item)
+    return known, engine_search.rerank_external(user_id, candidates, snap=snap)[:limit]
+
+
 @app.get("/api/catalog/discover")
 async def catalog_discover(
     q: str = "",
     limit: int = 20,
     external_limit: int = 10,
+    scope: Literal["all", "local", "external"] = "all",
     user: CurrentUser = Depends(current_user),
-    _rl: CurrentUser = Depends(rate_limit_extraction),
 ):
-    """
-    Hybrid search: local catalog + YouTube candidates that aren't yet in the
-    shared library. Externals carry the metadata needed to render a row and
-    fire a download against /api/download — they're not real tracks until the
-    user clicks ⬇ and the job completes.
-
-    Dedup: an external is dropped if its `video_id` already appears in the
-    catalog results. We don't run an `is_music` check per external — that
-    would require a per-video yt-dlp call (1-2s each). The user explicitly
-    opts in by clicking the download button, so a stray podcast slipping
-    through is acceptable; they can always un-own it.
-    """
+    """Hybrid search: ranked library matches + YouTube Music candidates not on
+    the server yet. `scope=local` answers from memory in milliseconds so the
+    client can render library hits while `scope=external` is still upstream."""
     q_norm = (q or "").strip()
     limit = max(1, min(limit, 100))
     external_limit = max(0, min(external_limit, 25))
+    if not q_norm:
+        return {"db": [], "external": []}
+
+    local: list[dict] = []
+    if scope in ("all", "local"):
+        local = await run_in_threadpool(engine_search.search, user.user_id, q_norm, limit=limit)
+    if scope == "local" or external_limit == 0:
+        return {"db": local, "external": []}
+
+    _enforce_extraction_budget(user)
     try:
-        return await run_extraction(
-            lambda: _discover_feed(user.user_id, q_norm, limit, external_limit),
+        known, external = await run_extraction(
+            lambda: _external_search(user.user_id, q_norm, external_limit, music_only=False),
             timeout=config.EXTRACTION_TIMEOUT_SEC,
         )
     except asyncio.TimeoutError:
         raise HTTPException(status_code=504, detail="search timed out")
     except search_mod.UpstreamUnavailable as e:
         raise HTTPException(status_code=502, detail=f"youtube search unavailable: {safe_error(e)}")
+    have = {r["video_id"] for r in local}
+    extra = [r for r in known if r["video_id"] not in have]
+    return {"db": (local + extra) if scope == "all" else extra, "external": external}
 
 
 @app.get("/api/catalog/suggestions")
@@ -1660,115 +1698,16 @@ async def catalog_suggestions(
     user: CurrentUser = Depends(current_user),
     _rl: CurrentUser = Depends(rate_limit_extraction),
 ):
-    """
-    At-rest discovery: seed YouTube Mixes from a weighted sample of the catalog
-    and surface related songs that aren't in the shared library yet.
-
-    Why this shape:
-      - Seeds are a weighted-random draw (see `weighted_seed_ids`) across the
-        catalog's popular *and* recently-added tracks, penalizing the caller's
-        most-played, with an artist cap — so suggestions are varied, not the same
-        top-8 popular mix every time.
-      - `refresh` is a client rotation nonce: each ↻ re-rolls the seed sample
-        (and thus the suggestions) while a given nonce stays reproducible.
-      - Results are round-robin interleaved across seeds so one artist's mix
-        doesn't dominate the list.
-      - Dedup is against the *entire* catalog (everything downloaded), not just
-        the seeds, so we never suggest something already owned.
-
-    Runs on the extraction pool: it mixes db reads with several yt-dlp Mix
-    fetches (related_many), so it must stay off both the event loop and the
-    default request threadpool the cheap db endpoints share.
-
-    Best-effort: an empty/cold catalog or a failing mix yields fewer (or zero)
-    suggestions rather than an error.
-    """
+    """Songs not on the server yet that the listener's taste points at; see
+    engine.recommend.suggestions. `refresh` re-rolls reproducibly and songs
+    shown in the last few rolls are held back while fresh ones remain."""
     n = max(1, min(limit, 40))
 
     def work():
-        # Weighted, rotation-aware seeds; empty only on a cold catalog.
-        seed_ids = weighted_seed_ids(user.user_id, count=8, nonce=refresh)
-        if not seed_ids:
-            return {"external": []}
-
-        # Dedup against the *entire* registry, not just the seeds — anything
-        # stored on the server would otherwise resurface. This feed exists only
-        # to surface songs NOT yet on the server.
-        dedup_index = db.all_track_signatures_cached()
-        known_ids = {it["video_id"] for it in dedup_index}
-        # Fuzzy title/artist signatures so we also skip a *different* upload of a
-        # song already in the library (same song, different video_id).
-        owned_sigs = _owned_signatures(dedup_index)
-
-        seen: set[str] = set()
-        # Fingerprints of songs already suggested, to collapse different uploads
-        # of the same song (audio rip vs "official video") — otherwise the same
-        # track shows twice and a user adding both downloads it twice.
-        kept_fps: list[frozenset] = []
-        suggestions: list[dict] = []
-        # Hold back songs shown in recent rolls so a ↻ surfaces fresh ones; a
-        # relax pass below allows them back if the fresh pool can't fill `n`.
         exclude = roll_exclusions(user.user_id, "suggestions", refresh)
-
-        def fill_from(mixes: list[list[dict]], *, avoid: set[str]) -> None:
-            """Round-robin across the seed mixes (spread artists across the head),
-            dropping known / non-music / owned / same-song / recently-shown items,
-            until `n`. `avoid` ids are skipped without consuming them, so a later
-            relax pass (avoid=∅) can still surface them."""
-            depth = 0
-            while len(suggestions) < n and any(depth < len(m) for m in mixes):
-                for mix in mixes:
-                    if depth >= len(mix) or len(suggestions) >= n:
-                        continue
-                    item = mix[depth]
-                    vid = item.get("video_id")
-                    if not vid or vid in known_ids or vid in seen:
-                        continue
-                    if vid in avoid:
-                        continue  # shown in a recent roll — save for the relax pass
-                    seen.add(vid)
-                    # Radios are music-seeded; the lenient filter only trims the
-                    # odd hour-long upload or sub-minute clip that sneaks in.
-                    if not _is_music_candidate(item, strict=False):
-                        continue
-                    if _matches_owned(item, owned_sigs):
-                        continue  # a different upload of a song already owned
-                    fp = _song_fingerprint(item)
-                    if any(_same_song(fp, k) for k in kept_fps):
-                        continue  # another upload of a song already suggested
-                    suggestions.append(item)
-                    kept_fps.append(fp)
-                depth += 1
-
-        # Primary source: YT Music radio → the audio (ATV) tracks, so suggestions
-        # are the music itself, not the official videoclips yt-dlp's RD mix serves.
-        ytm = ytmusic.radio_many(seed_ids, limit=25)
-        ytm_lists = [ytm.get(vid, []) for vid in seed_ids]
-        fill_from(ytm_lists, avoid=exclude)
-
-        # Top-up / fallback: if YT Music was unavailable or thin, fill the rest
-        # from yt-dlp's related mix (flat entries normalized to the same shape).
-        rel_lists: list[list[dict]] = []
-        if len(suggestions) < n:
-            rel_map = search_mod.related_many(seed_ids, limit=12)
-            rel_lists = [
-                [_external_item(e) for e in rel_map.get(vid, [])]
-                for vid in seed_ids
-            ]
-            fill_from(rel_lists, avoid=exclude)
-
-        # Relax: if the exclusion window starved the feed, allow recently-shown
-        # songs back in rather than return a short list.
-        if len(suggestions) < n and exclude:
-            fill_from(ytm_lists, avoid=set())
-            if len(suggestions) < n and rel_lists:
-                fill_from(rel_lists, avoid=set())
-
-        record_roll(
-            user.user_id, "suggestions", refresh,
-            [s.get("video_id") for s in suggestions],
-        )
-        return {"external": suggestions}
+        items = engine_recommend.suggestions(user.user_id, limit=n, nonce=refresh, exclude=exclude)
+        record_roll(user.user_id, "suggestions", refresh, [s.get("video_id") for s in items])
+        return {"external": items}
 
     try:
         return await run_extraction(work, timeout=config.EXTRACTION_TIMEOUT_SEC)
@@ -1794,6 +1733,79 @@ def track_play(body: PlayEvent, user: CurrentUser = Depends(current_user)):
     except Exception:
         traceback.print_exc()
     return {"ok": True}
+
+
+class ListenEvent(BaseModel):
+    video_id: str = Field(max_length=64)
+    listened_sec: float = Field(ge=0, le=86400)
+    duration_sec: float | None = Field(default=None, ge=0, le=86400)
+    outcome: Literal["complete", "skip", "partial"]
+    context: str | None = Field(default=None, max_length=80)
+    session_id: str | None = Field(default=None, max_length=64)
+
+
+@app.post("/api/track/listen")
+def track_listen(body: ListenEvent, user: CurrentUser = Depends(current_user)):
+    """How a track ended (heard through, skipped, or stopped part-way). Skips
+    are the negative signal the play log never had."""
+    if not _VIDEO_ID_RE.match(body.video_id):
+        raise HTTPException(status_code=422, detail="invalid video id")
+    frac = None
+    if body.duration_sec:
+        frac = max(0.0, min(1.0, body.listened_sec / body.duration_sec))
+    try:
+        db.record_listen(
+            user.user_id, body.video_id, listened_sec=body.listened_sec,
+            listened_frac=frac, outcome=body.outcome, context=body.context,
+            session_id=body.session_id,
+        )
+    except Exception:
+        traceback.print_exc()
+    return {"ok": True}
+
+
+class QueueContextItem(BaseModel):
+    video_id: str = Field(max_length=64)
+    skipped: bool = False
+
+
+class QueueNextRequest(BaseModel):
+    context: list[QueueContextItem] = Field(default_factory=list, max_length=50)
+    exclude: list[Annotated[str, Field(max_length=64)]] = Field(default_factory=list, max_length=2000)
+    count: int = Field(default=15, ge=1, le=50)
+    external: int = Field(default=0, ge=0, le=20)
+    nonce: int = Field(default=0, ge=0)
+
+
+@app.post("/api/queue/next")
+async def queue_next(
+    body: QueueNextRequest,
+    user: CurrentUser = Depends(current_user),
+    _rl: CurrentUser = Depends(rate_limit_extraction),
+):
+    """Continue a play queue from the session so far: catalog tracks scored
+    against the recent context (skips included), with a reason per pick."""
+
+    def work():
+        snap = engine_model.snapshot()
+        res = engine_queue.continue_queue(
+            user.user_id,
+            [(c.video_id, c.skipped) for c in body.context],
+            exclude=set(body.exclude), count=body.count,
+            external=body.external, nonce=body.nonce, snap=snap,
+        )
+        return {
+            "items": [
+                snap.tracks[p.video_id].row(user.user_id) | {"reason": p.reason, "seed": p.seed}
+                for p in res.picks if p.video_id in snap.tracks
+            ],
+            "external": res.external,
+        }
+
+    try:
+        return await run_extraction(work, timeout=config.EXTRACTION_TIMEOUT_SEC)
+    except asyncio.TimeoutError:
+        raise HTTPException(status_code=504, detail="queue timed out")
 
 
 @app.get("/api/me/recent")
@@ -1847,18 +1859,16 @@ async def catalog_category(
     user: CurrentUser = Depends(current_user),
     _rl: CurrentUser = Depends(rate_limit_extraction),
 ):
-    """A category feed: the curated seed search run through the discover
-    pipeline — catalog tracks you can play + YouTube candidates to download."""
+    """A category feed: the curated seed search, split into catalog tracks you
+    can play and song-length YouTube Music candidates to download."""
     cat = categories_mod.CATEGORY_BY_SLUG.get(slug)
     if cat is None:
         raise HTTPException(status_code=404, detail="unknown category")
     limit = max(1, min(limit, 50))
     external_limit = max(0, min(external_limit, 30))
     try:
-        feed = await run_extraction(
-            lambda: _discover_feed(
-                user.user_id, cat["query"], limit, external_limit, music_only=True,
-            ),
+        known, external = await run_extraction(
+            lambda: _external_search(user.user_id, cat["query"], external_limit, music_only=True),
             timeout=config.EXTRACTION_TIMEOUT_SEC,
         )
     except asyncio.TimeoutError:
@@ -1867,7 +1877,8 @@ async def catalog_category(
         raise HTTPException(status_code=502, detail=f"youtube search unavailable: {safe_error(e)}")
     return {
         "category": {k: cat[k] for k in ("slug", "title", "accent")},
-        **feed,
+        "db": known[:limit],
+        "external": external,
     }
 
 
@@ -1879,57 +1890,19 @@ async def catalog_radio(
     user: CurrentUser = Depends(current_user),
     _rl: CurrentUser = Depends(rate_limit_extraction),
 ):
-    """"More like this" / artist radio for a track: the seed's YouTube Mix split
-    into what's already in the catalog (playable now) and new candidates to
-    download. Music-filtered (lenient — the Mix is music-seeded).
-
-    `refresh` is a client rotation nonce: we pull a *larger* candidate pool than
-    we show and weighted-sample `external_limit` from it (relevance-favored, see
-    `rotate_pick`), so each ↻ surfaces different "download more like this" picks
-    while a given nonce stays reproducible. Already-owned tracks always surface
-    as playable (`db`); only the external picks rotate."""
+    """"More like this": the queue engine seeded on one track — playable
+    catalog tracks (with the reason each was picked) plus new candidates to
+    download. `refresh` re-rolls the picks reproducibly."""
     if not _VIDEO_ID_RE.match(video_id):
         raise HTTPException(status_code=400, detail="invalid video id")
     external_limit = max(0, min(external_limit, 30))
-
-    def work():
-        # Over-fetch so rotate_pick has more candidates than one page shows.
-        pool_size = external_limit + 40
-        try:
-            rel = search_mod.related(video_id, limit=pool_size)
-        except Exception:
-            traceback.print_exc()
-            rel = []
-
-        by_id = {
-            c["video_id"]: c
-            for c in db.popular_catalog(user.user_id, 500)
-        }
-
-        db_items: list[dict] = []
-        ext_pool: list[tuple[int, dict]] = []  # (relevance rank, external item)
-        seen: set[str] = set()
-        for rank, entry in enumerate(rel):
-            vid = entry.get("id")
-            if not vid or vid in seen:
-                continue
-            seen.add(vid)
-            if vid in by_id:
-                db_items.append(by_id[vid])
-                continue
-            item = _external_item(entry)
-            if not _is_music_candidate(item, strict=False):
-                continue
-            ext_pool.append((rank, item))
-
-        surface = f"radio:{video_id}"
-        exclude = roll_exclusions(user.user_id, surface, refresh)
-        externals = rotate_pick(ext_pool, external_limit, nonce=refresh, exclude=exclude)
-        record_roll(user.user_id, surface, refresh, [e.get("video_id") for e in externals])
-        return {"db": db_items, "external": externals}
-
     try:
-        return await run_extraction(work, timeout=config.EXTRACTION_TIMEOUT_SEC)
+        return await run_extraction(
+            lambda: engine_recommend.radio(
+                user.user_id, video_id, external_limit=external_limit, nonce=refresh,
+            ),
+            timeout=config.EXTRACTION_TIMEOUT_SEC,
+        )
     except asyncio.TimeoutError:
         raise HTTPException(status_code=504, detail="radio timed out")
 
@@ -2080,16 +2053,6 @@ async def album_detail(
     return result
 
 
-# ── Daily-mix composition ────────────────────────────────────────────────────
-# A mix is anchored to one artist but must read as a *taste cluster around* that
-# artist, not a dump of their discography. These knobs enforce that:
-#  - no single artist may exceed MAX_ARTIST_SHARE of a mix's owned tracks;
-#  - tracks are scored by closeness to the anchor (the anchor itself, then its
-#    collaborators / co-credited artists, then the user's overall play affinity
-#    and catalog popularity), with a deterministic per-day jitter to rotate and
-#    break ties;
-#  - selection is a per-artist round-robin, so distinct artists surface early and
-#    no long single-artist run appears.
 @app.get("/api/catalog/daily-mixes")
 async def daily_mixes(
     count: int = 4,
@@ -2098,25 +2061,12 @@ async def daily_mixes(
     user: CurrentUser = Depends(current_user),
     _rl: CurrentUser = Depends(rate_limit_extraction),
 ):
-    """Rotating daily mixes of *playable* catalog tracks.
-
-    Personalized when the user has listening history (anchored to their most-
-    played artists); otherwise anchored to the catalog's most popular artists.
-    A per-day seed rotates which artists anchor today's mixes and jitters the
-    scoring deterministically, so they're stable within a day and change the next.
-
-    Each mix is anchored to one artist but composed for *variety*: tracks are
-    scored by closeness to the anchor (anchor → collaborators → play affinity →
-    popularity) and selected with a per-artist round-robin under a hard
-    per-artist share cap, so the anchor leads the mix's identity without
-    dominating it. Mix length is bounded by how much music has been downloaded.
-
-    Runs the (db-heavy + concurrent yt-dlp related()) work on the extraction
-    pool so it stays off the event loop and the shared request threadpool.
-    """
+    """The home lineup: On Repeat, taste-group mixes, Fresh Finds, Deep Cuts
+    and Rediscover (see engine.recommend). Stable within a day; `refresh`
+    re-rolls it."""
     try:
         return await run_extraction(
-            lambda: _daily_mixes_impl(count, size, user, nonce=refresh),
+            lambda: engine_recommend.daily_mixes(user.user_id, count=count, size=size, nonce=refresh),
             timeout=config.EXTRACTION_TIMEOUT_SEC,
         )
     except asyncio.TimeoutError:
@@ -2250,7 +2200,8 @@ def list_playlists(
     # the playlist *detail* endpoint (and the client's PlaylistSummary type).
     for it in items:
         it["is_owner"] = bool(it["is_owner"])
-    return {"items": items}
+    liked = engine_model.snapshot().owned_count(user.user_id)
+    return {"items": items, "liked_count": liked}
 
 
 @app.post("/api/playlists")
@@ -2964,6 +2915,7 @@ if _FRONTEND_DIST and os.path.isfile(os.path.join(_FRONTEND_DIST, "index.html"))
     # ends up loading stale bundles after a deploy. Same for root-level static
     # files (favicon, manifest.json) that don't have a content hash in the name.
     _NO_CACHE = {"Cache-Control": "no-cache"}
+    _FONT_CACHE = {"Cache-Control": "public, max-age=2592000, stale-while-revalidate=86400"}
 
     _SPA_ROOT = os.path.realpath(_FRONTEND_DIST)
 
@@ -2978,5 +2930,9 @@ if _FRONTEND_DIST and os.path.isfile(os.path.join(_FRONTEND_DIST, "index.html"))
         candidate = os.path.realpath(os.path.join(_FRONTEND_DIST, full_path))
         contained = candidate == _SPA_ROOT or candidate.startswith(_SPA_ROOT + os.sep)
         if full_path and contained and os.path.isfile(candidate):
+            # Fonts never change in place (a new face gets a new file name);
+            # revalidating them on every load cost a round-trip per font.
+            if full_path.startswith("fonts/"):
+                return FileResponse(candidate, headers=_FONT_CACHE)
             return FileResponse(candidate, headers=_NO_CACHE)
         return FileResponse(_SPA_INDEX, headers=_NO_CACHE)
