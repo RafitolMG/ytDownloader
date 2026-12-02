@@ -183,9 +183,10 @@ jobs:
     # A rebuild without layer cache (new base images) takes minutes on the VM.
     timeout-minutes: 15
     steps:
+      # Coolify's /api/v1/deploy answers GET with 405 since 4.7.
       - name: trigger deploy
         run: |
-          curl --fail-with-body -sS -L \
+          curl --fail-with-body -sS -L -X POST \
             -H "Authorization: Bearer $COOLIFY_TOKEN" \
             "$COOLIFY_WEBHOOK_URL"
         env:
