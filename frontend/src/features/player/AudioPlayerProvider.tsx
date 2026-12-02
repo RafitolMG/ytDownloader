@@ -353,10 +353,14 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
     (orderPos: number) => {
       // Removing the playing track is left to next()/stop(); ignore it here.
       if (orderPos < 0 || orderPos >= order.length || orderPos === pos) return
-      setOrder(order.filter((_, i) => i !== orderPos))
+      // Drop it from `queue` too: the counter, shuffle and repeat-all all read
+      // queue.length, and a stale entry there came back on the next reshuffle.
+      const gone = order[orderPos]
+      setQueue(queue.filter((_, i) => i !== gone))
+      setOrder(order.filter((_, i) => i !== orderPos).map((i) => (i > gone ? i - 1 : i)))
       if (orderPos < pos) setPos(pos - 1)
     },
-    [order, pos],
+    [queue, order, pos],
   )
 
   const jumpTo = useCallback(
@@ -580,7 +584,10 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
   // the queue position has its own tiny key, written on every track change.
   useEffect(() => {
     if (!hydratedRef.current) return
-    const id = setTimeout(() => {
+    let written = false
+    const write = () => {
+      if (written) return
+      written = true
       try {
         if (queue.length === 0) {
           localStorage.removeItem(PLAYER_SNAPSHOT_KEY)
@@ -595,8 +602,20 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
       } catch {
         /* ignore quota errors */
       }
-    }, 800)
-    return () => clearTimeout(id)
+    }
+    // Debounced, but flushed when the page goes away: a reload or the app
+    // being backgrounded right after starting a queue used to lose it.
+    const id = setTimeout(write, 800)
+    const onHidden = () => {
+      if (document.visibilityState === 'hidden') write()
+    }
+    window.addEventListener('pagehide', write)
+    document.addEventListener('visibilitychange', onHidden)
+    return () => {
+      clearTimeout(id)
+      window.removeEventListener('pagehide', write)
+      document.removeEventListener('visibilitychange', onHidden)
+    }
   }, [queue, order, shuffle, repeat])
 
   useEffect(() => {
