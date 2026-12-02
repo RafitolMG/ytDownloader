@@ -2877,9 +2877,14 @@ def _run_extraction_probe() -> dict:
 
 @app.get("/api/health")
 def health():
-    """Liveness + pinned yt-dlp version. Cheap and unauthenticated so the
-    platform health check / uptime monitor can hit it freely."""
-    return {"status": "ok", "yt_dlp_version": yt_dlp.version.__version__}
+    """Liveness, pinned yt-dlp version and the deployed commit (when the
+    platform passes SOURCE_COMMIT). Cheap and unauthenticated so the platform
+    health check / uptime monitor can hit it freely."""
+    return {
+        "status": "ok",
+        "yt_dlp_version": yt_dlp.version.__version__,
+        "commit": os.environ.get("SOURCE_COMMIT") or None,
+    }
 
 
 @app.get("/api/health/extraction")

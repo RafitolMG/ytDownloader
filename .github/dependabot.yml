@@ -1,34 +1,80 @@
 version: 2
+
+# Every update lands on develop: main deploys to production on push, so a PR
+# merged straight into it would ship untested. Minor and patch bumps come as one
+# grouped PR per ecosystem; majors stay separate because they need a look.
 updates:
   # Backend Python deps
   - package-ecosystem: pip
     directory: /backend
+    target-branch: develop
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    groups:
+      python-minor:
+        update-types: [minor, patch]
 
   # Frontend npm deps
   - package-ecosystem: npm
     directory: /frontend
+    target-branch: develop
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    groups:
+      npm-minor:
+        update-types: [minor, patch]
+    ignore:
+      # 19.3 adds ~29 KB to the critical bundle for features the app doesn't
+      # use; 19.2 still gets patch releases.
+      - dependency-name: react
+        update-types: [version-update:semver-minor]
+      - dependency-name: react-dom
+        update-types: [version-update:semver-minor]
+      - dependency-name: "@types/react*"
+        update-types: [version-update:semver-minor]
+      # 3.14.31 grew the liked-songs chunk by 15 KB over 3.14.3 for no change
+      # the app needs.
+      - dependency-name: "@tanstack/react-virtual"
+        update-types: [version-update:semver-patch]
 
   # GitHub Actions used in workflows
   - package-ecosystem: github-actions
     directory: /
+    target-branch: develop
     schedule:
       interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
 
   # Base images in the Dockerfile
   - package-ecosystem: docker
     directory: /
+    target-branch: develop
     schedule:
       interval: weekly
+    ignore:
+      # Odd Node majors never become LTS (25 was proposed and is already EOL);
+      # move to the next even major by hand when it reaches LTS.
+      - dependency-name: node
+        update-types: [version-update:semver-major]
 
   # AndroidX / Gradle deps that ship in the Capacitor APK
   - package-ecosystem: gradle
     directory: /frontend/android
+    target-branch: develop
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    groups:
+      gradle-minor:
+        update-types: [minor, patch]
+    ignore:
+      # AGP / Gradle majors must follow what the Capacitor major supports;
+      # they move together with a Capacitor upgrade, tested on a device.
+      - dependency-name: com.android.tools.build:gradle
+        update-types: [version-update:semver-major]
+      - dependency-name: gradle-wrapper
+        update-types: [version-update:semver-major]
