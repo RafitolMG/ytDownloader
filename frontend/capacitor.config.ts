@@ -7,6 +7,8 @@ const config: CapacitorConfig = {
   // origin). Build it with `npm run build:mobile` so VITE_API_BASE points at
   // the public backend before `cap sync` copies dist/ here.
   webDir: 'dist',
+  // Matches the page's top gradient stop: no white flash before the SPA paints.
+  backgroundColor: '#0d0420',
   plugins: {
     // Route window.fetch/XHR through the native HTTP client. This bypasses the
     // WebView CORS sandbox and uses the native cookie jar, so the JSON API +
@@ -14,6 +16,9 @@ const config: CapacitorConfig = {
     // downloads and WebSockets still go through the WebView — those auth via
     // the `mt` media token instead.)
     CapacitorHttp: { enabled: true },
+  },
+  android: {
+    backgroundColor: '#0d0420',
   },
   server: {
     // App origin stays https://localhost; the backend must be reachable over

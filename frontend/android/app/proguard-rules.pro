@@ -19,3 +19,17 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# Capacitor finds plugins and their methods by reflection over annotations;
+# keep every plugin class (ours and third-party) and the bridge intact.
+-keep class com.getcapacitor.** { *; }
+-keep @com.getcapacitor.annotation.CapacitorPlugin class * { *; }
+-keep class * extends com.getcapacitor.Plugin { *; }
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
+-keep class io.github.jofr.** { *; }
+-keep class com.rafitol.ytdownloader.** { *; }
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}
+-keep class com.capacitorjs.** { *; }
+-keep class io.ionic.** { *; }
