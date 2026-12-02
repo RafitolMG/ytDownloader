@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { api, ApiError } from '@/shared/api/client'
 import type { LibraryItem } from '@/shared/api/types'
-import { useAudioPlayer } from '@/features/player/AudioPlayerProvider'
+import { usePlayerActions } from '@/features/player/AudioPlayerProvider'
 import { useToast } from '@/shared/ui/ToastProvider'
 
 type TrackKey = { video_id: string; codec: string; bitrate: string }
@@ -21,7 +21,7 @@ type Props = {
 /** Inline per-track actions menu: queue the track (play next / add to queue),
  * start a radio, and add it to a playlist. Opens beneath the trigger. */
 export function AddToPlaylistMenu({ trackKey, track, onRadio, trigger }: Props) {
-  const player = useAudioPlayer()
+  const player = usePlayerActions()
   const [open, setOpen] = useState(false)
   // The menu is portalled to <body> so it escapes the backdrop-filter stacking
   // contexts of the surrounding card lists (otherwise a later list paints over

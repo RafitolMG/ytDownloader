@@ -1,27 +1,24 @@
-import { z } from 'zod'
-
 /**
- * Runtime schemas for the API boundary.
- *
- * Scoped deliberately to the small, stable, high-value responses where a silent
- * contract drift is most harmful — auth. A malformed auth response would
- * otherwise flow into the app as a bad type and fail confusingly far from the
- * cause; validating here turns it into a clear error at the edge.
- *
- * The larger feed/list responses aren't validated yet: their schemas are big and
- * easy to make stricter than reality (which would break a working app), so they
- * should be added incrementally and checked against the live backend. `json()`
- * takes an optional schema, so extending coverage is just passing one in.
+ * Runtime checks for the API boundary, scoped to the small auth responses
+ * where a silent contract drift would fail confusingly far from the cause.
+ * Plain type guards: zod was ~40% of the shared vendor chunk for these two.
  */
 
-export const whoamiSchema = z.object({
-  user_id: z.string(),
-  username: z.string(),
-  role: z.enum(['ADMIN', 'USER']),
-})
-export type Whoami = z.infer<typeof whoamiSchema>
+export type Validator<T> = (data: unknown) => data is T
 
-export const mediaTokenSchema = z.object({
-  token: z.string(),
-  expires_in: z.number(),
-})
+function isObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null
+}
+
+export type Whoami = { user_id: string; username: string; role: 'ADMIN' | 'USER' }
+
+export const whoamiSchema: Validator<Whoami> = (d): d is Whoami =>
+  isObject(d) &&
+  typeof d.user_id === 'string' &&
+  typeof d.username === 'string' &&
+  (d.role === 'ADMIN' || d.role === 'USER')
+
+export const mediaTokenSchema: Validator<{ token: string; expires_in: number }> = (
+  d,
+): d is { token: string; expires_in: number } =>
+  isObject(d) && typeof d.token === 'string' && typeof d.expires_in === 'number'

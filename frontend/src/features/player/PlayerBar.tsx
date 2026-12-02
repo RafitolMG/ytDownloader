@@ -11,6 +11,7 @@ import { offlineIndex } from '@/features/offline/offlineIndex'
 import { api } from '@/shared/api/client'
 import { G } from '@/shared/ui/glyphs'
 import { fmtTime } from '@/shared/lib/format'
+import { listThumbnail } from '@/shared/lib/thumbnail'
 
 /** Marks "loading, not playing yet". Without it a tap on ▶ over a slow
  *  connection showed ❚❚ and silence, which only reads as broken — and tapping
@@ -53,9 +54,11 @@ function SeekBar({ fallbackDuration }: { fallbackDuration: number }) {
         p.seek(ratio * dur)
       }}
     >
+      {/* scaleX, not width: same look (the gradient spans the filled part
+          either way) without a layout pass on every timeupdate. */}
       <div
-        className="absolute inset-y-0 left-0 bg-gradient-to-r from-violet via-hot to-cool transition-[width]"
-        style={{ width: `${pct}%` }}
+        className="absolute inset-0 origin-left bg-gradient-to-r from-violet via-hot to-cool will-change-transform"
+        style={{ transform: `scaleX(${pct / 100})` }}
       />
       <div
         className="absolute inset-y-0 w-2 -ml-1 bg-ink-hi shadow-[var(--shadow-glow-hot)] opacity-0 group-hover:opacity-100 transition"
@@ -366,7 +369,7 @@ function PlayQueuePanel({ onClose }: { onClose: () => void }) {
               <div className="relative w-10 aspect-video flex-shrink-0 rounded-xs overflow-hidden border border-border bg-page">
                 {offlineIndex.getCover(track.video_id) ?? track.thumbnail_url ? (
                   <img
-                    src={offlineIndex.getCover(track.video_id) ?? track.thumbnail_url ?? undefined}
+                    src={offlineIndex.getCover(track.video_id) ?? listThumbnail(track.thumbnail_url)}
                     alt=""
                     className="w-full h-full object-cover"
                     loading="lazy"

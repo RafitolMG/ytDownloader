@@ -5,10 +5,11 @@ import type {
   ExternalCatalogItem,
 } from '@/shared/api/types'
 import { catalogToLibrary as toLibraryItem } from '@/shared/lib/libraryItem'
-import { useAudioPlayer } from '@/features/player/AudioPlayerProvider'
+import { usePlayerActions } from '@/features/player/AudioPlayerProvider'
 import { RefreshButton } from '@/shared/ui/RefreshButton'
 import { ACCENT, toPreviewItem } from './lib'
 import { CatalogRow, DownloadAllButton, ExternalRow } from './rows'
+import { listThumbnail } from '@/shared/lib/thumbnail'
 
 /** Expanded category feed: playable catalog tracks + downloadable candidates. */
 function FeedError({
@@ -49,7 +50,7 @@ export function CategoryView({
   onRetry?: () => void
   onBack: () => void
 }) {
-  const player = useAudioPlayer()
+  const player = usePlayerActions()
   const db = feed?.db ?? []
   const external = feed?.external ?? []
   return (
@@ -127,7 +128,7 @@ export function CategoryView({
 
 /** Daily-mix preview: the full tracklist with play-all, opened from a mix card. */
 export function MixView({ mix, onBack }: { mix: DailyMix; onBack: () => void }) {
-  const player = useAudioPlayer()
+  const player = usePlayerActions()
   const a = ACCENT[mix.accent]
   const cover = mix.tracks[0]?.thumbnail_url ?? mix.cover_urls?.[0] ?? null
   // Discovery mixes have no downloaded tracks — "play all" streams previews.
@@ -232,7 +233,7 @@ export function RadioView({
   onRefresh?: () => void
   onBack: () => void
 }) {
-  const player = useAudioPlayer()
+  const player = usePlayerActions()
   const db = feed?.db ?? []
   const external = feed?.external ?? []
   return (
@@ -248,7 +249,7 @@ export function RadioView({
         <div className="relative w-14 h-14 rounded-sm overflow-hidden border border-cool/50 bg-page-mid flex-shrink-0">
           {seed.thumbnail_url ? (
             <img
-              src={seed.thumbnail_url}
+              src={listThumbnail(seed.thumbnail_url)}
               alt=""
               className="w-full h-full object-cover"
               referrerPolicy="no-referrer"

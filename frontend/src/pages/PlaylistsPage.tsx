@@ -53,13 +53,9 @@ export default function PlaylistsPage() {
     queryFn: () => api.playlists(tab === 'mine' ? { owner: 'me' } : {}),
     staleTime: 5_000,
   })
-  const libraryQuery = useQuery({
-    queryKey: ['library'],
-    queryFn: () => api.library(),
-    enabled: tab === 'mine',
-    staleTime: 10_000,
-  })
-  const likedCount = libraryQuery.data?.items.length ?? 0
+  // The playlist list carries the liked count, so this page no longer pulls
+  // the whole library just to count it.
+  const likedCount = playlistsQuery.data?.liked_count ?? 0
 
   // This page is the only way to *reach* a playlist, so when the fetch fails it
   // has to offer what's on the device — otherwise a downloaded-for-the-flight

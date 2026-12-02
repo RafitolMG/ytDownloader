@@ -4,6 +4,7 @@ import { api } from '@/shared/api/client'
 import type { JobRow as Job, JobStatus } from '@/shared/api/types'
 import { ConfirmButton } from '@/shared/ui/ConfirmButton'
 import { useLiveJobProgress } from './useLiveJobProgress'
+import { listThumbnail } from '@/shared/lib/thumbnail'
 
 const STATUS_STYLES: Record<JobStatus, { label: string; cls: string; glow?: string }> = {
   queued:      { label: 'queued',      cls: 'text-ink-mid border-ink-lo/40' },
@@ -73,7 +74,7 @@ export function JobRow({ job }: { job: Job }) {
       <div className="relative aspect-video rounded-xs overflow-hidden border border-border/60 bg-page-mid">
         {job.thumbnail_url ? (
           <img
-            src={job.thumbnail_url}
+            src={listThumbnail(job.thumbnail_url)}
             alt=""
             className="w-full h-full object-cover img-chromatic"
             referrerPolicy="no-referrer"

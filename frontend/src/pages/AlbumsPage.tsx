@@ -20,7 +20,8 @@ import {
   libraryToPlaylistRow,
 } from '@/shared/lib/libraryItem'
 import { SectionHeader } from '@/shared/ui/SectionHeader'
-import { useAudioPlayer } from '@/features/player/AudioPlayerProvider'
+import { usePlayerActions } from '@/features/player/AudioPlayerProvider'
+import { useTrackPlayback } from '@/features/player/nowPlayingStore'
 import { CatalogRow, DownloadAllButton, ExternalRow } from '@/features/catalog/rows'
 import { OfflineDownloadButton } from '@/features/offline/OfflineDownloadButton'
 import { OfflineFallback } from '@/features/offline/OfflineFallback'
@@ -110,7 +111,9 @@ export default function AlbumsPage() {
   const libraryQuery = useQuery({
     queryKey: ['library'],
     queryFn: () => api.library(),
-    staleTime: 10_000,
+    // Every library mutation invalidates this key; refetching ~700 KB on each
+    // visit bought nothing.
+    staleTime: Infinity,
   })
   const libraryAlbums = useMemo(
     () => groupLibraryAlbums(libraryQuery.data?.items ?? []),
@@ -375,7 +378,7 @@ function LibraryAlbumCard({
   album: LibraryAlbum
   onOpen: () => void
 }) {
-  const player = useAudioPlayer()
+  const player = usePlayerActions()
   return (
     <AlbumCover
       cover={album.cover}
@@ -419,7 +422,7 @@ function LibraryAlbumView({
   album: LibraryAlbum
   onBack: () => void
 }) {
-  const player = useAudioPlayer()
+  const player = usePlayerActions()
 
   const resolved = useQuery({
     queryKey: ['album-resolve', album.key],
@@ -643,11 +646,7 @@ function OwnedTrackRow({
   position: number
   onPlay: () => void
 }) {
-  const player = useAudioPlayer()
-  const isCurrent =
-    player.current?.video_id === track.video_id &&
-    player.current?.codec === track.codec &&
-    player.current?.bitrate === track.bitrate
+  const { isCurrent, isPlaying: trackPlaying } = useTrackPlayback(track.video_id, track.codec, track.bitrate)
 
   return (
     <li
@@ -666,7 +665,7 @@ function OwnedTrackRow({
       }`}
     >
       <div className="font-pixel text-xs sm:text-sm text-ink-lo w-6 sm:w-8 text-right tabular-nums">
-        {isCurrent && player.isPlaying ? (
+        {trackPlaying ? (
           <span className="text-hot">▶</span>
         ) : (
           String(position).padStart(2, '0')
@@ -690,7 +689,7 @@ function OwnedTrackRow({
 }
 
 function OwnedTrackList({ tracks }: { tracks: LibraryItem[] }) {
-  const player = useAudioPlayer()
+  const player = usePlayerActions()
   return (
     <ul className="card-vapor rounded-sm divide-y divide-border">
       {tracks.map((t, idx) => (
@@ -715,7 +714,7 @@ function RemoteAlbumView({
   card: AlbumCard
   onBack: () => void
 }) {
-  const player = useAudioPlayer()
+  const player = usePlayerActions()
   const detail = useQuery({
     queryKey: ['album', card.album_id],
     queryFn: () => api.album(card.album_id),

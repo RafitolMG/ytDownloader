@@ -70,10 +70,12 @@ async function ensureRoot(): Promise<void> {
   }
 }
 
-/** Relative on-disk path → URL an <audio>/<img> element can load. */
-export async function toPlayableUrl(relPath: string): Promise<string> {
-  const { uri } = await Filesystem.getUri({ path: relPath, directory: DIR })
-  return Capacitor.convertFileSrc(uri)
+/** Relative on-disk path → URL an <audio>/<img> element can load. One bridge
+ *  call for the whole library: hydrating used to cost two per track. */
+export async function playableUrlResolver(): Promise<(relPath: string) => string> {
+  const { uri } = await Filesystem.getUri({ path: '', directory: DIR })
+  const base = uri.endsWith('/') ? uri : `${uri}/`
+  return (relPath) => Capacitor.convertFileSrc(base + relPath)
 }
 
 /** Read a downloaded cover off disk as a base64 `data:` URL (native only). The

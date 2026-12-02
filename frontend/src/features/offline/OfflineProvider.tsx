@@ -102,16 +102,16 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
       const manifest = await storage.readManifest()
       if (cancelled) return
       manifestRef.current = manifest
-      for (const e of manifest.tracks) {
-        try {
-          const audioUrl = await storage.toPlayableUrl(e.audioFile)
-          const coverUrl = e.coverFile
-            ? await storage.toPlayableUrl(e.coverFile)
-            : null
-          offlineIndex.set(e.video_id, e.codec, e.bitrate, audioUrl, coverUrl)
-        } catch {
-          // a missing file just stays absent from the index
+      try {
+        const urlOf = await storage.playableUrlResolver()
+        for (const e of manifest.tracks) {
+          offlineIndex.set(
+            e.video_id, e.codec, e.bitrate,
+            urlOf(e.audioFile), e.coverFile ? urlOf(e.coverFile) : null,
+          )
         }
+      } catch {
+        // storage unavailable: nothing is playable offline this session
       }
       if (cancelled) return
       recomputeBytes()
@@ -152,58 +152,76 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
       const real = tracks.filter((t) => t.codec !== 'preview')
       setActive((a) => ({ ...a, [playlistId]: { done: 0, total: real.length } }))
 
-      for (let i = 0; i < real.length; i++) {
-        const t = real[i]
-        try {
-          const existing = manifestRef.current.tracks.find(
-            (e) =>
-              e.video_id === t.video_id &&
-              e.codec === t.codec &&
-              e.bitrate === t.bitrate,
-          )
-          if (existing) {
-            // Already on disk (another playlist pulled it in) — just ref it.
-            if (!existing.playlistIds.includes(playlistId)) {
-              existing.playlistIds.push(playlistId)
-            }
-          } else {
-            const streamUrl = api.trackStreamUrl(t.video_id, t.codec, t.bitrate)
-            let coverRemote: string | null = null
-            try {
-              coverRemote = (await api.trackCover(t.video_id)).cover_url
-            } catch {
-              // fall back to the stored thumbnail inside downloadTrackFiles
-            }
-            const res = await storage.downloadTrackFiles(t, streamUrl, coverRemote)
-            const entry: ManifestEntry = {
-              video_id: t.video_id,
-              codec: t.codec,
-              bitrate: t.bitrate,
-              title: t.title,
-              artist: t.artist,
-              duration_sec: t.duration_sec,
-              thumbnail_url: t.thumbnail_url,
-              source_url: t.source_url,
-              audioFile: res.audioFile,
-              coverFile: res.coverFile,
-              bytes: res.bytes,
-              playlistIds: [playlistId],
-            }
-            manifestRef.current.tracks.push(entry)
-            const audioUrl = await storage.toPlayableUrl(entry.audioFile)
-            const coverUrl = entry.coverFile
-              ? await storage.toPlayableUrl(entry.coverFile)
-              : null
-            offlineIndex.set(t.video_id, t.codec, t.bitrate, audioUrl, coverUrl)
+      // A few transfers in flight instead of one: per-track latency (token,
+      // cover lookup, two downloads) dominated over bandwidth. The manifest is
+      // saved as tracks land, so killing the app mid-playlist keeps what's done.
+      const urlOf = await storage.playableUrlResolver()
+      let done = 0
+      let unsaved = 0
+      let saving: Promise<void> = Promise.resolve()
+      let nextIdx = 0
+      const downloadOne = async (t: PlaylistTrackRow) => {
+        const existing = manifestRef.current.tracks.find(
+          (e) =>
+            e.video_id === t.video_id &&
+            e.codec === t.codec &&
+            e.bitrate === t.bitrate,
+        )
+        if (existing) {
+          // Already on disk (another playlist pulled it in) — just ref it.
+          if (!existing.playlistIds.includes(playlistId)) {
+            existing.playlistIds.push(playlistId)
           }
-        } catch {
-          // skip this track, keep going through the rest of the playlist
+          return
         }
-        setActive((a) => ({
-          ...a,
-          [playlistId]: { done: i + 1, total: real.length },
-        }))
+        const streamUrl = api.trackStreamUrl(t.video_id, t.codec, t.bitrate)
+        let coverRemote: string | null = null
+        try {
+          coverRemote = (await api.trackCover(t.video_id)).cover_url
+        } catch {
+          // fall back to the stored thumbnail inside downloadTrackFiles
+        }
+        const res = await storage.downloadTrackFiles(t, streamUrl, coverRemote)
+        manifestRef.current.tracks.push({
+          video_id: t.video_id,
+          codec: t.codec,
+          bitrate: t.bitrate,
+          title: t.title,
+          artist: t.artist,
+          duration_sec: t.duration_sec,
+          thumbnail_url: t.thumbnail_url,
+          source_url: t.source_url,
+          audioFile: res.audioFile,
+          coverFile: res.coverFile,
+          bytes: res.bytes,
+          playlistIds: [playlistId],
+        })
+        offlineIndex.set(
+          t.video_id, t.codec, t.bitrate,
+          urlOf(res.audioFile), res.coverFile ? urlOf(res.coverFile) : null,
+        )
+        if (++unsaved >= 5) {
+          unsaved = 0
+          saving = saving.then(() => storage.writeManifest(manifestRef.current)).catch(() => {})
+        }
       }
+      const worker = async () => {
+        while (nextIdx < real.length) {
+          const t = real[nextIdx++]
+          try {
+            await downloadOne(t)
+          } catch {
+            // skip this track, keep going through the rest of the playlist
+          }
+          done++
+          setActive((a) => ({
+            ...a,
+            [playlistId]: { done, total: real.length },
+          }))
+        }
+      }
+      await Promise.all(Array.from({ length: Math.min(3, real.length) }, worker))
+      await saving
 
       await storage.writeManifest(manifestRef.current)
       recomputeBytes()

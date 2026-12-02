@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -24,6 +25,8 @@ import { offlineIndex } from '@/features/offline/offlineIndex'
 import { getPlaybackTime, setPlaybackTime } from './playbackStore'
 import { catalogToLibrary } from '@/shared/lib/libraryItem'
 import { useToast } from '@/shared/ui/ToastProvider'
+import { classifyListen, ListeningSession } from './listeningSession'
+import { nowPlayingKey, setNowPlaying } from './nowPlayingStore'
 
 // Skip past this many consecutive unplayable tracks before giving up, so a
 // systemic failure (expired media token, offline, deleted files) stops the
@@ -32,6 +35,7 @@ const MAX_CONSECUTIVE_LOAD_FAILURES = 3
 
 const PLAYER_SNAPSHOT_KEY = 'ytdl.player.v1'
 const PLAYER_POSITION_KEY = 'ytdl.player.position'
+const PLAYER_QUEUE_POS_KEY = 'ytdl.player.pos'
 const PLAYER_VOLUME_KEY = 'ytdl.player.volume'
 
 export type RepeatMode = 'off' | 'one' | 'all'
@@ -100,6 +104,14 @@ type PlayerCtx = {
 
 const Ctx = createContext<PlayerCtx | null>(null)
 
+const ACTION_KEYS = [
+  'play', 'togglePlay', 'next', 'prev', 'stop', 'seek', 'toggleShuffle',
+  'cycleRepeat', 'playNext', 'enqueue', 'removeFromQueueAt', 'dropTrack',
+  'jumpTo', 'setVolume',
+] as const
+export type PlayerActions = Pick<PlayerCtx, (typeof ACTION_KEYS)[number]>
+const ActionsCtx = createContext<PlayerActions | null>(null)
+
 type TrackKey = Pick<LibraryItem, 'video_id' | 'codec' | 'bitrate'>
 
 function trackKey(t: TrackKey) {
@@ -148,8 +160,14 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
   // Suppress autoplay for the one track restored on mount (resume paused);
   // every subsequent track load autoplays normally.
   const autoplayRef = useRef(true)
-  const autoRadioBusyRef = useRef(false)
+  const autoRadioRef = useRef<Promise<number> | null>(null)
+  // Queue length at which the engine last came back empty, so the prefetch
+  // doesn't re-ask until the queue changes.
+  const autoRadioDryAtRef = useRef(-1)
   const autoRadioSeenRef = useRef<Set<string>>(new Set())
+  const sessionRef = useRef(new ListeningSession())
+  const prevTrackRef = useRef<LibraryItem | null>(null)
+  const endedNaturallyRef = useRef(false)
   // Counts back-to-back track load failures; reset once any track loads. Bounds
   // the auto-skip so a systemic failure stops rather than skip-storming.
   const consecutiveFailuresRef = useRef(0)
@@ -171,12 +189,8 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
   orderRef.current = order
   posRef.current = pos
   currentRef.current = current
-  // canGoNext mirrors advanceOrReshuffle's branches: there is a next track
-  // when we haven't hit the tail of `order` yet, OR we're in shuffle with
-  // >1 track (reshuffle will produce one), OR repeat='all' loops back.
-  const canGoNext =
-    pos >= 0 &&
-    (pos < order.length - 1 || (shuffle && queue.length > 1) || repeat === 'all')
+  // Past the tail, repeat='all' loops and anything else continues via radio.
+  const canGoNext = pos >= 0 && (pos < order.length - 1 || repeat !== 'one')
   // canGoPrev: there's an earlier position to walk back to, or repeat='all'
   // wraps to the tail. The >3s rewind-to-start nicety lives in prev() itself
   // and doesn't need to be reflected in this flag.
@@ -195,6 +209,28 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
     const el = audioRef.current
     if (!el || !current) return
     let cancelled = false
+    // The element still holds the previous track here: its position says how
+    // far that one got before this change.
+    const prevTrack = prevTrackRef.current
+    if (prevTrack && trackKey(prevTrack) !== trackKey(current)) {
+      const dur = Number.isFinite(el.duration) ? el.duration : prevTrack.duration_sec
+      const listened = el.currentTime || 0
+      const outcome = classifyListen(listened, dur, endedNaturallyRef.current)
+      sessionRef.current.record(prevTrack.video_id, outcome)
+      if (prevTrack.codec !== 'preview') {
+        void api
+          .recordListen({
+            video_id: prevTrack.video_id,
+            listened_sec: Math.round(listened),
+            duration_sec: dur ?? null,
+            outcome,
+            session_id: sessionRef.current.id,
+          })
+          .catch(() => {})
+      }
+    }
+    prevTrackRef.current = current
+    endedNaturallyRef.current = false
     playRecordedRef.current = false
     listenedMsRef.current = 0
     // codec 'preview' = a not-yet-downloaded track proxy-streamed from YouTube.
@@ -250,9 +286,9 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
           bitrate: current.bitrate,
         })
         .then(() => {
-          // Refresh the browse surfaces that lean on listening history.
+          // Daily mixes are deliberately not refreshed per play: they are a
+          // day's lineup, and rebuilding one every track cost a heavy request.
           queryClient.invalidateQueries({ queryKey: ['recent'] })
-          queryClient.invalidateQueries({ queryKey: ['daily-mixes'] })
         })
         .catch(() => {
           /* losing a play event is harmless */
@@ -353,6 +389,10 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
       setPos(pos + 1)
       return
     }
+    if (repeat !== 'all') {
+      void continueAtTail()
+      return
+    }
     if (shuffle && queue.length > 1) {
       const lastQueueIdx = order[pos]
       const candidates = Array.from({ length: queue.length }, (_, i) => i)
@@ -364,9 +404,7 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
       setPos(0)
       return
     }
-    if (repeat === 'all') {
-      setPos(0)
-    }
+    setPos(0)
   }, [order, pos, queue.length, repeat, shuffle])
 
   const next = useCallback(() => {
@@ -394,6 +432,7 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
       el.removeAttribute('src')
       el.load()
     }
+    prevTrackRef.current = null
     setQueue([])
     setOrder([])
     setPos(-1)
@@ -513,9 +552,10 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
             snap.order.every((i: number) => Number.isInteger(i) && i >= 0 && i < q.length)
               ? snap.order
               : q.map((_, i) => i)
+          const storedPos = Number(localStorage.getItem(PLAYER_QUEUE_POS_KEY) ?? snap.pos)
           const pos =
-            typeof snap.pos === 'number' && snap.pos >= 0 && snap.pos < order.length
-              ? snap.pos
+            Number.isInteger(storedPos) && storedPos >= 0 && storedPos < order.length
+              ? storedPos
               : 0
           autoplayRef.current = false // resume paused
           setQueue(q)
@@ -536,8 +576,8 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // Snapshot the heavy resumable bits only when they actually change — NOT on
-  // every position tick — so we don't re-stringify the whole queue each second.
+  // The queue (up to ~700 KB serialized) is rewritten only when it changes;
+  // the queue position has its own tiny key, written on every track change.
   useEffect(() => {
     if (!hydratedRef.current) return
     const id = setTimeout(() => {
@@ -545,10 +585,11 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
         if (queue.length === 0) {
           localStorage.removeItem(PLAYER_SNAPSHOT_KEY)
           localStorage.removeItem(PLAYER_POSITION_KEY)
+          localStorage.removeItem(PLAYER_QUEUE_POS_KEY)
         } else {
           localStorage.setItem(
             PLAYER_SNAPSHOT_KEY,
-            JSON.stringify({ queue, order, pos, shuffle, repeat }),
+            JSON.stringify({ queue, order, shuffle, repeat }),
           )
         }
       } catch {
@@ -556,24 +597,41 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
       }
     }, 800)
     return () => clearTimeout(id)
-  }, [queue, order, pos, shuffle, repeat])
+  }, [queue, order, shuffle, repeat])
 
-  // Position lives in the external store now (not React state), so we can't key
-  // an effect off it. Persist a coarse resume point on a slow interval while a
-  // queue exists, reading the store directly. Writing every 2s even when paused
-  // is harmless.
+  useEffect(() => {
+    if (!hydratedRef.current || pos < 0) return
+    try {
+      localStorage.setItem(PLAYER_QUEUE_POS_KEY, String(pos))
+    } catch {
+      /* ignore */
+    }
+  }, [pos])
+
+  // Resume point: saved when playback pauses, when the app goes to the
+  // background, and every 15s while playing — not every 2s regardless.
   useEffect(() => {
     if (queue.length === 0) return
-    const id = setInterval(() => {
-      if (!hydratedRef.current) return
+    const save = () => {
+      // Until the restored resume point is applied the store still reads 0.
+      if (!hydratedRef.current || pendingSeekRef.current != null) return
       try {
         localStorage.setItem(PLAYER_POSITION_KEY, String(Math.floor(getPlaybackTime().position)))
       } catch {
         /* ignore */
       }
-    }, 2000)
-    return () => clearInterval(id)
-  }, [queue.length])
+    }
+    const onHide = () => {
+      if (document.visibilityState === 'hidden') save()
+    }
+    document.addEventListener('visibilitychange', onHide)
+    const id = isPlaying ? setInterval(save, 15_000) : null
+    if (!isPlaying) save()
+    return () => {
+      document.removeEventListener('visibilitychange', onHide)
+      if (id) clearInterval(id)
+    }
+  }, [queue.length, isPlaying])
 
   useEffect(() => {
     if (!hydratedRef.current) return
@@ -584,49 +642,74 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
     }
   }, [volume])
 
-  // Fetch the current track's radio and append its already-downloaded (db)
-  // tracks to the queue, then jump to the first new one. Only db tracks — never
-  // externals — so nothing downloads silently. Deduped against the queue and a
-  // session "seen" set so it can't loop on the same tail.
-  async function triggerAutoRadio() {
+  // Ask the engine to continue the queue from this listening session and
+  // append what it picks (catalog tracks only, so nothing downloads silently).
+  // Resolves to how many tracks were appended. Single-flight: a caller that
+  // arrives mid-fetch awaits the same request.
+  function triggerAutoRadio(): Promise<number> {
     const cur = currentRef.current
-    if (autoRadioBusyRef.current || !cur) return
-    autoRadioBusyRef.current = true
-    try {
-      const feed = await api.radio(cur.video_id, { external_limit: 0 })
-      // Read the LATEST queue/order after the await via refs — not the snapshot
-      // captured when this started — so a user edit during the fetch isn't lost.
-      const curQueue = queueRef.current
-      const curOrder = orderRef.current
-      const existing = new Set(curQueue.map(trackKey))
-      const seen = autoRadioSeenRef.current
-      const fresh = (feed.db ?? [])
-        .map(catalogToLibrary)
-        .filter((t) => !existing.has(trackKey(t)) && !seen.has(t.video_id))
-        .slice(0, 20)
-      if (fresh.length > 0) {
+    if (!cur) return Promise.resolve(0)
+    if (autoRadioRef.current) return autoRadioRef.current
+    const run = (async () => {
+      try {
+        const seen = autoRadioSeenRef.current
+        const feed = await api.queueNext({
+          context: sessionRef.current.context(cur.video_id),
+          exclude: [...new Set([...queueRef.current.map((t) => t.video_id), ...seen])],
+          count: 15,
+        })
+        // Re-read queue/order after the await: the user may have edited it.
+        const curQueue = queueRef.current
+        const curOrder = orderRef.current
+        const existing = new Set(curQueue.map(trackKey))
+        const fresh = feed.items
+          .map(catalogToLibrary)
+          .filter((t) => !existing.has(trackKey(t)) && !seen.has(t.video_id))
+        if (fresh.length === 0) {
+          autoRadioDryAtRef.current = curOrder.length
+          return 0
+        }
         fresh.forEach((t) => seen.add(t.video_id))
         const startIdx = curQueue.length
         setQueue([...curQueue, ...fresh])
         setOrder([...curOrder, ...fresh.map((_, i) => startIdx + i)])
-        setPos(curOrder.length) // first newly-appended track's order position
-      } else {
-        // Settings promises radio is always on, so an unexplained stop reads as
-        // a bug. Say the queue is finished instead of just falling silent.
-        showToast({
-          message: "that's the end of the queue — no more like this to play",
-          variant: 'info',
-        })
+        return fresh.length
+      } catch {
+        autoRadioDryAtRef.current = orderRef.current.length
+        return 0
+      } finally {
+        autoRadioRef.current = null
       }
-    } catch {
+    })()
+    autoRadioRef.current = run
+    return run
+  }
+
+  async function continueAtTail() {
+    const tail = orderRef.current.length
+    setIsBuffering(true)
+    const added = await triggerAutoRadio()
+    setIsBuffering(false)
+    if (added > 0 || orderRef.current.length > tail) {
+      setPos(tail)
+    } else {
+      // Settings promises radio is always on, so an unexplained stop reads as
+      // a bug. Say the queue is finished instead of just falling silent.
       showToast({
-        message: "couldn't find more music to play — end of the queue",
+        message: "that's the end of the queue — no more like this to play",
         variant: 'info',
       })
-    } finally {
-      autoRadioBusyRef.current = false
     }
   }
+
+  // Top the queue up while a few tracks remain, so the continuation is
+  // already there when the last one ends instead of a gap at the tail.
+  useEffect(() => {
+    if (!current || repeat !== 'off' || pos < 0) return
+    if (order.length - pos > 3) return
+    if (autoRadioDryAtRef.current === order.length) return
+    void triggerAutoRadio()
+  }, [pos, order.length, repeat, current && trackKey(current)])
 
   const orderedQueue = useMemo(
     () =>
@@ -638,6 +721,25 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
         }))
         .filter((x) => x.track != null),
     [order, queue, pos],
+  )
+
+  const actionsRef = useRef<PlayerActions | null>(null)
+  actionsRef.current = {
+    play, togglePlay, next, prev, stop, seek, toggleShuffle, cycleRepeat,
+    playNext, enqueue, removeFromQueueAt, dropTrack, jumpTo, setVolume,
+  }
+  // Identity never changes, so components that only trigger playback don't
+  // re-render with the player.
+  const actions = useMemo(
+    () =>
+      Object.fromEntries(
+        ACTION_KEYS.map((k) => [
+          k,
+          (...args: unknown[]) =>
+            (actionsRef.current![k] as (...a: unknown[]) => unknown)(...args),
+        ]),
+      ) as PlayerActions,
+    [],
   )
 
   // ── MediaSession: lock-screen / notification / headphone controls + native
@@ -702,19 +804,20 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [current && trackKey(current), isPlaying])
 
+  // Registered once: each re-registration is a bridge round-trip on native.
   useEffect(() => {
     const at = () => audioRef.current?.currentTime ?? 0
-    msSetActionHandler('play', () => togglePlay())
-    msSetActionHandler('pause', () => togglePlay())
-    msSetActionHandler('previoustrack', () => prev())
-    msSetActionHandler('nexttrack', () => next())
+    msSetActionHandler('play', () => actions.togglePlay())
+    msSetActionHandler('pause', () => actions.togglePlay())
+    msSetActionHandler('previoustrack', () => actions.prev())
+    msSetActionHandler('nexttrack', () => actions.next())
     // Scrubbing + skip from the notification / lock screen / OS now-playing.
     msSetActionHandler('seekto', (d) => {
-      if (typeof d.seekTime === 'number') seek(d.seekTime)
+      if (typeof d.seekTime === 'number') actions.seek(d.seekTime)
     })
-    msSetActionHandler('seekbackward', (d) => seek(at() - (d.seekOffset ?? 10)))
-    msSetActionHandler('seekforward', (d) => seek(at() + (d.seekOffset ?? 10)))
-    msSetActionHandler('stop', () => stop())
+    msSetActionHandler('seekbackward', (d) => actions.seek(at() - (d.seekOffset ?? 10)))
+    msSetActionHandler('seekforward', (d) => actions.seek(at() + (d.seekOffset ?? 10)))
+    msSetActionHandler('stop', () => actions.stop())
     return () => {
       for (const a of [
         'play', 'pause', 'previoustrack', 'nexttrack',
@@ -723,7 +826,14 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
         msSetActionHandler(a, null)
       }
     }
-  }, [togglePlay, prev, next, seek, stop])
+  }, [actions])
+
+  useLayoutEffect(() => {
+    setNowPlaying(
+      current ? nowPlayingKey(current.video_id, current.codec, current.bitrate) : null,
+      isPlaying,
+    )
+  }, [current, isPlaying])
 
   const value = useMemo<PlayerCtx>(
     () => ({
@@ -765,6 +875,7 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
 
   return (
     <Ctx.Provider value={value}>
+     <ActionsCtx.Provider value={actions}>
       {children}
       <audio
         ref={audioRef}
@@ -806,14 +917,7 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
             }
             return
           }
-          // Queue hit its tail with nothing left to advance to → seed more
-          // playable tracks (auto-radio is always on) instead of stopping.
-          const atTail = pos + 1 >= order.length
-          if (atTail && !(shuffle && queue.length > 1) && repeat !== 'all') {
-            setIsBuffering(true) // the tail is a fetch, not a stop — show it
-            void triggerAutoRadio().finally(() => setIsBuffering(false))
-            return
-          }
+          endedNaturallyRef.current = true
           advanceOrReshuffle()
         }}
         onError={() => {
@@ -823,6 +927,8 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
           // Ignore spurious errors when nothing is genuinely loaded (e.g. the
           // src being cleared on stop() fires an error in some browsers).
           if (!cur || !el || !el.error || !el.currentSrc) return
+          // It never played: not a skip, so it must not count against it.
+          prevTrackRef.current = null
           consecutiveFailuresRef.current += 1
           const title = cur.title || 'this track'
           if (consecutiveFailuresRef.current >= MAX_CONSECUTIVE_LOAD_FAILURES) {
@@ -837,18 +943,13 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
             return
           }
           showToast({ message: `Couldn't play "${title}" — skipping`, variant: 'err' })
-          // Advance like a natural end-of-track; seed auto-radio at the tail so a
-          // failure on the last track doesn't dead-end the session.
-          const atTail = pos + 1 >= order.length
-          if (atTail && !(shuffle && queue.length > 1) && repeat !== 'all') {
-            void triggerAutoRadio()
-          } else {
-            advanceOrReshuffle()
-          }
+          // Advance like a natural end-of-track (radio continues at the tail).
+          advanceOrReshuffle()
         }}
         preload="metadata"
         className="hidden"
       />
+     </ActionsCtx.Provider>
     </Ctx.Provider>
   )
 }
@@ -857,6 +958,16 @@ export function useAudioPlayer(): PlayerCtx {
   const ctx = useContext(Ctx)
   if (!ctx) {
     throw new Error('useAudioPlayer must be used inside an AudioPlayerProvider')
+  }
+  return ctx
+}
+
+/** Playback controls only — a stable object, so callers never re-render
+ * because something else in the player changed. */
+export function usePlayerActions(): PlayerActions {
+  const ctx = useContext(ActionsCtx)
+  if (!ctx) {
+    throw new Error('usePlayerActions must be used inside an AudioPlayerProvider')
   }
   return ctx
 }

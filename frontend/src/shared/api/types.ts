@@ -213,10 +213,21 @@ export type CategoryFeed = {
 
 /** "More like this" radio for a track: what you already have (playable) plus
  * new candidates to download. */
+/** Why the engine picked a track: close to the session, from upstream radio,
+ * a favourite, or something the listener has never played. */
+export type PickReason = 'similar' | 'radio' | 'favorite' | 'discovery'
+
 export type RadioFeed = {
-  db: CatalogItem[]
+  db: (CatalogItem & { reason?: PickReason })[]
   external: ExternalCatalogItem[]
 }
+
+export type QueueNextResponse = {
+  items: (CatalogItem & { reason: PickReason; seed: string | null })[]
+  external: ExternalCatalogItem[]
+}
+
+export type ListenOutcome = 'complete' | 'skip' | 'partial'
 
 /** One of the daily-mix kinds the backend blends for variety. */
 export type DailyMixKind =
@@ -226,6 +237,7 @@ export type DailyMixKind =
   | 'on_repeat'
   | 'deep_cuts'
   | 'discovery'
+  | 'rediscover'
 
 /** A rotating daily mix. Depending on `kind` it's playable catalog tracks
  * (anchored to an artist / era / listening history) or, for `discovery`, mostly
@@ -356,6 +368,7 @@ export type PlaylistDetail = {
 
 export type PlaylistsResponse = {
   items: PlaylistSummary[]
+  liked_count?: number
 }
 
 // ── Admin ──────────────────────────────────────────────────────────────────

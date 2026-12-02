@@ -10,9 +10,11 @@ import { api } from '@/shared/api/client'
 import { OfflineFallback } from '@/features/offline/OfflineFallback'
 import type { LibraryItem } from '@/shared/api/types'
 import { countActive, useJobs } from '@/shared/api/useJobs'
-import { useAudioPlayer } from '@/features/player/AudioPlayerProvider'
+import { usePlayerActions } from '@/features/player/AudioPlayerProvider'
+import { useTrackPlayback } from '@/features/player/nowPlayingStore'
 import { AddToPlaylistMenu } from '@/features/playlists/AddToPlaylistMenu'
 import { NowPlayingTick } from '@/shared/ui/NowPlayingTick'
+import { listThumbnail } from '@/shared/lib/thumbnail'
 
 type LikedSort = 'recent' | 'title' | 'artist'
 const SORTS: { id: LikedSort; label: string }[] = [
@@ -34,12 +36,14 @@ export default function LikedSongsPage() {
   useEffect(() => {
     localStorage.setItem('ytdl.liked.sort', sort)
   }, [sort])
-  const player = useAudioPlayer()
+  const player = usePlayerActions()
 
   const libraryQuery = useQuery({
     queryKey: ['library'],
     queryFn: () => api.library(),
-    staleTime: 10_000,
+    // Every library mutation invalidates this key; refetching ~700 KB on each
+    // visit bought nothing.
+    staleTime: Infinity,
   })
 
   const items = libraryQuery.data?.items ?? []
@@ -250,7 +254,7 @@ function LikedRow({
   queue: LibraryItem[]
   index: number
 }) {
-  const player = useAudioPlayer()
+  const player = usePlayerActions()
   const queryClient = useQueryClient()
   const showToast = useToast()
   const onMutationError = useMutationErrorToast()
@@ -281,10 +285,7 @@ function LikedRow({
     },
     onError: onMutationError('remove'),
   })
-  const isCurrent =
-    player.current?.video_id === track.video_id &&
-    player.current?.codec === track.codec &&
-    player.current?.bitrate === track.bitrate
+  const { isCurrent, isPlaying: trackPlaying } = useTrackPlayback(track.video_id, track.codec, track.bitrate)
 
   return (
     <div
@@ -304,7 +305,7 @@ function LikedRow({
     >
       <div className="font-pixel text-xs sm:text-sm text-ink-lo w-6 sm:w-8 text-right tabular-nums">
         {isCurrent ? (
-          <NowPlayingTick playing={player.isPlaying} />
+          <NowPlayingTick playing={trackPlaying} />
         ) : (
           String(position).padStart(2, '0')
         )}
@@ -312,7 +313,7 @@ function LikedRow({
       <div className="relative w-14 sm:w-20 aspect-video flex-shrink-0 rounded-xs overflow-hidden border border-border bg-page-mid">
         {track.thumbnail_url ? (
           <img
-            src={track.thumbnail_url}
+            src={listThumbnail(track.thumbnail_url)}
             alt=""
             className="w-full h-full object-cover"
             loading="lazy"

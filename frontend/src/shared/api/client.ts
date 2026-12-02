@@ -23,6 +23,8 @@ import type {
   CategoryFeed,
   DailyMixesResponse,
   RadioFeed,
+  QueueNextResponse,
+  ListenOutcome,
   RecentResponse,
   StatsResponse,
   ResolutionsResponse,
@@ -30,8 +32,7 @@ import type {
   SuggestionsResponse,
   SuggestResponse,
 } from './types'
-import type { ZodType } from 'zod'
-import { mediaTokenSchema, whoamiSchema } from './schemas'
+import { mediaTokenSchema, whoamiSchema, type Validator } from './schemas'
 
 /**
  * Absolute base URL for the API. Empty on the web build — the SPA is served
@@ -83,19 +84,27 @@ const coverCache = new Map<string, string | null>()
 
 /** Fetch + cache the media token, refreshing when near expiry. Returns null
  *  (and does nothing) on the web, where the cookie rides along same-origin. */
+let mediaTokenInflight: Promise<string | null> | null = null
+
 export async function ensureMediaToken(force = false): Promise<string | null> {
   if (!IS_REMOTE) return null
   const fresh = mediaToken && Date.now() < mediaTokenExpiresAt - MEDIA_TOKEN_REFRESH_MARGIN_MS
   if (fresh && !force) return mediaToken
-  try {
-    const r = await json('/api/auth/media-token', undefined, mediaTokenSchema)
-    mediaToken = r.token
-    mediaTokenExpiresAt = Date.now() + (r.expires_in ?? 3600) * 1000
-  } catch {
-    mediaToken = null
-    mediaTokenExpiresAt = 0
-  }
-  return mediaToken
+  if (mediaTokenInflight && !force) return mediaTokenInflight
+  mediaTokenInflight = (async () => {
+    try {
+      const r = await json('/api/auth/media-token', undefined, mediaTokenSchema)
+      mediaToken = r.token
+      mediaTokenExpiresAt = Date.now() + (r.expires_in ?? 3600) * 1000
+    } catch {
+      mediaToken = null
+      mediaTokenExpiresAt = 0
+    }
+    return mediaToken
+  })().finally(() => {
+    mediaTokenInflight = null
+  })
+  return mediaTokenInflight
 }
 
 /** One-shot token for /api/file. Not cached: it is used immediately and expires
@@ -141,7 +150,7 @@ export function setUnauthorizedHandler(fn: (() => void) | null) {
 async function json<T>(
   input: RequestInfo,
   init?: RequestInit,
-  schema?: ZodType<T>,
+  schema?: Validator<T>,
 ): Promise<T> {
   const res = await fetch(typeof input === 'string' ? apiUrl(input) : input, {
     credentials: 'include',
@@ -165,12 +174,11 @@ async function json<T>(
   // Validate at the boundary when a schema is supplied — a contract drift then
   // surfaces as a clear error here instead of a bad type deep in a component.
   if (schema) {
-    const parsed = schema.safeParse(data)
-    if (!parsed.success) {
+    if (!schema(data)) {
       const where = typeof input === 'string' ? input : 'response'
       throw new ApiError(res.status, `unexpected response shape from ${where}`)
     }
-    return parsed.data
+    return data
   }
   return data as T
 }
@@ -368,9 +376,15 @@ export const api = {
     return json<CatalogResponse>(`/api/catalog/tracks${tail ? `?${tail}` : ''}`)
   },
 
-  discover: (params: { q: string; limit?: number; external_limit?: number }) => {
+  discover: (params: {
+    q: string
+    limit?: number
+    external_limit?: number
+    scope?: 'all' | 'local' | 'external'
+  }) => {
     const qs = new URLSearchParams()
     qs.set('q', params.q)
+    if (params.scope) qs.set('scope', params.scope)
     if (params.limit != null) qs.set('limit', String(params.limit))
     if (params.external_limit != null) qs.set('external_limit', String(params.external_limit))
     return json<DiscoverResponse>(`/api/catalog/discover?${qs.toString()}`)
@@ -391,6 +405,29 @@ export const api = {
     json<{ ok: true }>('/api/track/play', {
       method: 'POST',
       body: JSON.stringify(key),
+    }),
+
+  recordListen: (body: {
+    video_id: string
+    listened_sec: number
+    duration_sec: number | null
+    outcome: ListenOutcome
+    context?: string
+    session_id?: string
+  }) =>
+    json<{ ok: true }>('/api/track/listen', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  queueNext: (body: {
+    context: { video_id: string; skipped: boolean }[]
+    exclude: string[]
+    count?: number
+  }) =>
+    json<QueueNextResponse>('/api/queue/next', {
+      method: 'POST',
+      body: JSON.stringify(body),
     }),
 
   recentPlays: (limit = 20) =>
