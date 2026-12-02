@@ -66,12 +66,6 @@ VOLUME ["/app/data"]
 
 USER ytdl
 
-# Coolify passes it when "Include Source Commit in Build" is on; /api/health
-# reports it so the post-deploy check can tell the new container from the old.
-# Last on purpose: it changes every commit and would bust every layer after it.
-ARG SOURCE_COMMIT=""
-ENV SOURCE_COMMIT=${SOURCE_COMMIT}
-
 EXPOSE 9877
 
 # Probe with the Python already in the image (curl is no longer installed).

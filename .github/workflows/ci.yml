@@ -119,7 +119,8 @@ jobs:
     needs: [frontend, backend, docker]
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # A rebuild without layer cache (new base images) takes minutes on the VM.
+    timeout-minutes: 15
     steps:
       - name: trigger deploy
         run: |
@@ -130,22 +131,18 @@ jobs:
           COOLIFY_WEBHOOK_URL: ${{ secrets.COOLIFY_WEBHOOK_URL }}
           COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
 
-      # Post-deploy check: poll the public health endpoint until it answers.
-      # The old container also answers 200 while Coolify rolls over, so when
-      # the image reports its commit (Coolify: "Include Source Commit in
-      # Build") wait for this one. Skipped when the PUBLIC_BASE_URL repo
+      # Post-deploy check: the old container also answers 200 while Coolify
+      # rolls over, so wait until /api/health reports this commit (Coolify sets
+      # SOURCE_COMMIT in the container). Skipped when the PUBLIC_BASE_URL repo
       # variable isn't set, so it never blocks a deploy it can't verify.
       - name: post-deploy smoke
         if: ${{ vars.PUBLIC_BASE_URL != '' }}
         env:
           BASE: ${{ vars.PUBLIC_BASE_URL }}
         run: |
-          for i in $(seq 1 40); do
-            body=$(curl -sf "$BASE/api/health" || true)
-            commit=$(printf '%s' "$body" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("commit") or "")' 2>/dev/null || true)
-            if [ -n "$body" ] && { [ -z "$commit" ] || [ "$commit" = "$GITHUB_SHA" ]; }; then
-              echo "healthy after ${i} tries (commit: ${commit:-not reported})"; exit 0
-            fi
-            echo "try $i: ${commit:-no answer} — waiting"; sleep 10
+          for i in $(seq 1 60); do
+            commit=$(curl -sf "$BASE/api/health" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("commit") or "")' 2>/dev/null || true)
+            if [ "$commit" = "$GITHUB_SHA" ]; then echo "live on $commit after ${i} tries"; exit 0; fi
+            echo "try $i: serving ${commit:-unknown} — waiting"; sleep 10
           done
-          echo "deploy never became healthy on $GITHUB_SHA"; exit 1
+          echo "deploy never went live on $GITHUB_SHA"; exit 1
