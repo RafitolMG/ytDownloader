@@ -4,6 +4,7 @@ import type { ReactNode } from 'react'
 import { AuthProvider } from '@/features/auth/AuthProvider'
 import { AudioPlayerProvider } from '@/features/player/AudioPlayerProvider'
 import { OfflineProvider } from '@/features/offline/OfflineProvider'
+import { setJobsChangedHandler } from '@/shared/api/client'
 import { ToastProvider } from '@/shared/ui/ToastProvider'
 
 const queryClient = new QueryClient({
@@ -18,6 +19,8 @@ const queryClient = new QueryClient({
     },
   },
 })
+
+setJobsChangedHandler(() => void queryClient.invalidateQueries({ queryKey: ['jobs'] }))
 
 export function AppProviders({ children }: { children: ReactNode }) {
   return (

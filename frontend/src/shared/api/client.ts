@@ -142,6 +142,22 @@ export class ApiError extends Error {
 
 let onUnauthorized: (() => void) | null = null
 
+let onJobsChanged: (() => void) | null = null
+
+/** Register a handler for every request that creates, restarts or ends a job:
+ * the jobs list only polls while something is active, so it has to be told
+ * when that changes from outside the queue page. */
+export function setJobsChangedHandler(fn: (() => void) | null) {
+  onJobsChanged = fn
+}
+
+function jobsChanged<T>(p: Promise<T>): Promise<T> {
+  return p.then((r) => {
+    onJobsChanged?.()
+    return r
+  })
+}
+
 /** Register a global handler invoked whenever the backend returns 401. */
 export function setUnauthorizedHandler(fn: (() => void) | null) {
   onUnauthorized = fn
@@ -199,43 +215,49 @@ export const api = {
     /** false → register in the shared catalog without owning (favouriting) it. */
     own?: boolean
   }) =>
-    json<{ job_id: string }>('/api/download', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
+    jobsChanged(
+      json<{ job_id: string }>('/api/download', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+    ),
 
   downloadPlaylist: (
     url: string,
     opts: { quality?: string; as_file?: boolean } = {},
   ) =>
-    json<{ job_id: string }>('/api/download-playlist', {
-      method: 'POST',
-      body: JSON.stringify({
-        url,
-        quality: opts.quality ?? 'mp3-320',
-        as_file: opts.as_file ?? false,
+    jobsChanged(
+      json<{ job_id: string }>('/api/download-playlist', {
+        method: 'POST',
+        body: JSON.stringify({
+          url,
+          quality: opts.quality ?? 'mp3-320',
+          as_file: opts.as_file ?? false,
+        }),
       }),
-    }),
+    ),
 
   /** Bulk-import a Spotify playlist link or a pasted "Artist - Title" / CSV
    *  list. Each track is re-found on YT Music and downloaded. Returns a job id
    *  to follow over the same /ws/progress channel as a playlist download. */
   importTracklist: (source: string) =>
-    json<{ job_id: string }>('/api/import/tracklist', {
-      method: 'POST',
-      body: JSON.stringify({ source }),
-    }),
+    jobsChanged(
+      json<{ job_id: string }>('/api/import/tracklist', {
+        method: 'POST',
+        body: JSON.stringify({ source }),
+      }),
+    ),
 
   jobs: () => json<{ jobs: JobRow[] }>('/api/jobs'),
 
   retry: (jobId: string) =>
-    json<{ job_id: string }>(`/api/jobs/${jobId}/retry`, { method: 'POST' }),
+    jobsChanged(json<{ job_id: string }>(`/api/jobs/${jobId}/retry`, { method: 'POST' })),
 
   cancel: (jobId: string) =>
-    json<{ ok: true }>(`/api/jobs/${jobId}/cancel`, { method: 'POST' }),
+    jobsChanged(json<{ ok: true }>(`/api/jobs/${jobId}/cancel`, { method: 'POST' })),
 
   delete: (jobId: string) =>
-    json<{ ok: true }>(`/api/jobs/${jobId}`, { method: 'DELETE' }),
+    jobsChanged(json<{ ok: true }>(`/api/jobs/${jobId}`, { method: 'DELETE' })),
 
   /** URL for a finished job's file. Async because /api/file takes its own
    *  narrow, seconds-long token — a streaming `mt` is not accepted there, so a
