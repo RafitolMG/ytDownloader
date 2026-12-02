@@ -195,9 +195,13 @@ export default function CatalogPage() {
     const known = (externalSearchQuery.data?.db ?? []).filter((it) => !seen.has(it.video_id))
     return [...local, ...known]
   }, [isSearching, catalogQuery.data, discoverQuery.data, externalSearchQuery.data])
-  const externals: ExternalCatalogItem[] = isSearching
-    ? externalSearchQuery.data?.external ?? []
-    : []
+  // The two scopes refetch independently, so a result downloaded a moment ago
+  // can still be listed as upstream-only: the library side wins.
+  const externals: ExternalCatalogItem[] = useMemo(() => {
+    if (!isSearching) return []
+    const inLibrary = new Set(dbItems.map((it) => it.video_id))
+    return (externalSearchQuery.data?.external ?? []).filter((it) => !inLibrary.has(it.video_id))
+  }, [isSearching, dbItems, externalSearchQuery.data])
   const suggestions: ExternalCatalogItem[] =
     isSearching || isMine ? [] : suggestionsQuery.data?.external ?? []
 
