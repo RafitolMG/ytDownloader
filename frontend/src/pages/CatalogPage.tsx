@@ -138,7 +138,7 @@ export default function CatalogPage() {
   const [dailyRoll, setDailyRoll] = useState(0)
   const dailyMixesQuery = useQuery({
     queryKey: ['daily-mixes', dailyRoll],
-    queryFn: () => api.dailyMixes({ refresh: dailyRoll }),
+    queryFn: () => api.dailyMixes({ count: 6, refresh: dailyRoll }),
     enabled: browseHome,
     staleTime: 5 * 60_000,
     placeholderData: keepPreviousData,
