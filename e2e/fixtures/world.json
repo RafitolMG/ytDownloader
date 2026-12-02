@@ -1,0 +1,1333 @@
+{
+ "_comment": "Deterministic fake YouTube / YouTube Music universe for the e2e suite. Read by e2e/server (fakes + seed) and by the specs.",
+ "artists": [
+  {
+   "name": "Luna Vega",
+   "genre": "reggaeton",
+   "tags": [
+    "reggaeton",
+    "latin",
+    "latino",
+    "urbano"
+   ]
+  },
+  {
+   "name": "Glass Harbor",
+   "genre": "indie",
+   "tags": [
+    "indie",
+    "alternative",
+    "folk"
+   ]
+  },
+  {
+   "name": "Neon Drive 84",
+   "genre": "synthwave",
+   "tags": [
+    "synthwave",
+    "retro",
+    "80s",
+    "outrun"
+   ]
+  },
+  {
+   "name": "Mila Sato",
+   "genre": "lofi",
+   "tags": [
+    "lofi",
+    "chill",
+    "beat",
+    "beats",
+    "study",
+    "chillhop"
+   ]
+  },
+  {
+   "name": "Kairo Banks",
+   "genre": "hiphop",
+   "tags": [
+    "hip",
+    "hop",
+    "rap",
+    "workout"
+   ]
+  },
+  {
+   "name": "Velvet Static",
+   "genre": "rock",
+   "tags": [
+    "rock",
+    "garage",
+    "grunge"
+   ]
+  },
+  {
+   "name": "Aurora Lane",
+   "genre": "pop",
+   "tags": [
+    "pop",
+    "dance"
+   ]
+  },
+  {
+   "name": "Solenne",
+   "genre": "electronic",
+   "tags": [
+    "electronic",
+    "edm",
+    "house",
+    "workout",
+    "electronica"
+   ]
+  },
+  {
+   "name": "The Blue Lantern Trio",
+   "genre": "jazz",
+   "tags": [
+    "jazz",
+    "swing",
+    "bebop"
+   ]
+  }
+ ],
+ "albums": [
+  {
+   "id": "MPREb_wp7KDzbtw2X",
+   "title": "Noches de Neón",
+   "artist": "Luna Vega",
+   "year": 2023
+  },
+  {
+   "id": "MPREb_L8nM5TToipH",
+   "title": "Low Tide Letters",
+   "artist": "Glass Harbor",
+   "year": 2021
+  },
+  {
+   "id": "MPREb_vyur2pUKJ87",
+   "title": "Midnight Interstate",
+   "artist": "Neon Drive 84",
+   "year": 2019
+  },
+  {
+   "id": "MPREb_e3cJ9oED86Z",
+   "title": "Rainy Window Tapes",
+   "artist": "Mila Sato",
+   "year": 2022
+  },
+  {
+   "id": "MPREb_92OvP2lek1j",
+   "title": "Concrete Bloom",
+   "artist": "Kairo Banks",
+   "year": 2024
+  },
+  {
+   "id": "MPREb_Az1dDh5CVoA",
+   "title": "Feedback Season",
+   "artist": "Velvet Static",
+   "year": 2018
+  },
+  {
+   "id": "MPREb_bh5JvqSFqSO",
+   "title": "Paper Satellites",
+   "artist": "Aurora Lane",
+   "year": 2024
+  },
+  {
+   "id": "OLAK5uy_QT859WtdHuYTusMyRrXcJrZtW4Ccdrk9Z",
+   "title": "Pulse Theory",
+   "artist": "Solenne",
+   "year": 2020
+  },
+  {
+   "id": "MPREb_WxWcrulZfM4",
+   "title": "Smoke & Brass",
+   "artist": "The Blue Lantern Trio",
+   "year": 2017
+  }
+ ],
+ "tracks": [
+  {
+   "id": "J5uMW0Nmv-W",
+   "title": "Fuego Lento",
+   "artist": "Luna Vega",
+   "album": "Noches de Neón",
+   "album_id": "MPREb_wp7KDzbtw2X",
+   "year": 2023,
+   "duration": 252,
+   "genre": "reggaeton",
+   "in_library": true
+  },
+  {
+   "id": "arzlQWBoK21",
+   "title": "Perreo en la Luna",
+   "artist": "Luna Vega",
+   "album": "Noches de Neón",
+   "album_id": "MPREb_wp7KDzbtw2X",
+   "year": 2023,
+   "duration": 283,
+   "genre": "reggaeton",
+   "in_library": true
+  },
+  {
+   "id": "1Rh_xAeQ8Cm",
+   "title": "Mar de Noche",
+   "artist": "Luna Vega",
+   "album": "Noches de Neón",
+   "album_id": "MPREb_wp7KDzbtw2X",
+   "year": 2023,
+   "duration": 283,
+   "genre": "reggaeton",
+   "in_library": true
+  },
+  {
+   "id": "rbOLj6drU-l",
+   "title": "Bailando Sola",
+   "artist": "Luna Vega",
+   "album": "Noches de Neón",
+   "album_id": "MPREb_wp7KDzbtw2X",
+   "year": 2023,
+   "duration": 212,
+   "genre": "reggaeton",
+   "in_library": true
+  },
+  {
+   "id": "9BzOEhkxxJR",
+   "title": "Corazón Digital",
+   "artist": "Luna Vega",
+   "album": "Noches de Neón",
+   "album_id": "MPREb_wp7KDzbtw2X",
+   "year": 2023,
+   "duration": 261,
+   "genre": "reggaeton",
+   "in_library": true
+  },
+  {
+   "id": "Xnj3yvVmgEF",
+   "title": "Calle Ocho",
+   "artist": "Luna Vega",
+   "album": "Noches de Neón",
+   "album_id": "MPREb_wp7KDzbtw2X",
+   "year": 2023,
+   "duration": 245,
+   "genre": "reggaeton",
+   "in_library": false
+  },
+  {
+   "id": "RwNRqZ1Bjr3",
+   "title": "Última Llamada",
+   "artist": "Luna Vega",
+   "album": "Noches de Neón",
+   "album_id": "MPREb_wp7KDzbtw2X",
+   "year": 2023,
+   "duration": 212,
+   "genre": "reggaeton",
+   "in_library": false
+  },
+  {
+   "id": "r_QYefDVILR",
+   "title": "Verano Eterno",
+   "artist": "Luna Vega",
+   "album": null,
+   "album_id": null,
+   "year": 2023,
+   "duration": 287,
+   "genre": "reggaeton",
+   "in_library": false
+  },
+  {
+   "id": "UTNYrdWThlS",
+   "title": "Tus Ojos (Remix)",
+   "artist": "Luna Vega",
+   "album": null,
+   "album_id": null,
+   "year": 2022,
+   "duration": 202,
+   "genre": "reggaeton",
+   "in_library": false
+  },
+  {
+   "id": "sGtZAGpvGyJ",
+   "title": "Paper Lanterns",
+   "artist": "Glass Harbor",
+   "album": "Low Tide Letters",
+   "album_id": "MPREb_L8nM5TToipH",
+   "year": 2021,
+   "duration": 282,
+   "genre": "indie",
+   "in_library": true
+  },
+  {
+   "id": "0JycJvOdE6T",
+   "title": "Saltwater Hymn",
+   "artist": "Glass Harbor",
+   "album": "Low Tide Letters",
+   "album_id": "MPREb_L8nM5TToipH",
+   "year": 2021,
+   "duration": 279,
+   "genre": "indie",
+   "in_library": true
+  },
+  {
+   "id": "tccoRbprAOH",
+   "title": "The Long Way Home",
+   "artist": "Glass Harbor",
+   "album": "Low Tide Letters",
+   "album_id": "MPREb_L8nM5TToipH",
+   "year": 2021,
+   "duration": 275,
+   "genre": "indie",
+   "in_library": true
+  },
+  {
+   "id": "057SdyUHLg3",
+   "title": "Lighthouse Keeper",
+   "artist": "Glass Harbor",
+   "album": "Low Tide Letters",
+   "album_id": "MPREb_L8nM5TToipH",
+   "year": 2021,
+   "duration": 192,
+   "genre": "indie",
+   "in_library": true
+  },
+  {
+   "id": "tuCuhHaudNM",
+   "title": "Weathervane",
+   "artist": "Glass Harbor",
+   "album": "Low Tide Letters",
+   "album_id": "MPREb_L8nM5TToipH",
+   "year": 2021,
+   "duration": 169,
+   "genre": "indie",
+   "in_library": true
+  },
+  {
+   "id": "3EB-FmyhO7r",
+   "title": "Driftwood",
+   "artist": "Glass Harbor",
+   "album": "Low Tide Letters",
+   "album_id": "MPREb_L8nM5TToipH",
+   "year": 2021,
+   "duration": 246,
+   "genre": "indie",
+   "in_library": false
+  },
+  {
+   "id": "RDZh9-PArmU",
+   "title": "Harbor Lights",
+   "artist": "Glass Harbor",
+   "album": "Low Tide Letters",
+   "album_id": "MPREb_L8nM5TToipH",
+   "year": 2021,
+   "duration": 283,
+   "genre": "indie",
+   "in_library": false
+  },
+  {
+   "id": "x-a8TvvHU6m",
+   "title": "Northern Static",
+   "artist": "Glass Harbor",
+   "album": null,
+   "album_id": null,
+   "year": 2021,
+   "duration": 220,
+   "genre": "indie",
+   "in_library": false
+  },
+  {
+   "id": "T2IUGWaadKL",
+   "title": "Glasshouse (Acoustic)",
+   "artist": "Glass Harbor",
+   "album": null,
+   "album_id": null,
+   "year": 2020,
+   "duration": 229,
+   "genre": "indie",
+   "in_library": false
+  },
+  {
+   "id": "CCFxmlV71xC",
+   "title": "Chrome Horizon",
+   "artist": "Neon Drive 84",
+   "album": "Midnight Interstate",
+   "album_id": "MPREb_vyur2pUKJ87",
+   "year": 2019,
+   "duration": 238,
+   "genre": "synthwave",
+   "in_library": true
+  },
+  {
+   "id": "Mgl_-MwuasF",
+   "title": "Night Runner",
+   "artist": "Neon Drive 84",
+   "album": "Midnight Interstate",
+   "album_id": "MPREb_vyur2pUKJ87",
+   "year": 2019,
+   "duration": 284,
+   "genre": "synthwave",
+   "in_library": true
+  },
+  {
+   "id": "7Ex-GYqkW75",
+   "title": "Laser Grid",
+   "artist": "Neon Drive 84",
+   "album": "Midnight Interstate",
+   "album_id": "MPREb_vyur2pUKJ87",
+   "year": 2019,
+   "duration": 274,
+   "genre": "synthwave",
+   "in_library": true
+  },
+  {
+   "id": "_THb6X7sis2",
+   "title": "Pacific Coast 1986",
+   "artist": "Neon Drive 84",
+   "album": "Midnight Interstate",
+   "album_id": "MPREb_vyur2pUKJ87",
+   "year": 2019,
+   "duration": 247,
+   "genre": "synthwave",
+   "in_library": true
+  },
+  {
+   "id": "Wf-GAZBYMkp",
+   "title": "Arcade Hearts",
+   "artist": "Neon Drive 84",
+   "album": "Midnight Interstate",
+   "album_id": "MPREb_vyur2pUKJ87",
+   "year": 2019,
+   "duration": 175,
+   "genre": "synthwave",
+   "in_library": true
+  },
+  {
+   "id": "BewnUBxy-1j",
+   "title": "Turbo Sunset",
+   "artist": "Neon Drive 84",
+   "album": "Midnight Interstate",
+   "album_id": "MPREb_vyur2pUKJ87",
+   "year": 2019,
+   "duration": 177,
+   "genre": "synthwave",
+   "in_library": false
+  },
+  {
+   "id": "jFUriOF0Jc8",
+   "title": "Last Exit",
+   "artist": "Neon Drive 84",
+   "album": "Midnight Interstate",
+   "album_id": "MPREb_vyur2pUKJ87",
+   "year": 2019,
+   "duration": 241,
+   "genre": "synthwave",
+   "in_library": false
+  },
+  {
+   "id": "q2R7rxgLr_9",
+   "title": "Analog Dreams",
+   "artist": "Neon Drive 84",
+   "album": null,
+   "album_id": null,
+   "year": 2019,
+   "duration": 179,
+   "genre": "synthwave",
+   "in_library": false
+  },
+  {
+   "id": "JDwXANK-5G1",
+   "title": "VHS Summer",
+   "artist": "Neon Drive 84",
+   "album": null,
+   "album_id": null,
+   "year": 2018,
+   "duration": 200,
+   "genre": "synthwave",
+   "in_library": false
+  },
+  {
+   "id": "Z-z11KQpoc0",
+   "title": "Tea at 3am",
+   "artist": "Mila Sato",
+   "album": "Rainy Window Tapes",
+   "album_id": "MPREb_e3cJ9oED86Z",
+   "year": 2022,
+   "duration": 245,
+   "genre": "lofi",
+   "in_library": true
+  },
+  {
+   "id": "M4i8l89u4r9",
+   "title": "Library Rain",
+   "artist": "Mila Sato",
+   "album": "Rainy Window Tapes",
+   "album_id": "MPREb_e3cJ9oED86Z",
+   "year": 2022,
+   "duration": 165,
+   "genre": "lofi",
+   "in_library": true
+  },
+  {
+   "id": "iXQT5-FBaJa",
+   "title": "Soft Focus",
+   "artist": "Mila Sato",
+   "album": "Rainy Window Tapes",
+   "album_id": "MPREb_e3cJ9oED86Z",
+   "year": 2022,
+   "duration": 289,
+   "genre": "lofi",
+   "in_library": true
+  },
+  {
+   "id": "JiLtBOquIWb",
+   "title": "Tram Window",
+   "artist": "Mila Sato",
+   "album": "Rainy Window Tapes",
+   "album_id": "MPREb_e3cJ9oED86Z",
+   "year": 2022,
+   "duration": 277,
+   "genre": "lofi",
+   "in_library": true
+  },
+  {
+   "id": "vI998-FXnWz",
+   "title": "Cat Nap",
+   "artist": "Mila Sato",
+   "album": "Rainy Window Tapes",
+   "album_id": "MPREb_e3cJ9oED86Z",
+   "year": 2022,
+   "duration": 274,
+   "genre": "lofi",
+   "in_library": true
+  },
+  {
+   "id": "roT1TGE2OXA",
+   "title": "Polaroid Afternoon",
+   "artist": "Mila Sato",
+   "album": "Rainy Window Tapes",
+   "album_id": "MPREb_e3cJ9oED86Z",
+   "year": 2022,
+   "duration": 187,
+   "genre": "lofi",
+   "in_library": false
+  },
+  {
+   "id": "ksFI5n6i8qn",
+   "title": "Slow Sunday",
+   "artist": "Mila Sato",
+   "album": "Rainy Window Tapes",
+   "album_id": "MPREb_e3cJ9oED86Z",
+   "year": 2022,
+   "duration": 279,
+   "genre": "lofi",
+   "in_library": false
+  },
+  {
+   "id": "pLFzaWZ_tT5",
+   "title": "Paper Moon Beat",
+   "artist": "Mila Sato",
+   "album": null,
+   "album_id": null,
+   "year": 2022,
+   "duration": 265,
+   "genre": "lofi",
+   "in_library": false
+  },
+  {
+   "id": "oi9_I_cLQno",
+   "title": "Late Bus Home",
+   "artist": "Mila Sato",
+   "album": null,
+   "album_id": null,
+   "year": 2021,
+   "duration": 239,
+   "genre": "lofi",
+   "in_library": false
+  },
+  {
+   "id": "k2DYaR_NGNH",
+   "title": "Blueprint",
+   "artist": "Kairo Banks",
+   "album": "Concrete Bloom",
+   "album_id": "MPREb_92OvP2lek1j",
+   "year": 2024,
+   "duration": 210,
+   "genre": "hiphop",
+   "in_library": true
+  },
+  {
+   "id": "jxrluwLrI1i",
+   "title": "Corner Store Prophet",
+   "artist": "Kairo Banks",
+   "album": "Concrete Bloom",
+   "album_id": "MPREb_92OvP2lek1j",
+   "year": 2024,
+   "duration": 205,
+   "genre": "hiphop",
+   "in_library": true
+  },
+  {
+   "id": "W-PAlpS7rIb",
+   "title": "Gold Teeth Sunday",
+   "artist": "Kairo Banks",
+   "album": "Concrete Bloom",
+   "album_id": "MPREb_92OvP2lek1j",
+   "year": 2024,
+   "duration": 227,
+   "genre": "hiphop",
+   "in_library": true
+  },
+  {
+   "id": "SZufMa4uDUv",
+   "title": "Overtime",
+   "artist": "Kairo Banks",
+   "album": "Concrete Bloom",
+   "album_id": "MPREb_92OvP2lek1j",
+   "year": 2024,
+   "duration": 206,
+   "genre": "hiphop",
+   "in_library": true
+  },
+  {
+   "id": "Huvb1eOjn3V",
+   "title": "Rooftop Cypher",
+   "artist": "Kairo Banks",
+   "album": "Concrete Bloom",
+   "album_id": "MPREb_92OvP2lek1j",
+   "year": 2024,
+   "duration": 223,
+   "genre": "hiphop",
+   "in_library": true
+  },
+  {
+   "id": "i6v6gYsJdIh",
+   "title": "Concrete Bloom",
+   "artist": "Kairo Banks",
+   "album": "Concrete Bloom",
+   "album_id": "MPREb_92OvP2lek1j",
+   "year": 2024,
+   "duration": 263,
+   "genre": "hiphop",
+   "in_library": false
+  },
+  {
+   "id": "VySRx4OYlBk",
+   "title": "Mama's Kitchen",
+   "artist": "Kairo Banks",
+   "album": "Concrete Bloom",
+   "album_id": "MPREb_92OvP2lek1j",
+   "year": 2024,
+   "duration": 234,
+   "genre": "hiphop",
+   "in_library": false
+  },
+  {
+   "id": "i4sPc78DPcV",
+   "title": "No Ceiling",
+   "artist": "Kairo Banks",
+   "album": null,
+   "album_id": null,
+   "year": 2024,
+   "duration": 162,
+   "genre": "hiphop",
+   "in_library": false
+  },
+  {
+   "id": "CZJa8UTmfPg",
+   "title": "Night Shift Freestyle",
+   "artist": "Kairo Banks",
+   "album": null,
+   "album_id": null,
+   "year": 2023,
+   "duration": 195,
+   "genre": "hiphop",
+   "in_library": false
+  },
+  {
+   "id": "H-Y-y-ioKnR",
+   "title": "Broken Amplifier",
+   "artist": "Velvet Static",
+   "album": "Feedback Season",
+   "album_id": "MPREb_Az1dDh5CVoA",
+   "year": 2018,
+   "duration": 207,
+   "genre": "rock",
+   "in_library": true
+  },
+  {
+   "id": "7YGNLJJtVbf",
+   "title": "Rust & Roses",
+   "artist": "Velvet Static",
+   "album": "Feedback Season",
+   "album_id": "MPREb_Az1dDh5CVoA",
+   "year": 2018,
+   "duration": 268,
+   "genre": "rock",
+   "in_library": true
+  },
+  {
+   "id": "vnKCXO6EZpn",
+   "title": "Highway Fever",
+   "artist": "Velvet Static",
+   "album": "Feedback Season",
+   "album_id": "MPREb_Az1dDh5CVoA",
+   "year": 2018,
+   "duration": 268,
+   "genre": "rock",
+   "in_library": true
+  },
+  {
+   "id": "40PmW8zEKHK",
+   "title": "Static Bloom",
+   "artist": "Velvet Static",
+   "album": "Feedback Season",
+   "album_id": "MPREb_Az1dDh5CVoA",
+   "year": 2018,
+   "duration": 195,
+   "genre": "rock",
+   "in_library": true
+  },
+  {
+   "id": "5B1EZzWliGR",
+   "title": "Basement Show",
+   "artist": "Velvet Static",
+   "album": "Feedback Season",
+   "album_id": "MPREb_Az1dDh5CVoA",
+   "year": 2018,
+   "duration": 156,
+   "genre": "rock",
+   "in_library": true
+  },
+  {
+   "id": "dTfQRAQMlvY",
+   "title": "Burn the Setlist",
+   "artist": "Velvet Static",
+   "album": "Feedback Season",
+   "album_id": "MPREb_Az1dDh5CVoA",
+   "year": 2018,
+   "duration": 189,
+   "genre": "rock",
+   "in_library": false
+  },
+  {
+   "id": "9Nv6rT-dyp0",
+   "title": "Encore",
+   "artist": "Velvet Static",
+   "album": "Feedback Season",
+   "album_id": "MPREb_Az1dDh5CVoA",
+   "year": 2018,
+   "duration": 238,
+   "genre": "rock",
+   "in_library": false
+  },
+  {
+   "id": "6yFTzTxoSuM",
+   "title": "Thunder Road Again",
+   "artist": "Velvet Static",
+   "album": null,
+   "album_id": null,
+   "year": 2018,
+   "duration": 197,
+   "genre": "rock",
+   "in_library": false
+  },
+  {
+   "id": "bNsO_3A9-IC",
+   "title": "Velvet Hour",
+   "artist": "Velvet Static",
+   "album": null,
+   "album_id": null,
+   "year": 2017,
+   "duration": 283,
+   "genre": "rock",
+   "in_library": false
+  },
+  {
+   "id": "i2S7_axHR7A",
+   "title": "Satellite Heart",
+   "artist": "Aurora Lane",
+   "album": "Paper Satellites",
+   "album_id": "MPREb_bh5JvqSFqSO",
+   "year": 2024,
+   "duration": 187,
+   "genre": "pop",
+   "in_library": true
+  },
+  {
+   "id": "wDK0dJ2-s2V",
+   "title": "Golden Hour Girl",
+   "artist": "Aurora Lane",
+   "album": "Paper Satellites",
+   "album_id": "MPREb_bh5JvqSFqSO",
+   "year": 2024,
+   "duration": 272,
+   "genre": "pop",
+   "in_library": true
+  },
+  {
+   "id": "V0_wfh2Tuf4",
+   "title": "Text Me Back",
+   "artist": "Aurora Lane",
+   "album": "Paper Satellites",
+   "album_id": "MPREb_bh5JvqSFqSO",
+   "year": 2024,
+   "duration": 196,
+   "genre": "pop",
+   "in_library": true
+  },
+  {
+   "id": "yjHZx3ZVfqo",
+   "title": "Supernova Summer",
+   "artist": "Aurora Lane",
+   "album": "Paper Satellites",
+   "album_id": "MPREb_bh5JvqSFqSO",
+   "year": 2024,
+   "duration": 190,
+   "genre": "pop",
+   "in_library": true
+  },
+  {
+   "id": "f0-uiP6kYrM",
+   "title": "Glitter & Gravity",
+   "artist": "Aurora Lane",
+   "album": "Paper Satellites",
+   "album_id": "MPREb_bh5JvqSFqSO",
+   "year": 2024,
+   "duration": 153,
+   "genre": "pop",
+   "in_library": true
+  },
+  {
+   "id": "tk1ZMw4ppmy",
+   "title": "Kaleidoscope",
+   "artist": "Aurora Lane",
+   "album": "Paper Satellites",
+   "album_id": "MPREb_bh5JvqSFqSO",
+   "year": 2024,
+   "duration": 273,
+   "genre": "pop",
+   "in_library": false
+  },
+  {
+   "id": "O3IS89aj_Jc",
+   "title": "Goodnight Galaxy",
+   "artist": "Aurora Lane",
+   "album": "Paper Satellites",
+   "album_id": "MPREb_bh5JvqSFqSO",
+   "year": 2024,
+   "duration": 283,
+   "genre": "pop",
+   "in_library": false
+  },
+  {
+   "id": "eKLCrdNjxr2",
+   "title": "Bubblegum Rebel",
+   "artist": "Aurora Lane",
+   "album": null,
+   "album_id": null,
+   "year": 2024,
+   "duration": 240,
+   "genre": "pop",
+   "in_library": false
+  },
+  {
+   "id": "kLcdwNccP6M",
+   "title": "Starlight Diary",
+   "artist": "Aurora Lane",
+   "album": null,
+   "album_id": null,
+   "year": 2023,
+   "duration": 285,
+   "genre": "pop",
+   "in_library": false
+  },
+  {
+   "id": "Fzu5fTZr8Uu",
+   "title": "Pulse Theory",
+   "artist": "Solenne",
+   "album": "Pulse Theory",
+   "album_id": "OLAK5uy_QT859WtdHuYTusMyRrXcJrZtW4Ccdrk9Z",
+   "year": 2020,
+   "duration": 213,
+   "genre": "electronic",
+   "in_library": true
+  },
+  {
+   "id": "CrI56nEiG7w",
+   "title": "Afterglow",
+   "artist": "Solenne",
+   "album": "Pulse Theory",
+   "album_id": "OLAK5uy_QT859WtdHuYTusMyRrXcJrZtW4Ccdrk9Z",
+   "year": 2020,
+   "duration": 272,
+   "genre": "electronic",
+   "in_library": true
+  },
+  {
+   "id": "bHSmHsLI9yb",
+   "title": "Strobe Garden",
+   "artist": "Solenne",
+   "album": "Pulse Theory",
+   "album_id": "OLAK5uy_QT859WtdHuYTusMyRrXcJrZtW4Ccdrk9Z",
+   "year": 2020,
+   "duration": 207,
+   "genre": "electronic",
+   "in_library": true
+  },
+  {
+   "id": "xzw7UW9jsCz",
+   "title": "Midnight Frequency",
+   "artist": "Solenne",
+   "album": "Pulse Theory",
+   "album_id": "OLAK5uy_QT859WtdHuYTusMyRrXcJrZtW4Ccdrk9Z",
+   "year": 2020,
+   "duration": 282,
+   "genre": "electronic",
+   "in_library": true
+  },
+  {
+   "id": "5HPIuFTJXAd",
+   "title": "Liquid Motion",
+   "artist": "Solenne",
+   "album": "Pulse Theory",
+   "album_id": "OLAK5uy_QT859WtdHuYTusMyRrXcJrZtW4Ccdrk9Z",
+   "year": 2020,
+   "duration": 252,
+   "genre": "electronic",
+   "in_library": true
+  },
+  {
+   "id": "75ZLA3REf29",
+   "title": "Signal Lost",
+   "artist": "Solenne",
+   "album": "Pulse Theory",
+   "album_id": "OLAK5uy_QT859WtdHuYTusMyRrXcJrZtW4Ccdrk9Z",
+   "year": 2020,
+   "duration": 157,
+   "genre": "electronic",
+   "in_library": false
+  },
+  {
+   "id": "ZY-kSYHux91",
+   "title": "Sunrise Protocol",
+   "artist": "Solenne",
+   "album": "Pulse Theory",
+   "album_id": "OLAK5uy_QT859WtdHuYTusMyRrXcJrZtW4Ccdrk9Z",
+   "year": 2020,
+   "duration": 172,
+   "genre": "electronic",
+   "in_library": false
+  },
+  {
+   "id": "b_aJfShbyAp",
+   "title": "Bassline Therapy",
+   "artist": "Solenne",
+   "album": null,
+   "album_id": null,
+   "year": 2020,
+   "duration": 273,
+   "genre": "electronic",
+   "in_library": false
+  },
+  {
+   "id": "h9Wa-X9kIVw",
+   "title": "Neon Pulse",
+   "artist": "Solenne",
+   "album": null,
+   "album_id": null,
+   "year": 2019,
+   "duration": 201,
+   "genre": "electronic",
+   "in_library": false
+  },
+  {
+   "id": "mHaxbqnBZyX",
+   "title": "Smoke & Brass",
+   "artist": "The Blue Lantern Trio",
+   "album": "Smoke & Brass",
+   "album_id": "MPREb_WxWcrulZfM4",
+   "year": 2017,
+   "duration": 289,
+   "genre": "jazz",
+   "in_library": false
+  },
+  {
+   "id": "dWS7eqD0ZyL",
+   "title": "Blue Lantern Waltz",
+   "artist": "The Blue Lantern Trio",
+   "album": "Smoke & Brass",
+   "album_id": "MPREb_WxWcrulZfM4",
+   "year": 2017,
+   "duration": 201,
+   "genre": "jazz",
+   "in_library": false
+  },
+  {
+   "id": "VoVG5aRFs8s",
+   "title": "Midnight at Mabel's",
+   "artist": "The Blue Lantern Trio",
+   "album": "Smoke & Brass",
+   "album_id": "MPREb_WxWcrulZfM4",
+   "year": 2017,
+   "duration": 206,
+   "genre": "jazz",
+   "in_library": false
+  },
+  {
+   "id": "tSfZiNKUClz",
+   "title": "Velvet Brushes",
+   "artist": "The Blue Lantern Trio",
+   "album": "Smoke & Brass",
+   "album_id": "MPREb_WxWcrulZfM4",
+   "year": 2017,
+   "duration": 170,
+   "genre": "jazz",
+   "in_library": false
+  }
+ ],
+ "videos": [
+  {
+   "id": "p5ox0geGc4j",
+   "title": "Fixing a Squeaky Bike Chain in 5 Minutes",
+   "channel": "Pedal Garage",
+   "duration": 312,
+   "category": "Howto & Style"
+  },
+  {
+   "id": "vGnd9H_PV1B",
+   "title": "A Slow Morning in Lisbon (Travel Vlog)",
+   "channel": "Wandering Wren",
+   "duration": 645,
+   "category": "Travel & Events"
+  },
+  {
+   "id": "WkpW2zJWhg8",
+   "title": "Ocean Waves for Deep Sleep (10 Hours)",
+   "channel": "Calm Atlas",
+   "duration": 36000,
+   "category": "People & Blogs",
+   "slow": true
+  }
+ ],
+ "playlists": [
+  {
+   "id": "PLQU9dbp72AfvutEskNXkyqb0f31mx5MXA",
+   "title": "Road Trip Anthems 2024",
+   "channel": "Highway Curator",
+   "track_ids": [
+    "q2R7rxgLr_9",
+    "x-a8TvvHU6m",
+    "vnKCXO6EZpn",
+    "eKLCrdNjxr2"
+   ]
+  }
+ ],
+ "unavailable": [
+  "muy06sHiOUe"
+ ],
+ "spotify": [
+  {
+   "id": "IVcacPQLCNTNg90wzM2q3m",
+   "name": "Weekend Wishlist",
+   "tracks": [
+    {
+     "title": "Verano Eterno",
+     "artist": "Luna Vega",
+     "duration_ms": 287000
+    },
+    {
+     "title": "Late Bus Home",
+     "artist": "Mila Sato",
+     "duration_ms": 239000
+    },
+    {
+     "title": "Paper Lanterns",
+     "artist": "Glass Harbor",
+     "duration_ms": 282000
+    },
+    {
+     "title": "Imaginary Song Nobody Recorded",
+     "artist": "Ghost Band",
+     "duration_ms": 201000
+    }
+   ]
+  }
+ ],
+ "seed": {
+  "dev_user": "dev-user",
+  "liked": [
+   "J5uMW0Nmv-W",
+   "arzlQWBoK21",
+   "1Rh_xAeQ8Cm",
+   "sGtZAGpvGyJ",
+   "0JycJvOdE6T",
+   "tccoRbprAOH",
+   "CCFxmlV71xC",
+   "Mgl_-MwuasF",
+   "7Ex-GYqkW75",
+   "Z-z11KQpoc0",
+   "M4i8l89u4r9",
+   "iXQT5-FBaJa",
+   "k2DYaR_NGNH",
+   "jxrluwLrI1i",
+   "W-PAlpS7rIb",
+   "i2S7_axHR7A",
+   "wDK0dJ2-s2V",
+   "V0_wfh2Tuf4",
+   "Fzu5fTZr8Uu",
+   "H-Y-y-ioKnR"
+  ],
+  "other_users": [
+   {
+    "id": "u-marta",
+    "username": "marta",
+    "role": "USER",
+    "owns": [
+     "J5uMW0Nmv-W",
+     "arzlQWBoK21",
+     "1Rh_xAeQ8Cm",
+     "rbOLj6drU-l",
+     "9BzOEhkxxJR",
+     "i2S7_axHR7A",
+     "wDK0dJ2-s2V",
+     "V0_wfh2Tuf4",
+     "yjHZx3ZVfqo",
+     "Fzu5fTZr8Uu",
+     "CrI56nEiG7w"
+    ]
+   },
+   {
+    "id": "u-javi",
+    "username": "javi",
+    "role": "USER",
+    "owns": [
+     "H-Y-y-ioKnR",
+     "7YGNLJJtVbf",
+     "vnKCXO6EZpn",
+     "40PmW8zEKHK",
+     "5B1EZzWliGR",
+     "k2DYaR_NGNH",
+     "jxrluwLrI1i",
+     "W-PAlpS7rIb",
+     "J5uMW0Nmv-W",
+     "arzlQWBoK21"
+    ]
+   },
+   {
+    "id": "u-sofia",
+    "username": "sofia",
+    "role": "ADMIN",
+    "owns": [
+     "Z-z11KQpoc0",
+     "M4i8l89u4r9",
+     "iXQT5-FBaJa",
+     "JiLtBOquIWb",
+     "vI998-FXnWz",
+     "sGtZAGpvGyJ",
+     "0JycJvOdE6T",
+     "J5uMW0Nmv-W"
+    ]
+   }
+  ],
+  "playlists": [
+   {
+    "key": "late_night",
+    "owner": "dev-user",
+    "name": "Late Night Drive",
+    "visibility": "private",
+    "description": "neon, rain and empty highways",
+    "track_ids": [
+     "CCFxmlV71xC",
+     "Mgl_-MwuasF",
+     "7Ex-GYqkW75",
+     "Z-z11KQpoc0",
+     "M4i8l89u4r9",
+     "sGtZAGpvGyJ"
+    ]
+   },
+   {
+    "key": "gym",
+    "owner": "dev-user",
+    "name": "Gym Rotation",
+    "visibility": "public",
+    "description": null,
+    "track_ids": [
+     "k2DYaR_NGNH",
+     "jxrluwLrI1i",
+     "W-PAlpS7rIb",
+     "Fzu5fTZr8Uu",
+     "CrI56nEiG7w"
+    ]
+   },
+   {
+    "key": "sunday",
+    "owner": "dev-user",
+    "name": "Sunday Chill",
+    "visibility": "private",
+    "description": null,
+    "track_ids": [
+     "iXQT5-FBaJa",
+     "JiLtBOquIWb",
+     "vI998-FXnWz",
+     "0JycJvOdE6T"
+    ]
+   },
+   {
+    "key": "marta_picks",
+    "owner": "u-marta",
+    "name": "Marta's Picks",
+    "visibility": "public",
+    "description": "what's on repeat at my place",
+    "track_ids": [
+     "J5uMW0Nmv-W",
+     "arzlQWBoK21",
+     "i2S7_axHR7A",
+     "wDK0dJ2-s2V"
+    ]
+   }
+  ],
+  "dev_plays": [
+   [
+    "CCFxmlV71xC",
+    [
+     0,
+     1,
+     2,
+     3,
+     5,
+     9,
+     14,
+     40,
+     200
+    ]
+   ],
+   [
+    "Mgl_-MwuasF",
+    [
+     1,
+     4,
+     12,
+     60
+    ]
+   ],
+   [
+    "Z-z11KQpoc0",
+    [
+     0,
+     2,
+     6,
+     20,
+     25,
+     90,
+     300
+    ]
+   ],
+   [
+    "M4i8l89u4r9",
+    [
+     3,
+     33
+    ]
+   ],
+   [
+    "J5uMW0Nmv-W",
+    [
+     0,
+     1,
+     8,
+     15,
+     22,
+     100,
+     380
+    ]
+   ],
+   [
+    "1Rh_xAeQ8Cm",
+    [
+     2,
+     45
+    ]
+   ],
+   [
+    "sGtZAGpvGyJ",
+    [
+     5,
+     18,
+     120
+    ]
+   ],
+   [
+    "k2DYaR_NGNH",
+    [
+     4,
+     11,
+     29
+    ]
+   ],
+   [
+    "jxrluwLrI1i",
+    [
+     6,
+     70
+    ]
+   ],
+   [
+    "i2S7_axHR7A",
+    [
+     1,
+     3,
+     9,
+     27
+    ]
+   ],
+   [
+    "Fzu5fTZr8Uu",
+    [
+     10,
+     150,
+     500
+    ]
+   ],
+   [
+    "H-Y-y-ioKnR",
+    [
+     400,
+     600
+    ]
+   ]
+  ],
+  "jobs": [
+   {
+    "key": "done_import",
+    "status": "done",
+    "track_id": "i2S7_axHR7A",
+    "format_code": "mp3-320",
+    "days_ago": 3
+   },
+   {
+    "key": "error_import",
+    "status": "error",
+    "track_id": "kLcdwNccP6M",
+    "format_code": "mp3-320",
+    "error": "HTTP Error 403: Forbidden",
+    "days_ago": 1
+   },
+   {
+    "key": "cancelled_video",
+    "status": "cancelled",
+    "video_id": "vGnd9H_PV1B",
+    "format_code": "136",
+    "resolution": "720p",
+    "ext": "mp4",
+    "days_ago": 2
+   },
+   {
+    "key": "interrupted_playlist",
+    "status": "interrupted",
+    "playlist_id": "PLQU9dbp72AfvutEskNXkyqb0f31mx5MXA",
+    "format_code": "mp3-320",
+    "error": "interrupted by backend restart",
+    "days_ago": 5
+   }
+  ]
+ }
+}
