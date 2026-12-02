@@ -129,12 +129,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     navigate('/login', { replace: true })
   }, [navigate, setUser, queryClient])
 
-  // Wire the global 401 handler — when any API call gets a 401, redirect to /login.
+  // Wire the global 401 handler — when any API call gets a 401, redirect to
+  // /login, remembering where the user was (the startup session check 401s
+  // too, and would otherwise drop a deep link that RequireAuth preserved).
   useEffect(() => {
     setUnauthorizedHandler(() => {
       setUser(null)
       queryClient.clear()
-      navigate('/login', { replace: true })
+      const here = window.location.pathname + window.location.search
+      if (!here.startsWith('/login')) {
+        navigate('/login', { replace: true, state: { from: here } })
+      }
     })
     return () => setUnauthorizedHandler(null)
   }, [navigate, setUser, queryClient])
