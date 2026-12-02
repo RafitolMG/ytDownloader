@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useModalDismiss } from '@/shared/lib/backStack'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { AppHeader } from '@/shared/ui/AppHeader'
@@ -593,7 +594,10 @@ function EditDialog({
     onError: () => showToast({ message: "couldn't save changes", variant: 'err' }),
   })
 
-  return (
+  // Portaled: the header it is opened from is .card-vapor, whose
+  // backdrop-filter makes it the containing block for `fixed`, so the overlay
+  // was clipped to the header and the track list painted over its buttons.
+  return createPortal(
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-page/80 backdrop-blur-sm"
       onClick={onClose}
@@ -670,7 +674,8 @@ function EditDialog({
           </button>
         </div>
       </form>
-    </div>
+    </div>,
+    document.body,
   )
 }
 
