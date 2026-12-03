@@ -1,14 +1,20 @@
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import {
   audioState,
   byId,
+  catalogRow,
   expect,
   expectAudible,
   expectNowPlaying,
+  nowPlaying,
+  openTrackMenu,
   playerBar,
   seedPlaylist,
   seekNearEnd,
   test,
+  toast,
+  trackMenu,
+  trackRow,
 } from './fixtures'
 
 const lateNight = seedPlaylist('late_night')
@@ -16,9 +22,22 @@ const lateNightTitles = lateNight.track_ids.map((id) => byId(id).title)
 
 async function playLateNight(page: Page) {
   await page.goto('/playlists/pl-late_night')
-  await page.getByRole('button', { name: '▶ play all' }).click()
+  await page.getByRole('main').getByRole('button', { name: 'Play', exact: true }).click()
   await expectNowPlaying(page, lateNightTitles[0])
   await expectAudible(page)
+}
+
+/** Global player keys ignore presses aimed at a focused button. */
+const releaseFocus = (page: Page) => page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+
+const queuePanel = (page: Page) => page.getByTestId('play-queue')
+const queueItem = (scope: Locator, title: string) => scope.getByRole('listitem').filter({ hasText: title })
+const jumpTo = (scope: Locator, title: string) => scope.getByRole('button').filter({ hasText: title }).click()
+
+async function libraryIds(page: Page, apiURL: string): Promise<string[]> {
+  const res = await page.request.get(`${apiURL}/api/library`)
+  const { items } = (await res.json()) as { items: { video_id: string }[] }
+  return items.map((i) => i.video_id)
 }
 
 test('play and pause drive the real audio element @mobile', async ({ page }) => {
@@ -35,7 +54,7 @@ test('play and pause drive the real audio element @mobile', async ({ page }) => 
   await expectAudible(page)
 })
 
-test('next and prev step through the queue @mobile', async ({ page }) => {
+test('next and prev step through the queue', async ({ page }) => {
   await playLateNight(page)
   const bar = playerBar(page)
 
@@ -56,7 +75,7 @@ test('prev restarts the track once it is a few seconds in', async ({ page }) => 
   await expect.poll(async () => (await audioState(page)).time).toBeLessThan(5)
 })
 
-test('the scrubber seeks by click and by keyboard', async ({ page }) => {
+test('the scrubber seeks by click', async ({ page }) => {
   await playLateNight(page)
   const { seek } = playerBar(page)
   await expect.poll(async () => (await audioState(page)).duration).toBeGreaterThan(25)
@@ -64,13 +83,23 @@ test('the scrubber seeks by click and by keyboard', async ({ page }) => {
   const box = (await seek.boundingBox())!
   await seek.click({ position: { x: box.width * 0.5, y: box.height / 2 } })
   await expect.poll(async () => (await audioState(page)).time).toBeGreaterThan(13)
-  const afterClick = (await audioState(page)).time
-  expect(afterClick).toBeLessThan(20)
+  expect((await audioState(page)).time).toBeLessThan(20)
+})
+
+test('the focused scrubber steps 5 s per arrow key', async ({ page }) => {
+  // A focused scrubber handles ← / → itself, and the global player keys
+  // (useGlobalPlayerHotkeys) handle the same press again: each arrow seeks 10 s.
+  await playLateNight(page)
+  const { seek } = playerBar(page)
+  await expect.poll(async () => (await audioState(page)).duration).toBeGreaterThan(25)
+  await page.locator('audio').evaluate((a: HTMLAudioElement) => { a.pause(); a.currentTime = 10 })
+  await expect(seek).toHaveAttribute('aria-valuenow', '10')
 
   await seek.focus()
   await page.keyboard.press('ArrowRight')
-  await expect.poll(async () => (await audioState(page)).time).toBeGreaterThan(afterClick + 4)
-  await expect(seek).toHaveAttribute('aria-valuenow', /^(1[89]|2\d)$/)
+  await expect(seek).toHaveAttribute('aria-valuenow', '15')
+  await page.keyboard.press('ArrowLeft')
+  await expect(seek).toHaveAttribute('aria-valuenow', '10')
 })
 
 test('volume slider and mute', async ({ page }) => {
@@ -80,42 +109,65 @@ test('volume slider and mute', async ({ page }) => {
   await bar.volume.fill('0.3')
   await expect.poll(async () => (await audioState(page)).volume).toBeCloseTo(0.3, 2)
 
+  await expect(bar.mute).toHaveAccessibleName('Mute')
   await bar.mute.click()
-  await expect(bar.root.getByRole('button', { name: 'unmute' })).toBeVisible()
+  await expect(bar.mute).toHaveAccessibleName('Unmute')
   await expect.poll(async () => (await audioState(page)).volume).toBe(0)
 
-  await bar.root.getByRole('button', { name: 'unmute' }).click()
+  await bar.mute.click()
+  await expect(bar.mute).toHaveAccessibleName('Mute')
   await expect.poll(async () => (await audioState(page)).volume).toBe(1)
 })
 
 test('shuffle keeps the current track and every queued one', async ({ page }) => {
   await playLateNight(page)
   const bar = playerBar(page)
+  await expect(bar.shuffle).toHaveAccessibleName('Shuffle off')
   await expect(bar.shuffle).toHaveAttribute('aria-pressed', 'false')
 
   await bar.shuffle.click()
-  await expect(bar.root.getByRole('button', { name: 'shuffle on' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(bar.shuffle).toHaveAccessibleName('Shuffle on')
+  await expect(bar.shuffle).toHaveAttribute('aria-pressed', 'true')
   await expectNowPlaying(page, lateNightTitles[0])
 
   await bar.queueButton.click()
-  const queue = page.getByTestId('play-queue')
-  for (const title of lateNightTitles) await expect(queue.getByText(title, { exact: true })).toBeVisible()
-  await expect(queue.getByTitle('remove from queue')).toHaveCount(lateNightTitles.length - 1)
+  const queue = queuePanel(page)
+  for (const title of lateNightTitles) await expect(queueItem(queue, title)).toHaveCount(1)
+  // Everything but the current track can be dropped.
+  await expect(queue.getByRole('button', { name: 'Remove from queue' })).toHaveCount(lateNightTitles.length - 1)
 
   await bar.next.click()
   await expect(bar.title).not.toContainText(lateNightTitles[0])
-  await bar.root.getByRole('button', { name: 'shuffle on' }).click()
+  await bar.shuffle.click()
   await expect(bar.shuffle).toHaveAttribute('aria-pressed', 'false')
+})
+
+test('turning shuffle on mid-queue keeps the current track', async ({ page }) => {
+  // toggleShuffle calls setOrder/setPos inside the setShuffle updater; run twice
+  // (StrictMode, or a rebase) the second pass re-reads order[pos] from the
+  // already-shuffled order and a random track becomes current.
+  await playLateNight(page)
+  const bar = playerBar(page)
+  await bar.next.click()
+  await bar.next.click()
+  await expectNowPlaying(page, lateNightTitles[2])
+
+  await bar.shuffle.click()
+  await expect(bar.shuffle).toHaveAccessibleName('Shuffle on')
+  await expectNowPlaying(page, lateNightTitles[2])
+  await bar.shuffle.click()
+  await expect(bar.shuffle).toHaveAccessibleName('Shuffle off')
+  await expectNowPlaying(page, lateNightTitles[2])
 })
 
 test('repeat cycles off → all → one, and repeat-one replays the track', async ({ page }) => {
   await playLateNight(page)
   const bar = playerBar(page)
-  await expect(bar.repeat).toHaveAccessibleName('repeat: off')
+  await expect(bar.repeat).toHaveAccessibleName('Repeat: off')
   await bar.repeat.click()
-  await expect(bar.repeat).toHaveAccessibleName('repeat: all')
+  await expect(bar.repeat).toHaveAccessibleName('Repeat: all')
   await bar.repeat.click()
-  await expect(bar.repeat).toHaveAccessibleName('repeat: one')
+  await expect(bar.repeat).toHaveAccessibleName('Repeat: one')
 
   await seekNearEnd(page)
   await expect.poll(async () => (await audioState(page)).time).toBeLessThan(5)
@@ -123,25 +175,26 @@ test('repeat cycles off → all → one, and repeat-one replays the track', asyn
   await expectAudible(page)
 
   await bar.repeat.click()
-  await expect(bar.repeat).toHaveAccessibleName('repeat: off')
+  await expect(bar.repeat).toHaveAccessibleName('Repeat: off')
 })
 
 test('repeat-all wraps from the last track back to the first', async ({ page }) => {
   await playLateNight(page)
   const bar = playerBar(page)
+  const n = lateNightTitles.length
   // Before the jump: with repeat off, nearing the tail asks the engine for more.
   await bar.repeat.click()
-  await expect(bar.repeat).toHaveAccessibleName('repeat: all')
+  await expect(bar.repeat).toHaveAccessibleName('Repeat: all')
   await bar.queueButton.click()
-  const last = lateNightTitles[lateNightTitles.length - 1]
-  await page.getByTestId('play-queue').getByRole('button', { name: new RegExp(last) }).click()
+  const last = lateNightTitles[n - 1]
+  await jumpTo(queuePanel(page), last)
   await expectNowPlaying(page, last)
-  await expect(bar.root.getByText(`${lateNightTitles.length}/${lateNightTitles.length}`)).toBeVisible()
+  await expect(bar.root.getByText(`${n}/${n}`, { exact: true })).toBeVisible()
   await expectAudible(page)
 
   await seekNearEnd(page)
   await expectNowPlaying(page, lateNightTitles[0])
-  await expect(bar.root.getByText(`1/${lateNightTitles.length}`)).toBeVisible()
+  await expect(bar.root.getByText(`1/${n}`, { exact: true })).toBeVisible()
 })
 
 test('a track ending advances to the next one', async ({ page }) => {
@@ -157,79 +210,102 @@ test('play queue panel: jump, remove and save as a playlist', async ({ page }) =
   await playLateNight(page)
   const bar = playerBar(page)
   await bar.queueButton.click()
-  const queue = page.getByTestId('play-queue')
-  await expect(queue.getByText('░▒▓ play queue ▓▒░')).toBeVisible()
+  await expect(bar.queueButton).toHaveAttribute('aria-pressed', 'true')
+  const queue = queuePanel(page)
+  await expect(queue.getByRole('heading', { name: 'Queue' })).toBeVisible()
+  await expect(queue.getByRole('heading', { name: 'Now playing' })).toBeVisible()
+  await expect(queue.getByRole('heading', { name: 'Up next' })).toBeVisible()
 
-  await queue.getByRole('button', { name: new RegExp(lateNightTitles[2]) }).click()
+  await jumpTo(queue, lateNightTitles[2])
   await expectNowPlaying(page, lateNightTitles[2])
+  // The panel shows the current track and what's after it, not the history.
+  await expect(queueItem(queue, lateNightTitles[0])).toHaveCount(0)
 
   // Drop the track right after the current one: playback must skip it.
-  const row = queue.locator('li').filter({ hasText: lateNightTitles[3] })
-  await row.getByTitle('remove from queue').click()
-  await expect(queue.getByText(lateNightTitles[3], { exact: true })).toHaveCount(0)
-  await expect(queue.locator('li')).toHaveCount(lateNightTitles.length - 1)
+  await queueItem(queue, lateNightTitles[3]).getByRole('button', { name: 'Remove from queue' }).click()
+  await expect(queueItem(queue, lateNightTitles[3])).toHaveCount(0)
+  await expect(queue.getByRole('listitem')).toHaveCount(3)
   await bar.next.click()
   await expectNowPlaying(page, lateNightTitles[4])
 
-  await queue.getByRole('button', { name: /save queue/ }).click()
-  await queue.getByPlaceholder('playlist name').fill('Queue Snapshot')
-  await queue.getByRole('button', { name: 'save', exact: true }).click()
+  await queue.getByRole('button', { name: 'Save as playlist' }).click()
+  await queue.getByRole('textbox', { name: 'Playlist name' }).fill('Queue Snapshot')
+  await queue.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(toast(page, 'Queue saved as a playlist')).toBeVisible()
   await expect(page).toHaveURL(/\/playlists\/(?!pl-late_night)[\w-]+$/)
-  await expect(page.getByRole('heading', { name: 'Queue Snapshot' })).toBeVisible()
-  await expect(page.getByText(`${lateNightTitles.length - 1} tracks`)).toBeVisible()
-  await expect(page.getByRole('button', { name: `play ${lateNightTitles[3]}`, exact: true })).toHaveCount(0)
+  await expect(page.getByRole('heading', { level: 1, name: 'Queue Snapshot' })).toBeVisible()
+  await expect(page.getByRole('main').getByText(`${lateNightTitles.length - 1} songs`)).toBeVisible()
+  for (const title of lateNightTitles.filter((_, i) => i !== 3)) await expect(catalogRow(page, title)).toBeVisible()
+  await expect(catalogRow(page, lateNightTitles[3])).toHaveCount(0)
 
   await expect(queue).toBeVisible()
-  await queue.getByRole('button', { name: 'close queue' }).click()
+  await queue.getByRole('button', { name: 'Close' }).click()
   await expect(queue).toBeHidden()
+  await expect(bar.queueButton).toHaveAttribute('aria-pressed', 'false')
+})
+
+test('a queue saved as a playlist shows up under Your playlists', async ({ page }) => {
+  // SaveQueueButton (QueueList.tsx) never invalidates ['playlists'], and the
+  // sidebar keeps its list fresh for 60 s, so the new playlist isn't listed.
+  await playLateNight(page)
+  await playerBar(page).queueButton.click()
+  const queue = queuePanel(page)
+  await queue.getByRole('button', { name: 'Save as playlist' }).click()
+  await queue.getByRole('textbox', { name: 'Playlist name' }).fill('Queue Snapshot')
+  await queue.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Queue Snapshot' })).toBeVisible()
+  await expect(page.getByRole('complementary', { name: 'Primary navigation' }).getByRole('link', { name: /^Queue Snapshot/ })).toBeVisible()
 })
 
 test('the queue counter total drops when a track is removed', async ({ page }) => {
   await playLateNight(page)
   const bar = playerBar(page)
-  await expect(bar.root.getByText(`1/${lateNightTitles.length}`)).toBeVisible()
+  const n = lateNightTitles.length
+  await expect(bar.root.getByText(`1/${n}`, { exact: true })).toBeVisible()
   await bar.queueButton.click()
-  await page.getByTestId('play-queue').locator('li').filter({ hasText: lateNightTitles[1] })
-    .getByTitle('remove from queue').click()
-  await expect(bar.root.getByText(`1/${lateNightTitles.length - 1}`)).toBeVisible({ timeout: 3_000 })
+  await queueItem(queuePanel(page), lateNightTitles[1]).getByRole('button', { name: 'Remove from queue' }).click()
+  await expect(bar.root.getByText(`1/${n - 1}`, { exact: true })).toBeVisible({ timeout: 3_000 })
 })
 
 test('a track removed from the queue stays removed after toggling shuffle', async ({ page }) => {
   await playLateNight(page)
   const bar = playerBar(page)
   await bar.queueButton.click()
-  const queue = page.getByTestId('play-queue')
-  await queue.locator('li').filter({ hasText: lateNightTitles[1] }).getByTitle('remove from queue').click()
-  await expect(queue.getByText(lateNightTitles[1], { exact: true })).toHaveCount(0)
+  const queue = queuePanel(page)
+  await queueItem(queue, lateNightTitles[1]).getByRole('button', { name: 'Remove from queue' }).click()
+  await expect(queueItem(queue, lateNightTitles[1])).toHaveCount(0)
 
   await bar.shuffle.click()
-  await expect(bar.root.getByRole('button', { name: 'shuffle on' })).toBeVisible()
-  await expect(queue.getByText(lateNightTitles[1], { exact: true })).toHaveCount(0, { timeout: 3_000 })
-  await expect(queue.getByText(lateNightTitles.at(-1)!, { exact: true })).toHaveCount(1, { timeout: 3_000 })
+  await expect(bar.shuffle).toHaveAccessibleName('Shuffle on')
+  await expect(queueItem(queue, lateNightTitles[1])).toHaveCount(0, { timeout: 3_000 })
+  await expect(queueItem(queue, lateNightTitles.at(-1)!)).toHaveCount(1, { timeout: 3_000 })
 })
 
 test('add to queue and play next from a track menu', async ({ page }) => {
   await playLateNight(page)
   const bar = playerBar(page)
-  const search = page.getByRole('textbox', { name: 'search your liked songs' })
+  const filter = page.getByRole('textbox', { name: 'Search in playlist' })
 
+  await page.getByRole('complementary', { name: 'Primary navigation' }).getByRole('link', { name: /^Liked Songs/ }).click()
+  await expect(page).toHaveURL(/\/playlists\/liked$/)
   // Filtered down so each row sits at the top and its menu needs no scrolling
   // (the menu closes on scroll by design).
-  await page.getByRole('link', { name: 'playlists', exact: true }).click()
-  await page.getByRole('link', { name: /Liked Songs/ }).click()
   const extra = byId(seedPlaylist('gym').track_ids[0]).title
-  await search.fill(extra)
-  await page.getByRole('button', { name: `play ${extra}`, exact: true }).getByTitle('track actions').click()
-  await page.getByRole('button', { name: /add to queue/ }).click()
+  await filter.fill(extra)
+  await openTrackMenu(trackRow(page, extra))
+  await trackMenu(page).getByRole('menuitem', { name: 'Add to queue' }).click()
+  await expect(toast(page, 'Added to queue')).toBeVisible()
 
   const nextUp = byId(seedPlaylist('sunday').track_ids[0]).title
-  await search.fill(nextUp)
-  await page.getByRole('button', { name: `play ${nextUp}`, exact: true }).getByTitle('track actions').click()
-  await page.getByRole('button', { name: /play next/ }).click()
+  await filter.fill(nextUp)
+  await openTrackMenu(trackRow(page, nextUp))
+  await trackMenu(page).getByRole('menuitem', { name: 'Play next' }).click()
+  await expect(toast(page, 'Playing next')).toBeVisible()
 
   await bar.queueButton.click()
-  const rows = page.getByTestId('play-queue').locator('li')
+  const rows = queuePanel(page).getByRole('listitem')
   await expect(rows).toHaveCount(lateNightTitles.length + 2)
+  await expect(rows.nth(0)).toContainText(lateNightTitles[0])
   await expect(rows.nth(1)).toContainText(nextUp)
   await expect(rows.last()).toContainText(extra)
 
@@ -239,11 +315,11 @@ test('add to queue and play next from a track menu', async ({ page }) => {
 
 test('reaching the end of the queue continues with radio from the library', async ({ page }) => {
   await page.goto('/playlists/liked')
-  await page.getByRole('textbox', { name: 'search your liked songs' }).fill('Fuego')
-  await expect(page.getByRole('button', { name: /^play / })).toHaveCount(1)
+  await page.getByRole('textbox', { name: 'Search in playlist' }).fill('Fuego')
+  await expect(page.getByRole('button', { name: /^Play: / })).toHaveCount(1)
   // A one-track queue is already at its tail, so the top-up starts with playback.
   const more = page.waitForResponse((r) => r.url().endsWith('/api/queue/next') && r.ok())
-  await page.getByRole('button', { name: '▶ play all' }).click()
+  await page.getByRole('main').getByRole('button', { name: 'Play', exact: true }).click()
   await expectNowPlaying(page, 'Fuego Lento')
   await expectAudible(page)
   await more
@@ -256,10 +332,11 @@ test('reaching the end of the queue continues with radio from the library', asyn
 })
 
 test('queue, track and position survive a reload @mobile', async ({ page }) => {
-  await playLateNight(page)
-  const bar = playerBar(page)
-  await bar.next.click()
+  await page.goto('/playlists/pl-late_night')
+  await catalogRow(page, lateNightTitles[1]).click()
   await expectNowPlaying(page, lateNightTitles[1])
+  await expectAudible(page)
+  const bar = playerBar(page)
   await page.locator('audio').evaluate((a: HTMLAudioElement) => { a.currentTime = 12 })
   await bar.pause.click()
   await expect.poll(() =>
@@ -280,35 +357,158 @@ test('queue, track and position survive a reload @mobile', async ({ page }) => {
   expect((await audioState(page)).time).toBeGreaterThanOrEqual(12)
 })
 
-test('now playing view mirrors the queue and closes', async ({ page }) => {
+test('now playing mirrors the queue, skips, and links back to where it plays from', async ({ page }) => {
   await playLateNight(page)
-  await playerBar(page).title.click()
-  const close = page.getByRole('button', { name: 'close now playing' })
-  await expect(close).toBeVisible()
-  await expect(page.getByText('░ up next ░')).toBeVisible()
-  await page.getByRole('button', { name: 'next', exact: true }).last().click()
+  await page.getByRole('complementary', { name: 'Primary navigation' }).getByRole('link', { name: 'Home' }).click()
+  await expect(page).toHaveURL(/\/$/)
+
+  await playerBar(page).open.click()
+  const np = nowPlaying(page)
+  await expect(np.root).toBeVisible()
+  await expect(np.root.getByRole('heading', { name: lateNightTitles[0] })).toBeVisible()
+  await expect(np.queue.getByRole('heading', { name: 'Up next' })).toBeVisible()
+  for (const title of lateNightTitles) await expect(queueItem(np.queue, title)).toHaveCount(1)
+
+  await np.next.click()
   await expectNowPlaying(page, lateNightTitles[1])
-  await close.click()
-  await expect(close).toBeHidden()
+  await expect(np.root.getByRole('heading', { name: lateNightTitles[1] })).toBeVisible()
+  await jumpTo(np.queue, lateNightTitles[3])
+  await expectNowPlaying(page, lateNightTitles[3])
+
+  await expect(np.root.getByText('Playing from')).toBeVisible()
+  await np.root.getByRole('link', { name: lateNight.name }).click()
+  await expect(np.root).toBeHidden()
+  await expect(page).toHaveURL(/\/playlists\/pl-late_night$/)
+  await expect(page.getByRole('heading', { level: 1, name: lateNight.name })).toBeVisible()
+
+  await playerBar(page).title.click()
+  await expect(np.root).toBeVisible()
+  await np.close.click()
+  await expect(np.root).toBeHidden()
+})
+
+test('the sleep timer menu sets, shows and clears a timer', async ({ page }) => {
+  await playLateNight(page)
+  await playerBar(page).open.click()
+  const np = nowPlaying(page)
+  const sleep = np.root.getByRole('button', { name: 'Sleep timer' })
+  const menu = page.getByRole('menu', { name: 'Sleep timer' })
+
+  await sleep.click()
+  for (const option of ['15 min', '30 min', '45 min', '60 min', 'End of song']) {
+    await expect(menu.getByRole('menuitem', { name: option })).toBeVisible()
+  }
+  await expect(menu.getByRole('menuitem', { name: 'Turn off timer' })).toHaveCount(0)
+  await menu.getByRole('menuitem', { name: '15 min' }).click()
+  await expect(menu).toBeHidden()
+  await expect(toast(page, 'Sleep timer: 15 min')).toBeVisible()
+  await expect(sleep).toContainText('Pauses in 15 min')
+  await expect(np.root).toBeVisible()
+
+  await sleep.click()
+  await menu.getByRole('menuitem', { name: 'Turn off timer' }).click()
+  await expect(toast(page, 'Turn off timer')).toBeVisible()
+  await expect(sleep).not.toContainText('Pauses in')
+
+  // "End of song" pauses on the current track instead of moving on.
+  await sleep.click()
+  await menu.getByRole('menuitem', { name: 'End of song' }).click()
+  await expect(sleep).toContainText('End of song')
+  await seekNearEnd(page, 2)
+  await expect.poll(async () => (await audioState(page)).paused).toBe(true)
+  await expect(np.play).toBeVisible()
+  await expectNowPlaying(page, lateNightTitles[0])
+  await expect(sleep).not.toContainText('End of song')
+})
+
+test('a sleep timer pauses playback when its time is up', async ({ page }) => {
+  await page.clock.install()
+  await playLateNight(page)
+  await playerBar(page).open.click()
+  await nowPlaying(page).root.getByRole('button', { name: 'Sleep timer' }).click()
+  await page.getByRole('menu', { name: 'Sleep timer' }).getByRole('menuitem', { name: '15 min' }).click()
+
+  await page.clock.fastForward('14:00')
+  expect((await audioState(page)).paused).toBe(false)
+  await page.clock.fastForward('01:01')
+  await expect.poll(async () => (await audioState(page)).paused).toBe(true)
+  await expect(nowPlaying(page).play).toBeVisible()
+})
+
+test('a sleep timer leaves a manual pause alone', async ({ page }) => {
+  // SleepMenu captures `p.isPlaying && p.togglePlay()` when the timer is set;
+  // if the user pauses before it fires, the stale toggle resumes playback.
+  await page.clock.install()
+  await playLateNight(page)
+  await playerBar(page).open.click()
+  const np = nowPlaying(page)
+  await np.root.getByRole('button', { name: 'Sleep timer' }).click()
+  await page.getByRole('menu', { name: 'Sleep timer' }).getByRole('menuitem', { name: '15 min' }).click()
+
+  await np.pause.click()
+  await expect.poll(async () => (await audioState(page)).paused).toBe(true)
+  await page.clock.fastForward('15:01')
+  await expect(np.play).toBeVisible()
+  expect((await audioState(page)).paused).toBe(true)
 })
 
 test('keyboard shortcuts control playback', async ({ page }) => {
   await playLateNight(page)
   const bar = playerBar(page)
-  await page.locator('body').click({ position: { x: 5, y: 5 } })
+  await releaseFocus(page)
 
   await page.keyboard.press('Space')
   await expect(bar.play).toBeVisible()
   await page.keyboard.press('Space')
   await expect(bar.pause).toBeVisible()
+
+  // ← / → seek from the position the player shows, so let it catch up first.
+  await page.locator('audio').evaluate((a: HTMLAudioElement) => { a.currentTime = 10 })
+  await expect(bar.seek).toHaveAttribute('aria-valuenow', /^1[01]$/)
+  await page.keyboard.press('ArrowRight')
+  await expect.poll(async () => (await audioState(page)).time).toBeGreaterThanOrEqual(15)
+  expect((await audioState(page)).time).toBeLessThan(19)
+  await page.keyboard.press('ArrowLeft')
+  await expect.poll(async () => (await audioState(page)).time).toBeLessThan(14)
+
+  await page.keyboard.press('ArrowDown')
+  await expect.poll(async () => (await audioState(page)).volume).toBeCloseTo(0.95, 2)
+  await page.keyboard.press('ArrowUp')
+  await expect.poll(async () => (await audioState(page)).volume).toBeCloseTo(1, 2)
+
   await page.keyboard.press('Shift+ArrowRight')
   await expectNowPlaying(page, lateNightTitles[1])
+  await page.keyboard.press('Shift+ArrowLeft')
+  await expectNowPlaying(page, lateNightTitles[0])
   await page.keyboard.press('s')
   await expect(bar.shuffle).toHaveAttribute('aria-pressed', 'true')
   await page.keyboard.press('r')
-  await expect(bar.repeat).toHaveAccessibleName('repeat: all')
+  await expect(bar.repeat).toHaveAccessibleName('Repeat: all')
   await page.keyboard.press('m')
   await expect.poll(async () => (await audioState(page)).volume).toBe(0)
+  await expect(bar.mute).toHaveAccessibleName('Unmute')
+})
+
+test('L likes and unlikes the current track', async ({ page, apiURL }) => {
+  const id = lateNight.track_ids[0]
+  await playLateNight(page)
+  const bar = playerBar(page)
+  // Every Late Night track is in the seeded Liked Songs.
+  await expect(bar.like).toHaveAccessibleName('Remove from Liked Songs')
+  await expect(bar.like).toHaveAttribute('aria-pressed', 'true')
+  await releaseFocus(page)
+
+  await page.keyboard.press('l')
+  await expect(toast(page, 'Removed from Liked Songs')).toBeVisible()
+  await expect(bar.like).toHaveAccessibleName('Save to Liked Songs')
+  await expect(bar.like).toHaveAttribute('aria-pressed', 'false')
+  await expect(trackRow(page, lateNightTitles[0]).getByRole('button', { name: 'Save to Liked Songs' })).toBeVisible()
+  await expect.poll(() => libraryIds(page, apiURL)).not.toContain(id)
+
+  await page.keyboard.press('L')
+  await expect(toast(page, 'Saved to Liked Songs')).toBeVisible()
+  await expect(bar.like).toHaveAccessibleName('Remove from Liked Songs')
+  await expect.poll(() => libraryIds(page, apiURL)).toContain(id)
 })
 
 test('closing the player stops playback and hides the bar', async ({ page }) => {

@@ -1,62 +1,54 @@
-import { useState } from 'react'
-import { G } from './glyphs'
+import { useEffect, useState } from 'react'
+import { Trash2, X } from 'lucide-react'
+import { useT } from '@/shared/i18n'
+import { Button, IconButton } from './Button'
 
-/**
- * Two-step destructive button: first click arms it (flips to a ⚠ confirm /
- * ✕ cancel pair), second click fires `onConfirm`. No native window.confirm —
- * matches the app's themed, in-place confirmation pattern. Shared by the admin
- * console (job/track deletes) and playlist delete.
- */
+/** Two-step delete: the first tap arms it, the second fires. Disarms by itself
+ *  so a stray armed button doesn't sit waiting for a mis-tap. */
 export function ConfirmButton({
   onConfirm,
   disabled,
-  idle,
-  title,
+  label,
+  confirmLabel,
 }: {
   onConfirm: () => void
   disabled?: boolean
-  /** Resting label, e.g. "✕ del" or "✕ delete playlist". */
-  idle: string
-  title?: string
+  label: string
+  confirmLabel?: string
 }) {
+  const t = useT()
   const [armed, setArmed] = useState(false)
 
-  if (armed) {
+  useEffect(() => {
+    if (!armed) return
+    const id = setTimeout(() => setArmed(false), 4000)
+    return () => clearTimeout(id)
+  }, [armed])
+
+  if (!armed) {
     return (
-      <span className="flex items-center gap-1">
-        <button
-          type="button"
-          disabled={disabled}
-          onClick={() => {
-            onConfirm()
-            setArmed(false)
-          }}
-          title="confirm"
-          className="font-pixel text-xs uppercase tracking-widest px-2 py-1 border border-crit/60 text-crit bg-crit/10 hover:bg-crit/20 transition rounded-xs disabled:opacity-40"
-        >
-          {G.warn}
-        </button>
-        <button
-          type="button"
-          onClick={() => setArmed(false)}
-          title="cancel"
-          className="font-pixel text-xs uppercase tracking-widest px-2 py-1 border border-border text-ink-lo hover:text-cool transition rounded-xs"
-        >
-          {G.close}
-        </button>
-      </span>
+      <IconButton label={label} onClick={() => setArmed(true)} disabled={disabled} className="hover:!text-crit">
+        <Trash2 className="size-[18px]" />
+      </IconButton>
     )
   }
-
   return (
-    <button
-      type="button"
-      onClick={() => setArmed(true)}
-      disabled={disabled}
-      title={title}
-      className="font-pixel text-xs uppercase tracking-widest px-2 py-1 border border-crit/60 text-crit hover:bg-crit/10 transition rounded-xs disabled:opacity-40"
-    >
-      {idle}
-    </button>
+    <span className="flex items-center gap-1 animate-[pop-in_.15s_ease-out]">
+      <Button
+        size="sm"
+        variant="danger"
+        disabled={disabled}
+        autoFocus
+        onClick={() => {
+          setArmed(false)
+          onConfirm()
+        }}
+      >
+        {confirmLabel ?? t('common.delete')}
+      </Button>
+      <IconButton label={t('common.cancel')} size="sm" onClick={() => setArmed(false)}>
+        <X className="size-4" />
+      </IconButton>
+    </span>
   )
 }

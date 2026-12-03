@@ -27,7 +27,7 @@ const webServer = selectedStacks().flatMap((name) => {
       reuseExistingServer: false,
       env: {
         YTDL_API_PROXY: `http://127.0.0.1:${s.apiPort}`,
-        YTDL_VITE_CACHE_DIR: `node_modules/.vite-e2e-${name}`,
+        YTDL_VITE_CACHE_DIR: `node_modules/.vite-e2e-${name}-${s.webPort}`,
       },
     },
   ]

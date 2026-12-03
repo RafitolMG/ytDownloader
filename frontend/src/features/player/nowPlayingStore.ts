@@ -50,3 +50,7 @@ export function usePreviewPlayback(videoId: string) {
   const phase = useTrackPhase((k) => k !== null && k.startsWith(prefix))
   return { isCurrent: phase > 0, isPlaying: phase === 2 }
 }
+
+export function useNowPlayingState(): NowPlaying {
+  return useSyncExternalStore(subscribe, () => state)
+}

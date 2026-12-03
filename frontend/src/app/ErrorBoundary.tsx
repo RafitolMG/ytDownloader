@@ -1,4 +1,7 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react'
+import { RotateCcw, TriangleAlert } from 'lucide-react'
+import { getLang, translate, type MsgKey } from '@/shared/i18n'
+import { buttonClass } from '@/shared/ui/Button'
 
 type Props = { children: ReactNode }
 type State = { error: Error | null }
@@ -20,26 +23,20 @@ export class ErrorBoundary extends Component<Props, State> {
 
   render() {
     if (!this.state.error) return this.props.children
-
+    // Outside every provider (it wraps them), so no hooks: read the language directly.
+    const tr = (k: MsgKey) => translate(getLang(), k)
     return (
-      <div className="relative z-10 min-h-screen flex items-center justify-center px-6 py-8">
-        <div className="card-vapor rounded-sm p-8 w-full max-w-md text-center">
-          <div className="font-pixel text-lg text-crit uppercase tracking-[0.2em] mb-3">
-            ⚠ system fault
-          </div>
-          <p className="font-pixel text-sm text-ink-mid mb-6">
-            something glitched out. the rest of the app is fine — reload to jack
-            back in.
-          </p>
-          <pre className="font-pixel text-xs text-ink-lo bg-page/60 border border-border rounded-xs p-3 mb-6 overflow-x-auto text-left">
+      <div className="login-screen">
+        <div className="login-card text-center">
+          <TriangleAlert className="mx-auto mb-3 size-10 text-crit" />
+          <h1 className="mb-2 text-2xl font-extrabold text-ink-hi">{tr('error.title')}</h1>
+          <p className="mb-5 text-ink-mid">{tr('error.hint')}</p>
+          <pre className="mb-6 overflow-x-auto rounded-md bg-page/60 p-3 text-left text-xs text-ink-lo">
             {this.state.error.message || String(this.state.error)}
           </pre>
-          <button
-            type="button"
-            onClick={() => window.location.reload()}
-            className="w-full font-pixel text-lg uppercase tracking-widest px-5 py-2 border border-hot bg-hot/15 text-ink-hi shadow-[var(--shadow-glow-hot)] hover:bg-hot/25 transition rounded-xs"
-          >
-            ↻ reload
+          <button type="button" onClick={() => window.location.reload()} className={buttonClass('primary', 'lg', 'w-full')}>
+            <RotateCcw className="size-5" />
+            {tr('error.reload')}
           </button>
         </div>
       </div>

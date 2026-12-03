@@ -1,4 +1,6 @@
+import type { APIRequestContext, Page } from '@playwright/test'
 import {
+  byId,
   catalogRow,
   expect,
   expectAudible,
@@ -8,139 +10,208 @@ import {
   openTrackMenu,
   playerBar,
   test,
+  trackMenu,
+  trackRow,
   world,
 } from './fixtures'
 
-const libraryIds = new Set(library.map((t) => t.id))
-const catalogRows = (page: import('@playwright/test').Page) =>
-  page.getByRole('list').last().getByRole('button', { name: /^play / })
+type Mix = { id: string; title: string; subtitle: string; tracks: { title: string }[]; external: { title: string }[] }
 
-test.describe('browse home', () => {
-  test('shows listening history, top tracks and the crew activity feed', async ({ page }) => {
-    await page.goto('/catalog')
-    await expect(page.getByText('↺ recently played')).toBeVisible()
-    await expect(page.getByText('★ your top')).toBeVisible()
-    await expect(page.getByText('⊹ recent activity')).toBeVisible()
-    // Most-played track of the last 30 days in the seed.
-    await expect(page.getByTitle('Chrome Horizon — Neon Drive 84').first()).toBeVisible()
-  })
+const main = (page: Page) => page.getByRole('main')
 
-  test('daily mixes open into a playable tracklist', async ({ page }) => {
-    await page.goto('/catalog')
-    await expect(page.getByText('◈ daily mixes')).toBeVisible()
-    const mixes = page.getByTitle(/ — preview$/)
-    await expect(mixes.first()).toBeVisible()
-    expect(await mixes.count()).toBeGreaterThanOrEqual(2)
+/** A titled block of a page (a home shelf, the "To discover" list…). The
+ *  <section>s carry no accessible name, so find them by their heading. */
+const section = (page: Page, heading: string) =>
+  page.locator('section').filter({ has: page.getByRole('heading', { name: heading, exact: true }) })
 
-    // Pick the first mix that has downloaded tracks.
-    const card = mixes.filter({ hasText: /\d+ tracks/ }).first()
-    const mixTitle = (await card.getAttribute('title'))!.split(' · ')[0]
-    await card.click()
-    await expect(page.getByRole('button', { name: '← back' })).toBeVisible()
-    await expect(page.getByText(mixTitle).first()).toBeVisible()
+const MIXES = 'Your daily mixes'
+const SUGGESTIONS = 'Suggested for you'
 
-    const firstRow = page.getByRole('button', { name: /^play / }).first()
-    const firstTitle = (await firstRow.getAttribute('aria-label'))!.replace(/^play /, '')
-    await page.getByRole('button', { name: '▶ play all' }).click()
-    await expectNowPlaying(page, firstTitle)
-    await expectAudible(page)
+// The lineup the home page asks for: stable within a day, so the API and the
+// page agree on it.
+async function dailyMixes(request: APIRequestContext, apiURL: string): Promise<Mix[]> {
+  const res = await request.get(`${apiURL}/api/catalog/daily-mixes?count=6&size=40`)
+  expect(res.ok()).toBeTruthy()
+  return (await res.json()).mixes
+}
 
-    await page.getByRole('button', { name: '← back' }).click()
-    await expect(page.getByText('◈ daily mixes')).toBeVisible()
-  })
+async function firstSuggestion(request: APIRequestContext, apiURL: string): Promise<string> {
+  const res = await request.get(`${apiURL}/api/catalog/suggestions?limit=18`)
+  expect(res.ok()).toBeTruthy()
+  return (await res.json()).external[0].title
+}
 
-  test('the ▶ badge plays a mix straight from its card', async ({ page }) => {
-    await page.goto('/catalog')
-    const card = page.getByTitle(/ — preview$/).filter({ hasText: /\d+ tracks/ }).first()
-    await card.getByRole('button', { name: 'play this mix' }).click()
-    await expect(playerBar(page).root).toBeVisible()
-    await expectAudible(page)
-  })
+const byTitle = [...library].sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }))
+const rowButtons = (page: Page) => main(page).getByRole('button', { name: /^Play: / })
+const libraryTitles = new Set(library.map((t) => t.title))
 
-  test('re-rolling the daily mixes asks the server for a new set', async ({ page }) => {
-    await page.goto('/catalog')
-    await expect(page.getByTitle(/ — preview$/).first()).toBeVisible()
-    const reroll = page.waitForRequest((r) => /\/api\/catalog\/daily-mixes\?.*refresh=1/.test(r.url()))
-    await page.getByRole('button', { name: 're-roll your daily mixes' }).click()
-    await reroll
-    await expect(page.getByTitle(/ — preview$/).first()).toBeVisible()
-  })
+test.describe('home', () => {
+  test('greets the user and lays out every shelf @mobile', async ({ page }) => {
+    await page.goto('/')
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(/^Good (morning|afternoon|evening), dev$/)
 
-  test('the browse grid opens every category', async ({ page }) => {
-    await page.goto('/catalog')
-    await expect(page.getByText('▦ browse')).toBeVisible()
-    for (const name of ['Lo-Fi', 'Reggaetón', 'Synthwave', 'Pop', 'Rock', 'Electrónica', 'Hip-Hop', 'Jazz', 'Indie', 'Latino', 'Chill', 'Workout']) {
-      await expect(page.getByRole('button', { name: new RegExp(`${name}$`) })).toBeVisible()
+    // Quick tiles: Liked Songs and my playlists.
+    for (const name of ['Liked Songs', 'Late Night Drive', 'Gym Rotation', 'Sunday Chill']) {
+      await expect(main(page).getByRole('button', { name, exact: true })).toBeVisible()
     }
 
-    await page.getByRole('button', { name: /Lo-Fi$/ }).click()
-    await expect(page.getByRole('button', { name: '← back' })).toBeVisible()
-    // Library tracks of the lo-fi artist, plus candidates not downloaded yet.
+    // Most recent play first.
+    await expect(section(page, 'Recently played').getByRole('button', { name: /^Chrome Horizon/ })).toBeVisible()
+    await expect(section(page, MIXES).getByRole('link').first()).toBeVisible()
+    await expect(section(page, 'Your artists').getByRole('link').first()).toContainText('Neon Drive 84')
+    await expect(section(page, 'Your top this month').getByRole('button', { name: /^Chrome Horizon/ })).toBeVisible()
+    await expect(section(page, SUGGESTIONS).getByRole('button', { name: 'Download to library' }).first()).toBeVisible()
+    await expect(section(page, 'Explore').getByRole('link', { name: 'Lo-Fi', exact: true })).toBeVisible()
+    // The crew's latest downloads, with who added them.
+    await expect(trackRow(page, 'Supernova Summer')).toContainText('marta added')
+  })
+
+  test('a quick tile opens its playlist', async ({ page }) => {
+    await page.goto('/')
+    await main(page).getByRole('button', { name: 'Late Night Drive', exact: true }).click()
+    await expect(page).toHaveURL(/\/playlists\/pl-late_night$/)
+    await expect(page.getByRole('heading', { name: 'Late Night Drive', level: 1 })).toBeVisible()
+  })
+
+  test('the top of the month links to the full stats', async ({ page }) => {
+    await page.goto('/')
+    await section(page, 'Your top this month').getByRole('link', { name: 'Your top this month' }).click()
+    await expect(page).toHaveURL(/\/stats$/)
+    await expect(page.getByRole('heading', { name: 'Stats', level: 1 })).toBeVisible()
+  })
+})
+
+test.describe('daily mixes', () => {
+  test('a mix opens into a playable tracklist @mobile', async ({ page, request, apiURL }) => {
+    const mix = (await dailyMixes(request, apiURL)).find((m) => m.tracks.length > 0)!
+    await page.goto('/')
+    await section(page, MIXES).getByRole('link', { name: mix.title }).click()
+    await expect(page).toHaveURL(`/mixes/${encodeURIComponent(mix.id)}`)
+    await expect(page.getByRole('heading', { name: mix.title, level: 1 })).toBeVisible()
+    await expect(catalogRow(page, mix.tracks[0].title)).toBeVisible()
+
+    await main(page).getByRole('button', { name: 'Play', exact: true }).click()
+    await expectNowPlaying(page, mix.tracks[0].title)
+    await expectAudible(page)
+
+    await page.getByRole('button', { name: 'Back', exact: true }).click()
+    await expect(page).toHaveURL(/\/$/)
+    await expect(page.getByRole('heading', { name: MIXES })).toBeVisible()
+  })
+
+  test('the play badge plays a mix straight from its card @mobile', async ({ page, request, apiURL }) => {
+    const mix = (await dailyMixes(request, apiURL)).find((m) => m.tracks.length > 0)!
+    await page.goto('/')
+    await section(page, MIXES).getByRole('button', { name: `Play: ${mix.title}`, exact: true }).click()
+    await expect(playerBar(page).root).toBeVisible()
+    await expectNowPlaying(page, mix.tracks[0].title)
+    await expectAudible(page)
+    await expect(page).toHaveURL(/\/$/)
+  })
+
+  test('re-rolling asks the server for a new set', async ({ page }) => {
+    await page.goto('/')
+    await expect(section(page, MIXES).getByRole('link').first()).toBeVisible()
+    const reroll = page.waitForRequest((r) => /\/api\/catalog\/daily-mixes\?.*refresh=1/.test(r.url()))
+    await section(page, MIXES).getByRole('button', { name: 'Another batch' }).click()
+    await reroll
+    await expect(section(page, MIXES).getByRole('link').first()).toBeVisible()
+  })
+
+  test('a mix that no longer exists says so and leads home', async ({ page }) => {
+    await page.goto('/mixes/mix-19890101-0')
+    await expect(page.getByText('This mix is gone')).toBeVisible()
+    await main(page).getByRole('link', { name: 'Back home' }).click()
+    await expect(page).toHaveURL(/\/$/)
+  })
+})
+
+test.describe('categories', () => {
+  test('Explore lists every genre and a tile opens its page @mobile', async ({ page }) => {
+    await page.goto('/')
+    const explore = section(page, 'Explore')
+    for (const name of ['Lo-Fi', 'Reggaetón', 'Synthwave', 'Pop', 'Rock', 'Electrónica', 'Hip-Hop', 'Jazz', 'Indie', 'Latino', 'Chill', 'Workout']) {
+      await expect(explore.getByRole('link', { name, exact: true })).toBeVisible()
+    }
+
+    await explore.getByRole('link', { name: 'Lo-Fi', exact: true }).click()
+    await expect(page).toHaveURL(/\/categories\/lofi$/)
+    await expect(page.getByRole('heading', { name: 'Lo-Fi', level: 1 })).toBeVisible()
+    // Downloaded tracks of the genre, then candidates still on YouTube Music.
     await expect(catalogRow(page, 'Tea at 3am')).toBeVisible()
-    await expect(page.getByText('Paper Moon Beat')).toBeVisible()
-    await expect(page.getByRole('button', { name: /^⬇ download all \(\d+\)$/ })).toBeVisible()
+    await expect(section(page, 'On YouTube Music').getByRole('button', { name: 'Listen without downloading: Paper Moon Beat' })).toBeVisible()
+    await expect(main(page).getByRole('button', { name: /^Download all \(\d+\)$/ })).toBeVisible()
 
     await catalogRow(page, 'Tea at 3am').click()
     await expectNowPlaying(page, 'Tea at 3am')
-    await page.getByRole('button', { name: '← back' }).click()
-    await expect(page.getByText('▦ browse')).toBeVisible()
+    await expectAudible(page)
+
+    await page.getByRole('button', { name: 'Back', exact: true }).click()
+    await expect(page.getByRole('heading', { name: 'Explore' })).toBeVisible()
   })
 
-  test('a category with nothing downloaded still offers YouTube Music picks', async ({ page }) => {
-    await page.goto('/catalog')
-    await page.getByRole('button', { name: /Jazz$/ }).click()
-    await expect(page.getByText('Blue Lantern Waltz')).toBeVisible()
-    await page.getByRole('button', { name: /^⬇ download all \(\d+\)$/ }).click()
-    await expect(page.getByRole('button', { name: /^✓ queued \d+$/ })).toBeVisible()
-    await page.getByRole('button', { name: /^download queue/ }).click()
-    await expect(page.getByRole('dialog', { name: 'download queue' }).getByText('Blue Lantern Waltz')).toBeVisible()
+  test('a genre with nothing downloaded still offers YouTube Music picks', async ({ page }) => {
+    const jazz = world.tracks.filter((t) => t.genre === 'jazz')
+    await page.goto('/categories/jazz')
+    await expect(page.getByRole('heading', { name: 'Jazz', level: 1 })).toBeVisible()
+    await expect(rowButtons(page)).toHaveCount(0)
+    await expect(main(page).getByRole('button', { name: 'Listen without downloading: Blue Lantern Waltz' })).toBeVisible()
+    // With nothing downloaded the header button previews instead of playing.
+    await expect(main(page).getByRole('button', { name: 'Listen without downloading', exact: true })).toBeVisible()
+
+    await main(page).getByRole('button', { name: `Download all (${jazz.length})` }).click()
+    await expect(page.getByRole('status').filter({ hasText: `${jazz.length} queued` })).toBeVisible()
+    await expect(main(page).getByRole('button', { name: /^(Downloading \d+\/\d+|All downloaded)$/ })).toBeVisible()
+
+    await page.getByRole('link', { name: 'Downloads', exact: true }).click()
+    await expect(page.getByTestId('job-row').filter({ hasText: 'Blue Lantern Waltz' })).toBeVisible()
   })
 })
 
 test.describe('suggestions', () => {
   test('are YouTube Music tracks that are not in the library yet', async ({ page }) => {
-    await page.goto('/catalog')
-    await expect(page.getByText('✦ suggestions for you')).toBeVisible()
-    const add = page.getByRole('button', { name: '⬇ add' })
-    await expect(add.first()).toBeVisible()
-    const titles = await page.getByTitle('preview without downloading').count()
-    expect(titles).toBeGreaterThan(0)
-    const known = new Set(world.tracks.filter((t) => libraryIds.has(t.id)).map((t) => t.title))
-    const shown = await page.locator('[title]').evaluateAll((els) => els.map((e) => e.getAttribute('title')))
-    const suggestionTitles = world.tracks.filter((t) => !libraryIds.has(t.id)).map((t) => t.title)
-    expect(shown.some((t) => t && suggestionTitles.includes(t))).toBe(true)
-    expect(shown.filter((t) => t && known.has(t) && suggestionTitles.includes(t))).toHaveLength(0)
+    await page.goto('/')
+    const shelf = section(page, SUGGESTIONS)
+    await expect(shelf.getByText('Close to what you have · not downloaded')).toBeVisible()
+    await expect(shelf.getByRole('button', { name: 'Download to library' }).first()).toBeVisible()
+
+    const notDownloaded = world.tracks.filter((t) => !libraryTitles.has(t.title)).map((t) => t.title)
+    let shown = 0
+    for (const title of notDownloaded) shown += await shelf.getByText(title, { exact: true }).count()
+    expect(shown).toBeGreaterThan(0)
+    for (const title of libraryTitles) await expect(shelf.getByText(title, { exact: true })).toHaveCount(0)
   })
 
-  test('↻ asks for a different set', async ({ page }) => {
-    await page.goto('/catalog')
-    await expect(page.getByRole('button', { name: '⬇ add' }).first()).toBeVisible()
+  test('re-rolling asks for a different set', async ({ page }) => {
+    await page.goto('/')
+    const shelf = section(page, SUGGESTIONS)
+    await expect(shelf.getByRole('button', { name: 'Download to library' }).first()).toBeVisible()
     const again = page.waitForResponse((r) => /\/api\/catalog\/suggestions\?.*refresh=1/.test(r.url()) && r.ok())
-    await page.getByRole('button', { name: 'show a different set of suggestions' }).click()
+    await shelf.getByRole('button', { name: 'Another batch' }).click()
     await again
-    await expect(page.getByRole('button', { name: '⬇ add' }).first()).toBeVisible()
+    await expect(shelf.getByRole('button', { name: 'Download to library' }).first()).toBeVisible()
   })
 
-  test('⬇ add downloads a suggestion into the catalog', async ({ page }) => {
-    await page.goto('/catalog')
-    const add = page.getByTitle('download mp3 · 320 and add to the catalog').first()
-    await expect(add).toHaveText('⬇ add')
-    const title = (await add.locator('xpath=..').locator('div[title]').first().getAttribute('title'))!
-    expect(library.map((t) => t.title)).not.toContain(title)
-    await add.click()
-    await expect(add).toHaveText('✓ added', { timeout: 20_000 })
+  test('the download button adds a suggestion to the catalog', async ({ page, request, apiURL }) => {
+    const title = await firstSuggestion(request, apiURL)
+    expect(libraryTitles).not.toContain(title)
+    await page.goto('/')
+    const shelf = section(page, SUGGESTIONS)
+    await shelf.getByRole('button', { name: 'Download to library' }).first().click()
+    await expect(shelf.getByRole('button', { name: 'In your library' })).toHaveCount(1, { timeout: 20_000 })
 
-    await page.getByRole('textbox', { name: 'search the catalog and youtube music' }).fill(title)
+    await openFullCatalog(page)
+    await page.getByRole('textbox', { name: 'Filter' }).fill(title)
     await expect(catalogRow(page, title)).toBeVisible()
   })
 
-  test('preview streams a suggestion without downloading it', async ({ page }) => {
-    await page.goto('/catalog')
-    const preview = page.getByTitle('preview without downloading').first()
-    await expect(preview).toBeAttached()
+  test('tapping a suggestion previews it without downloading', async ({ page, request, apiURL }) => {
+    const title = await firstSuggestion(request, apiURL)
+    await page.goto('/')
     const stream = page.waitForResponse((r) => r.url().includes('/api/preview/') && r.status() < 300)
-    await preview.click({ force: true })
+    await section(page, SUGGESTIONS).getByRole('button', { name: new RegExp(`^${title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`) }).click()
     await stream
+    await expectNowPlaying(page, title)
     await expectAudible(page)
   })
 })
@@ -148,45 +219,50 @@ test.describe('suggestions', () => {
 test.describe('full catalog', () => {
   test('lists every downloaded track and sorts it', async ({ page }) => {
     await openFullCatalog(page)
-    await expect(page.getByText(`${library.length} tracks`)).toBeVisible()
-    await expect(catalogRows(page)).toHaveCount(library.length)
+    await expect(page.getByRole('tab', { name: 'Newest' })).toHaveAttribute('aria-selected', 'true')
+    await expect(rowButtons(page).first()).toHaveAccessibleName(`Play: ${library.at(-1)!.title}`)
 
-    await page.getByRole('button', { name: 'title a→z' }).click()
-    const sorted = [...library].sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }))
-    await expect(catalogRows(page).first()).toHaveAccessibleName(`play ${sorted[0].title}`)
+    await page.getByRole('tab', { name: 'Title A-Z' }).click()
+    await expect(rowButtons(page).first()).toHaveAccessibleName(`Play: ${byTitle[0].title}`)
+    // The list is virtualised: the last track only mounts once scrolled to.
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
+    await expect(catalogRow(page, byTitle.at(-1)!.title)).toBeVisible()
+    await page.evaluate(() => window.scrollTo(0, 0))
 
-    await page.getByRole('button', { name: 'artist a→z' }).click()
-    await expect(catalogRows(page).first()).toContainText('Aurora Lane')
+    await page.getByRole('tab', { name: 'Artist A-Z' }).click()
+    await expect(main(page).getByRole('listitem').first()).toContainText('Aurora Lane')
 
-    await page.getByRole('button', { name: '♥ most saved' }).click()
-    // Fuego Lento is in four libraries in the seed — more than any other track.
-    await expect(catalogRows(page).first()).toHaveAccessibleName('play Fuego Lento')
-
-    await page.getByRole('button', { name: 'newest' }).click()
-    await expect(catalogRows(page).first()).toHaveAccessibleName(`play ${library.at(-1)!.title}`)
+    await page.getByRole('tab', { name: 'Most saved' }).click()
+    // Fuego Lento is in four libraries in the seed, more than any other track.
+    await expect(rowButtons(page).first()).toHaveAccessibleName('Play: Fuego Lento')
   })
 
-  test('▶ play all queues the whole catalog', async ({ page }) => {
+  test('playing a row queues the whole catalog', async ({ page }) => {
     await openFullCatalog(page)
-    await page.getByRole('button', { name: 'title a→z' }).click()
-    const first = [...library].sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }))[0]
-    await expect(catalogRows(page).first()).toHaveAccessibleName(`play ${first.title}`)
-    await page.getByRole('button', { name: '▶ play all' }).click()
-    await expectNowPlaying(page, first.title)
-    await expect(playerBar(page).root.getByText(`1/${library.length}`)).toBeVisible()
+    await page.getByRole('tab', { name: 'Title A-Z' }).click()
+    await expect(rowButtons(page).first()).toHaveAccessibleName(`Play: ${byTitle[0].title}`)
+    await rowButtons(page).first().click()
+    await expectNowPlaying(page, byTitle[0].title)
+    await playerBar(page).queueButton.click()
+    await expect(page.getByTestId('play-queue').getByRole('listitem')).toHaveCount(library.length)
   })
 
-  test('"more like this" opens a radio seeded from a track', async ({ page }) => {
+  test('"Song radio" opens a radio seeded from a track @mobile', async ({ page }) => {
     await openFullCatalog(page)
-    await page.getByRole('button', { name: 'title a→z' }).click()
-    const row = catalogRows(page).first()
-    const seedTitle = (await row.getAttribute('aria-label'))!.replace(/^play /, '')
-    await openTrackMenu(row)
-    await page.getByRole('button', { name: /more like this/ }).click()
-    await expect(page.getByText('≈ radio')).toBeVisible()
-    await expect(page.getByText(seedTitle).first()).toBeVisible()
-    await expect(page.getByRole('button', { name: /^play / }).first()).toBeVisible()
-    await page.getByRole('button', { name: '▶ play all' }).click()
+    await page.getByRole('tab', { name: 'Title A-Z' }).click()
+    const seed = byTitle[0]
+    await expect(rowButtons(page).first()).toHaveAccessibleName(`Play: ${seed.title}`)
+    await openTrackMenu(trackRow(page, seed.title))
+    await trackMenu(page).getByRole('menuitem', { name: 'Song radio' }).click()
+
+    await expect(page).toHaveURL(`/radio/${seed.id}`)
+    await expect(page.getByRole('heading', { name: seed.title, level: 1 })).toBeVisible()
+    await expect(main(page).getByText(`Based on ${byId(seed.id).artist}`)).toBeVisible()
+    await expect(rowButtons(page).first()).toBeVisible()
+    const first = (await rowButtons(page).first().getAttribute('aria-label'))!.replace(/^Play: /, '')
+
+    await main(page).getByRole('button', { name: 'Play', exact: true }).click()
+    await expectNowPlaying(page, first)
     await expectAudible(page)
   })
 })

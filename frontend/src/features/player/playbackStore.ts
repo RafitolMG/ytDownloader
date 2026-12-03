@@ -42,3 +42,5 @@ function subscribe(cb: () => void): () => void {
 export function usePlaybackTime(): PlaybackTime {
   return useSyncExternalStore(subscribe, getPlaybackTime, getPlaybackTime)
 }
+
+export { subscribe as subscribePlaybackTime }

@@ -5,131 +5,194 @@ import {
   expectAudible,
   expectNowPlaying,
   openTrackMenu,
-  playerBar,
   test,
   track,
+  trackMenu,
+  trackRow,
   video,
-  watchUrl,
 } from './fixtures'
 
-const captureInput = (page: Page) => page.getByPlaceholder('search or paste URL...')
-const catalogSearch = (page: Page) => page.getByRole('textbox', { name: 'search the catalog and youtube music' })
-const externalRow = (page: Page, title: string) =>
-  page.getByRole('listitem').filter({ hasText: title }).filter({ has: page.getByRole('button', { name: 'download to catalog' }) })
+const searchBox = (page: Page) =>
+  page.getByRole('search').getByRole('textbox', { name: 'Search songs, artists, albums or paste a link' })
+const tab = (page: Page, name: string) =>
+  page.getByRole('tablist', { name: 'Search songs, artists, albums or paste a link' }).getByRole('tab', { name, exact: true })
+const section = (page: Page, title: string) =>
+  page.getByRole('main').locator('section').filter({ has: page.getByRole('heading', { name: title, exact: true }) })
+/** A YouTube Music result that isn't downloaded: tapping it previews. */
+const remoteButton = (page: Page, title: string) =>
+  page.getByRole('button', { name: `Listen without downloading: ${title}`, exact: true })
+const remoteRow = (page: Page, title: string) => page.getByRole('listitem').filter({ has: remoteButton(page, title) })
+const recent = (page: Page) => section(page, 'Recent searches')
 
-test.describe('capture page typeahead', () => {
-  test('typing shows live top results; Enter shows the full grid', async ({ page }) => {
-    await page.goto('/')
-    await captureInput(page).fill('bike chain')
-    await expect(page.getByText('// top results · enter to see all')).toBeVisible()
-    const bike = video(/Bike Chain/)
-    await expect(page.getByRole('button', { name: new RegExp(bike.title) })).toBeVisible()
+async function search(page: Page, q: string) {
+  await page.goto('/search')
+  await searchBox(page).fill(q)
+  await expect(page).toHaveURL(new RegExp(`[?&]q=${encodeURIComponent(q).replace(/%20/g, '(\\+|%20)')}`))
+}
 
-    await captureInput(page).press('Enter')
-    await expect(page.getByText('RESULTS')).toBeVisible()
-    await expect(page.getByRole('button', { name: new RegExp(bike.title) })).toBeVisible()
-  })
+async function jobCount(page: Page, apiURL: string) {
+  const res = await page.request.get(`${apiURL}/api/jobs`)
+  return ((await res.json()) as { jobs: unknown[] }).jobs.length
+}
 
-  test('arrow keys pick a live result and analyze it', async ({ page }) => {
-    await page.goto('/')
-    await captureInput(page).fill('fuego lento')
-    await expect(page.getByText('// top results · enter to see all')).toBeVisible()
-    await captureInput(page).press('ArrowDown')
-    await captureInput(page).press('Enter')
-    await expect(page.getByText('// signal acquired')).toBeVisible()
-    await expect(captureInput(page)).toHaveValue(watchUrl(track('Fuego Lento').id))
-    await expect(page.getByRole('button', { name: /♥ add to library/ })).toBeVisible()
-  })
-
-  test('Escape closes the dropdown', async ({ page }) => {
-    await page.goto('/')
-    await captureInput(page).fill('lisbon')
-    const header = page.getByText('// top results · enter to see all')
-    await expect(header).toBeVisible()
-    await captureInput(page).press('Escape')
-    await expect(header).toBeHidden()
-  })
-
-  test('a query with no matches says so', async ({ page }) => {
-    await page.goto('/')
-    await captureInput(page).fill('zzqx nothing matches this')
-    await captureInput(page).press('Enter')
-    await expect(page.getByText('no signals matched. try another keyword.')).toBeVisible()
-  })
-
-  test('empty focus shows recent downloads', async ({ page }) => {
-    await page.goto('/')
-    await captureInput(page).click()
-    await expect(page.getByText('// recent downloads')).toBeVisible()
-    await expect(page.getByRole('button', { name: /Satellite Heart/ })).toBeVisible()
-  })
-})
-
-test.describe('catalog search', () => {
+test.describe('results', () => {
   test('finds downloaded tracks and YouTube Music tracks not downloaded yet @mobile', async ({ page }) => {
-    await page.goto('/catalog')
-    await catalogSearch(page).fill('glass harbor')
-    for (const t of ['Paper Lanterns', 'Saltwater Hymn', 'Weathervane']) await expect(catalogRow(page, t)).toBeVisible()
-    await expect(page.getByText('↓ found on youtube music · not yet downloaded')).toBeVisible()
-    await expect(externalRow(page, 'Driftwood')).toBeVisible()
+    await search(page, 'glass harbor')
+    await expect(tab(page, 'All')).toHaveAttribute('aria-selected', 'true')
+    // The artist's own name tops the results.
+    await expect(section(page, 'Top result').getByRole('link', { name: /Glass Harbor/ })).toBeVisible()
+    for (const t of ['Paper Lanterns', 'Saltwater Hymn']) await expect(catalogRow(page, t)).toBeVisible()
+    await expect(section(page, 'On YouTube Music')).toContainText('Not downloaded: listen or download')
+    await expect(remoteButton(page, 'Driftwood')).toBeVisible()
+    await expect(remoteRow(page, 'Driftwood').getByRole('button', { name: 'Download to library' })).toBeVisible()
     await expect(catalogRow(page, 'Driftwood')).toHaveCount(0)
-    // The browse home is replaced while searching.
-    await expect(page.getByText('◈ daily mixes')).toHaveCount(0)
+    await expect(section(page, 'Albums').getByRole('link', { name: /Low Tide Letters/ })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Search YouTube videos for “glass harbor”' })).toBeVisible()
+    // The idle page (genres) is replaced while searching.
+    await expect(page.getByRole('heading', { name: 'Browse by genre' })).toHaveCount(0)
 
-    await page.getByRole('button', { name: 'clear search' }).click()
-    await expect(catalogSearch(page)).toHaveValue('')
-    await expect(page.getByText('◈ daily mixes')).toBeVisible()
+    await page.getByRole('button', { name: 'Clear search' }).click()
+    await expect(searchBox(page)).toHaveValue('')
+    await expect(page).not.toHaveURL(/[?&]q=/)
+    await expect(page.getByRole('heading', { name: 'Browse by genre' })).toBeVisible()
+  })
+
+  test('the tabs split the results by kind and live in the URL', async ({ page }) => {
+    await search(page, 'glass harbor')
+
+    await section(page, 'Songs').getByRole('button', { name: 'See all' }).click()
+    await expect(page).toHaveURL(/[?&]type=songs/)
+    await expect(tab(page, 'Songs')).toHaveAttribute('aria-selected', 'true')
+    const owned = ['Paper Lanterns', 'Saltwater Hymn', 'The Long Way Home', 'Lighthouse Keeper', 'Weathervane']
+    for (const t of owned) await expect(section(page, 'In the catalog').getByRole('button', { name: `Play: ${t}` })).toBeVisible()
+    for (const t of ['Driftwood', 'Harbor Lights']) await expect(section(page, 'On YouTube Music').getByRole('button', { name: `Listen without downloading: ${t}` })).toBeVisible()
+
+    await tab(page, 'Albums').click()
+    await expect(page).toHaveURL(/[?&]type=albums/)
+    await expect(page.getByRole('main').getByRole('link', { name: /Low Tide Letters/ })).toBeVisible()
+    await expect(catalogRow(page, 'Paper Lanterns')).toHaveCount(0)
+
+    await tab(page, 'Artists').click()
+    await expect(page).toHaveURL(/[?&]type=artists/)
+    await expect(page.getByRole('main').getByRole('link', { name: /Glass Harbor/ })).toBeVisible()
+
+    await tab(page, 'Videos').click()
+    await expect(page).toHaveURL(/[?&]type=videos/)
+    await expect(remoteButton(page, 'Driftwood')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'More download options' }).first()).toBeVisible()
+
+    await tab(page, 'All').click()
+    await expect(page).not.toHaveURL(/[?&]type=/)
+    await expect(section(page, 'Top result')).toBeVisible()
+
+    // The chip under "Videos" is a shortcut to the same tab.
+    await page.getByRole('button', { name: 'Search YouTube videos for “glass harbor”' }).click()
+    await expect(tab(page, 'Videos')).toHaveAttribute('aria-selected', 'true')
+
+    // A shared link opens on the same tab with the box filled in.
+    await page.goto('/search?q=glass%20harbor&type=albums')
+    await expect(searchBox(page)).toHaveValue('glass harbor')
+    await expect(tab(page, 'Albums')).toHaveAttribute('aria-selected', 'true')
+    await expect(page.getByRole('main').getByRole('link', { name: /Low Tide Letters/ })).toBeVisible()
   })
 
   test('plays a library result', async ({ page }) => {
-    await page.goto('/catalog')
-    await catalogSearch(page).fill('lighthouse')
+    await search(page, 'lighthouse')
     await catalogRow(page, 'Lighthouse Keeper').click()
     await expectNowPlaying(page, 'Lighthouse Keeper')
     await expectAudible(page)
     expect(await page.locator('audio').getAttribute('src')).toContain(`/api/track/${track('Lighthouse Keeper').id}/stream`)
   })
 
-  test('previews a YouTube Music result without downloading it', async ({ page }) => {
+  test('previews a YouTube Music result without downloading it', async ({ page, apiURL }) => {
     const t = track('Harbor Lights')
-    await page.goto('/catalog')
-    await catalogSearch(page).fill('harbor lights')
-    const row = externalRow(page, t.title)
+    const jobsBefore = await jobCount(page, apiURL)
+    await search(page, 'harbor lights')
     const preview = page.waitForResponse((r) => r.url().includes(`/api/preview/${t.id}`) && r.status() < 300)
-    await row.getByRole('button', { name: 'preview' }).click()
+    await remoteButton(page, t.title).click()
     await preview
     await expectAudible(page)
     await expectNowPlaying(page, t.title)
-    await expect(row.getByRole('button', { name: 'stop preview' })).toBeVisible()
-    await expect(playerBar(page).root.getByRole('button', { name: 'play queue' })).toBeVisible()
+    // Still offered for download, and nothing was queued.
+    await expect(remoteRow(page, t.title).getByRole('button', { name: 'Download to library' })).toBeVisible()
+    expect(await jobCount(page, apiURL)).toBe(jobsBefore)
   })
 
-  test('downloads a YouTube Music result into the catalog', async ({ page }) => {
+  test('downloads a YouTube Music result into the library', async ({ page }) => {
     const t = track('Harbor Lights')
-    await page.goto('/catalog')
-    await catalogSearch(page).fill('harbor lights')
-    await externalRow(page, t.title).getByRole('button', { name: 'download to catalog' }).click()
-    // Once downloaded it re-renders as a regular, playable catalog row.
+    await search(page, 'harbor lights')
+    await remoteRow(page, t.title).getByRole('button', { name: 'Download to library' }).click()
+    // Once downloaded it re-renders as a regular, playable library row.
     await expect(catalogRow(page, t.title)).toBeVisible({ timeout: 20_000 })
-    await expect(externalRow(page, t.title)).toHaveCount(0)
+    await expect(remoteButton(page, t.title)).toHaveCount(0)
+    await expect(trackRow(page, t.title).getByRole('button', { name: 'Remove from Liked Songs' })).toBeVisible()
     await catalogRow(page, t.title).click()
     await expectNowPlaying(page, t.title)
     await expectAudible(page)
   })
 
-  test('search results offer the same track menu', async ({ page }) => {
-    await page.goto('/catalog')
-    await catalogSearch(page).fill('weathervane')
-    await openTrackMenu(catalogRow(page, 'Weathervane'))
-    await expect(page.getByText('░ add to playlist ░')).toBeVisible()
-    await page.getByRole('button', { name: /play next/ }).click()
+  test('search results offer the same track menu @mobile', async ({ page }) => {
+    await search(page, 'weathervane')
+    await openTrackMenu(trackRow(page, 'Weathervane'))
+    const menu = trackMenu(page)
+    await expect(menu).toHaveAccessibleName('Options for "Weathervane"')
+    await expect(menu.getByRole('menuitem', { name: 'Add to playlist' })).toBeVisible()
+    await menu.getByRole('menuitem', { name: 'Play next' }).click()
     await expectNowPlaying(page, 'Weathervane')
   })
 
+  test('the Videos tab lists YouTube videos and previews one', async ({ page }) => {
+    const bike = video(/Bike Chain/)
+    await search(page, 'bike chain')
+    await tab(page, 'Videos').click()
+    const row = page.getByRole('listitem').filter({ has: remoteButton(page, bike.title) })
+    await expect(row).toContainText(bike.channel)
+    await expect(row).toContainText(/views/)
+    const preview = page.waitForResponse((r) => r.url().includes(`/api/preview/${bike.id}`) && r.status() < 300)
+    await remoteButton(page, bike.title).click()
+    await preview
+    await expectNowPlaying(page, bike.title)
+    await expectAudible(page)
+  })
+
   test('nothing matching says so', async ({ page }) => {
-    await page.goto('/catalog')
-    await catalogSearch(page).fill('qqqzzzxxx')
-    await expect(page.getByText('⊹ nothing found ⊹')).toBeVisible()
-    await expect(page.getByText('nothing in the catalog or on youtube music matches "qqqzzzxxx"')).toBeVisible()
+    await search(page, 'qqqzzzxxx')
+    await expect(page.getByText('Nothing matches "qqqzzzxxx"')).toBeVisible()
+    await expect(page.getByText('Try other words or paste the link directly.')).toBeVisible()
+    await expect(section(page, 'Top result')).toHaveCount(0)
+  })
+})
+
+test.describe('recent searches', () => {
+  test('a submitted search is remembered and can be run again @mobile', async ({ page }) => {
+    await search(page, 'lighthouse')
+    await searchBox(page).press('Enter')
+    await page.getByRole('button', { name: 'Clear search' }).click()
+
+    await expect(recent(page).getByRole('button', { name: 'lighthouse', exact: true })).toBeVisible()
+    // It survives a reload (localStorage).
+    await page.reload()
+    await recent(page).getByRole('button', { name: 'lighthouse', exact: true }).click()
+    await expect(searchBox(page)).toHaveValue('lighthouse')
+    await expect(catalogRow(page, 'Lighthouse Keeper')).toBeVisible()
+  })
+
+  test('recent searches can be removed one by one or all at once', async ({ page }) => {
+    for (const q of ['lighthouse', 'weathervane', 'harbor lights']) {
+      await search(page, q)
+      await searchBox(page).press('Enter')
+    }
+    await page.getByRole('button', { name: 'Clear search' }).click()
+    // Newest first.
+    await expect(recent(page).getByRole('listitem')).toHaveText(['harbor lights', 'weathervane', 'lighthouse'])
+
+    await recent(page).getByRole('button', { name: 'Delete: weathervane' }).click()
+    await expect(recent(page).getByRole('listitem')).toHaveText(['harbor lights', 'lighthouse'])
+
+    await recent(page).getByRole('button', { name: 'Clear history' }).click()
+    await expect(recent(page)).toHaveCount(0)
+    await page.reload()
+    await expect(page.getByRole('heading', { name: 'Browse by genre' })).toBeVisible()
+    await expect(recent(page)).toHaveCount(0)
   })
 })

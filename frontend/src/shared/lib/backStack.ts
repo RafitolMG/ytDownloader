@@ -33,15 +33,18 @@ export function useBackClose(active: boolean, onClose: () => void): void {
   }, [active, onClose])
 }
 
+let escInstalled = false
+
 /** Dismiss wiring for a dialog/overlay that is mounted only while open: the
- *  hardware back gesture (useBackClose) and the Escape key both call `onClose`. */
+ *  hardware back gesture and Escape both close the top-most overlay only, so a
+ *  menu opened over the now-playing view doesn't take the view down with it. */
 export function useModalDismiss(onClose: () => void): void {
   useBackClose(true, onClose)
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+    if (escInstalled) return
+    escInstalled = true
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && runTopBackHandler()) e.preventDefault()
+    })
+  }, [])
 }

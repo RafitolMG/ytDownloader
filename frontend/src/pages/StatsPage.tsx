@@ -1,172 +1,127 @@
+import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
-import { AppHeader } from '@/shared/ui/AppHeader'
-import { EmptyState } from '@/shared/ui/EmptyState'
-import { Thumb } from '@/shared/ui/Thumb'
+import { BarChart3, Search } from 'lucide-react'
 import { api } from '@/shared/api/client'
-import type { CatalogItem } from '@/shared/api/types'
-import { countActive, useJobs } from '@/shared/api/useJobs'
-import { catalogToLibrary as toLibraryItem } from '@/shared/lib/libraryItem'
-import { SectionHeader } from '@/shared/ui/SectionHeader'
+import { ArtistCard } from '@/features/tracks/cards'
+import { useCollectionPlayback, usePlayFrom } from '@/features/tracks/play'
+import { TrackList, TrackRow } from '@/features/tracks/TrackRow'
+import { catalogToLibrary } from '@/shared/lib/libraryItem'
+import { fmtNumber, useT } from '@/shared/i18n'
+import { ButtonLink, PlayFab } from '@/shared/ui/Button'
+import { Chips, Notice, RowSkeletons, Section, Shelf } from '@/shared/ui/Section'
 import { usePlayerActions } from '@/features/player/AudioPlayerProvider'
-import { listThumbnail } from '@/shared/lib/thumbnail'
 
-/** Listening "Wrapped" — total plays + top artists/tracks over a chosen window.
- * Pure read of /api/me/stats, which already supports any window incl. all-time
- * (window_days = 0). */
-const WINDOWS: { label: string; days: number }[] = [
-  { label: '7d', days: 7 },
-  { label: '30d', days: 30 },
-  { label: '1y', days: 365 },
-  { label: 'all', days: 0 },
-]
+type Window = '7' | '30' | '365' | '0'
 
+/** Listening recap over a window: total plays, top artists and top songs. */
 export default function StatsPage() {
-  const jobsQuery = useJobs()
-  const activeCount = countActive(jobsQuery.data)
+  const t = useT()
   const player = usePlayerActions()
-  const [days, setDays] = useState(30)
-
+  const playFrom = usePlayFrom()
+  const [win, setWin] = useState<Window>('30')
   const q = useQuery({
-    queryKey: ['my-stats', days],
-    queryFn: () => api.myStats(days),
+    queryKey: ['my-stats', Number(win)],
+    queryFn: () => api.myStats(Number(win)),
     staleTime: 60_000,
+    placeholderData: (p) => p,
   })
-
-  const stats = q.data
-  const topTracks: CatalogItem[] = stats?.top_tracks ?? []
-  const topArtists = stats?.top_artists ?? []
-  const hasData = (stats?.total_plays ?? 0) > 0 || topTracks.length > 0
+  const tracks = useMemo(() => (q.data?.top_tracks ?? []).map(catalogToLibrary), [q.data])
+  const artists = q.data?.top_artists ?? []
+  const art = useMemo(() => {
+    const m = new Map<string, string | null>()
+    for (const x of tracks) {
+      const a = (x.artist ?? '').split(',')[0].trim()
+      if (a && !m.has(a)) m.set(a, x.thumbnail_url)
+    }
+    return m
+  }, [tracks])
+  const pb = useCollectionPlayback(tracks)
+  const ctx = { label: t('stats.topSongs'), kind: 'stats' }
+  const total = q.data?.total_plays ?? 0
 
   return (
-    <div className="relative z-10 min-h-full">
-      <main className="max-w-6xl mx-auto px-3 sm:px-6 py-4 sm:py-8 pb-bottombars">
-        <AppHeader queueCount={activeCount} />
+    <div>
+      <div className="mb-5 flex flex-wrap items-center gap-3">
+        <h1 className="page-title flex-1 text-3xl sm:text-4xl">{t('nav.stats')}</h1>
+        <Chips<Window>
+          label={t('stats.window')}
+          value={win}
+          onChange={setWin}
+          options={[
+            { value: '7', label: t('stats.w7') },
+            { value: '30', label: t('stats.w30') },
+            { value: '365', label: t('stats.w365') },
+            { value: '0', label: t('stats.wAll') },
+          ]}
+        />
+      </div>
 
-        <div className="flex items-center justify-between mb-5 flex-wrap gap-3">
-          <div className="font-pixel text-lg uppercase tracking-widest text-hot">
-            ★ your stats
-          </div>
-          <div className="flex items-center gap-2 flex-wrap">
-            {WINDOWS.map((w) => (
-              <button
-                key={w.days}
-                type="button"
-                onClick={() => setDays(w.days)}
-                className={`font-pixel text-xs uppercase tracking-widest px-2 py-1 border rounded-xs transition ${
-                  days === w.days
-                    ? 'border-cool text-cool bg-cool/10 shadow-[var(--shadow-glow-cool)]'
-                    : 'border-border text-ink-lo hover:text-cool hover:border-cool/70'
-                }`}
-              >
-                {w.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {q.isLoading && (
-          <div className="font-pixel text-ink-mid">··· crunching your stats ···</div>
-        )}
-        {q.isError && (
-          <div className="font-pixel text-crit">
-            ⚠ failed to load stats:{' '}
-            {q.error instanceof Error ? q.error.message : 'unknown'}
-          </div>
-        )}
-
-        {stats && !hasData && (
-          <EmptyState
-            glyph="★"
-            title="no plays yet"
-            hint="listen to a few tracks (~20s each) and your stats will build here."
-            cta={{ to: '/catalog', label: '⊕ browse the catalog' }}
-          />
-        )}
-
-        {stats && hasData && (
-          <>
-            {/* big total */}
-            <div className="card-vapor rounded-sm p-6 mb-6 flex flex-col items-center">
-              <div className="font-pixel text-xs uppercase tracking-[0.2em] text-ink-lo mb-1">
-                ▶ total plays
-              </div>
-              <div
-                className="font-pixel text-5xl sm:text-6xl tabular-nums text-hot"
-                style={{ textShadow: '0 0 14px currentColor' }}
-              >
-                {stats.total_plays.toLocaleString()}
-              </div>
+      {q.isLoading ? (
+        <RowSkeletons count={8} />
+      ) : q.isError ? (
+        <Notice tone="error" title={t('common.loadError')} />
+      ) : total === 0 && tracks.length === 0 ? (
+        <Notice icon={<BarChart3 className="size-6" />} title={t('stats.empty')} hint={t('stats.emptyHint')}>
+          <ButtonLink to="/search" variant="primary" icon={<Search className="size-4" />}>
+            {t('nav.search')}
+          </ButtonLink>
+        </Notice>
+      ) : (
+        <>
+          <div className="stats-hero mb-9">
+            <div>
+              <div className="page-kicker">{t('stats.plays')}</div>
+              <div className="font-display text-5xl text-chromatic sm:text-6xl">{fmtNumber(total)}</div>
             </div>
-
-            {topArtists.length > 0 && (
-              <section className="mb-8">
-                <SectionHeader title="◈ top artists" />
-                <div className="flex flex-wrap gap-2">
-                  {topArtists.map((a, i) => (
-                    <span
-                      key={a.artist}
-                      className="font-pixel text-sm uppercase tracking-widest px-3 py-1.5 border border-cool/50 text-cool rounded-xs"
-                    >
-                      <span className="text-ink-lo tabular-nums">{i + 1}.</span>{' '}
-                      {a.artist}{' '}
-                      <span className="text-ink-lo tabular-nums">·{a.play_count}</span>
-                    </span>
-                  ))}
+            {artists[0] && (
+              <div className="min-w-0">
+                <div className="page-kicker">{t('stats.topArtist')}</div>
+                <div className="truncate text-2xl font-extrabold text-ink-hi">{artists[0].artist}</div>
+              </div>
+            )}
+            {tracks[0] && (
+              <div className="flex min-w-0 items-center gap-3">
+                <div className="min-w-0">
+                  <div className="page-kicker">{t('stats.topSong')}</div>
+                  <div className="truncate text-2xl font-extrabold text-ink-hi">{tracks[0].title}</div>
                 </div>
-              </section>
-            )}
-
-            {topTracks.length > 0 && (
-              <section>
-                <SectionHeader
-                  title="★ top tracks"
-                  action={
-                    <button
-                      type="button"
-                      onClick={() => player.play(topTracks.map(toLibraryItem), 0)}
-                      className="font-pixel text-xs uppercase tracking-widest px-3 py-1 border border-hot bg-hot/15 text-ink-hi shadow-[var(--shadow-glow-hot)] hover:bg-hot/25 transition rounded-xs"
-                    >
-                      ▶ play all
-                    </button>
-                  }
+                <PlayFab
+                  size="md"
+                  label={t('common.play')}
+                  playing={pb.isPlaying}
+                  onClick={() => (pb.isCurrent ? player.togglePlay() : playFrom(tracks, 0, { ...ctx, to: pb.here }))}
                 />
-                <ol className="card-vapor rounded-sm divide-y divide-border">
-                  {topTracks.map((t, i) => (
-                    <li
-                      key={`${t.video_id}/${t.codec}/${t.bitrate}`}
-                      role="button"
-                      tabIndex={0}
-                      aria-label={`play ${t.title ?? t.video_id}`}
-                      onClick={() => player.play(topTracks.map(toLibraryItem), i)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault()
-                          player.play(topTracks.map(toLibraryItem), i)
-                        }
-                      }}
-                      className="flex items-center gap-3 px-2 sm:px-3 py-2 cursor-pointer hover:bg-violet/10 transition"
-                    >
-                      <span className="font-pixel text-sm text-ink-lo w-6 text-right tabular-nums">
-                        {i + 1}
-                      </span>
-                      <Thumb src={listThumbnail(t.thumbnail_url)} className="w-14 sm:w-20" />
-                      <div className="flex-1 min-w-0">
-                        <div className="font-sans text-sm font-medium text-ink-hi truncate">
-                          {t.title ?? t.video_id}
-                        </div>
-                        <div className="text-sm text-ink-lo truncate mt-0.5">
-                          {t.artist ?? '—'}
-                        </div>
-                      </div>
-                    </li>
-                  ))}
-                </ol>
-              </section>
+              </div>
             )}
-          </>
-        )}
-      </main>
+          </div>
+
+          {artists.length > 0 && (
+            <Section title={t('home.topArtists')}>
+              <Shelf>
+                {artists.map((a) => (
+                  <ArtistCard key={a.artist} name={a.artist} art={art.get(a.artist)} subtitle={t('common.plays', { n: a.play_count })} />
+                ))}
+              </Shelf>
+            </Section>
+          )}
+
+          {tracks.length > 0 && (
+            <Section title={t('stats.topSongs')}>
+              <TrackList>
+                {tracks.map((x, i) => (
+                  <TrackRow
+                    key={`${x.video_id}/${x.codec}/${x.bitrate}`}
+                    track={x}
+                    index={i + 1}
+                    owned={!!q.data?.top_tracks[i]?.is_owned}
+                    onPlay={() => playFrom(tracks, i, { ...ctx, to: pb.here })}
+                  />
+                ))}
+              </TrackList>
+            </Section>
+          )}
+        </>
+      )}
     </div>
   )
 }

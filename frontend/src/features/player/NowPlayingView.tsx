@@ -1,314 +1,225 @@
-import { useEffect, useRef } from 'react'
+import { useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { useAudioPlayer } from './AudioPlayerProvider'
-import { usePlaybackTime } from './playbackStore'
-import { G } from '@/shared/ui/glyphs'
-import { fmtTime } from '@/shared/lib/format'
+import { Link } from 'react-router-dom'
+import { ChevronDown, Disc3, Ellipsis, Moon, X } from 'lucide-react'
+import { openTrackMenu } from '@/features/tracks/TrackMenu'
+import { albumPath } from '@/features/tracks/links'
+import { useT } from '@/shared/i18n'
+import { useModalDismiss } from '@/shared/lib/backStack'
 import { hiResThumbnail, thumbnailFallback } from '@/shared/lib/thumbnail'
-import { useBackClose } from '@/shared/lib/backStack'
+import { MenuItem, Popover, Sheet, useIsDesktop, type Anchor } from '@/shared/ui/Overlay'
+import { useToast } from '@/shared/ui/ToastProvider'
+import { useAudioPlayer } from './AudioPlayerProvider'
+import { LikeCurrentButton, Scrubber, Transport, VolumeControl } from './controls'
+import { ArtistLinks } from '@/features/tracks/ArtistLinks'
+import { usePlayContext } from './playContext'
+import { QueueList } from './QueueList'
+import { setSleepTimer, useSleepTimer } from './sleepTimer'
 
-/** Full-screen (mobile) / large centered (desktop) "now playing" surface:
- * big cover, full metadata, a tall seek bar, large transport, volume, and the
- * up-next queue. All state comes from the shared player — this is a richer view
- * of the same thing the PlayerBar shows. Portal'd above everything; Escape and
- * the ✕ close it; body scroll is locked while open. */
-export function NowPlayingView({ onClose }: { onClose: () => void }) {
+/** Full-screen player: big art, links to artist / album / where the queue
+ *  came from, transport, sleep timer and the queue. Swipe the art to skip,
+ *  swipe down (or back) to close. */
+export default function NowPlayingView({ onClose }: { onClose: () => void }) {
+  const t = useT()
   const p = useAudioPlayer()
-  const loading = p.isBuffering && p.isPlaying
-  const { position, duration } = usePlaybackTime()
-  useBackClose(true, onClose)
+  const desktop = useIsDesktop()
+  const ctx = usePlayContext()
+  const sleep = useSleepTimer()
+  const [sleepAnchor, setSleepAnchor] = useState<Anchor | null>(null)
+  const swipe = useRef<{ x: number; y: number } | null>(null)
+  const root = useRef<HTMLDivElement>(null)
+  useModalDismiss(onClose)
 
-  // Swipe the cover left → next, right → previous. Attached to the artwork only
-  // (not the whole view) so it never fights the seek bar or vertical scroll.
-  const swipeRef = useRef<{ x: number; y: number } | null>(null)
-  const onCoverTouchStart = (e: React.TouchEvent) => {
-    const t = e.touches[0]
-    swipeRef.current = { x: t.clientX, y: t.clientY }
+  const cur = p.current
+  if (!cur) return null
+  const art = p.coverUrl ?? hiResThumbnail(cur.thumbnail_url) ?? null
+  const year = cur.release_year
+
+  const onTouchStart = (e: React.TouchEvent) => {
+    swipe.current = { x: e.touches[0].clientX, y: e.touches[0].clientY }
   }
-  const onCoverTouchEnd = (e: React.TouchEvent) => {
-    const s = swipeRef.current
-    swipeRef.current = null
+  const onTouchEnd = (e: React.TouchEvent, skip: boolean) => {
+    const s = swipe.current
+    swipe.current = null
     if (!s) return
-    const t = e.changedTouches[0]
-    const dx = t.clientX - s.x
-    const dy = t.clientY - s.y
-    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+    const dx = e.changedTouches[0].clientX - s.x
+    const dy = e.changedTouches[0].clientY - s.y
+    if (dy > 110 && dy > Math.abs(dx) * 1.5 && (root.current?.scrollTop ?? 0) <= 0) onClose()
+    else if (skip && Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) {
       if (dx < 0) p.next()
       else p.prev()
     }
   }
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
-    }
-    document.addEventListener('keydown', onKey)
-    const prevOverflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    return () => {
-      document.removeEventListener('keydown', onKey)
-      document.body.style.overflow = prevOverflow
-    }
-  }, [onClose])
-
-  const t = p.current
-  if (!t) return null
-  const dur = Number.isFinite(duration) ? duration : t.duration_sec ?? 0
-  const pct = dur > 0 ? Math.min(100, (position / dur) * 100) : 0
-  const year = t.release_year ?? null
-  const subtitle = [t.artist ?? '—', t.album, year].filter(Boolean).join(' · ')
-
   return createPortal(
-    <div className="fixed inset-0 z-[80] flex flex-col bg-page/95 backdrop-blur-md overflow-y-auto pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
-      {/* header */}
-      <div className="flex items-center justify-between px-4 sm:px-6 py-4 flex-shrink-0">
-        <span className="font-pixel text-xs uppercase tracking-[0.3em] text-cool">
-          ░▒▓ now playing ▓▒░
-        </span>
-        <button
-          type="button"
-          onClick={onClose}
-          title="close"
-          aria-label="close now playing"
-          className="focus-vis font-pixel text-base w-9 h-9 flex items-center justify-center border border-border text-ink-mid hover:text-crit hover:border-crit/60 transition rounded-xs"
-        >
-          {G.close}
-        </button>
-      </div>
+    <div
+      ref={root}
+      role="dialog"
+      aria-modal="true"
+      aria-label={t('player.nowPlaying')}
+      className="now-playing animate-sheet-in"
+      onTouchStart={onTouchStart}
+      onTouchEnd={(e) => onTouchEnd(e, false)}
+    >
+      {art && <div className="now-playing-bg" style={{ backgroundImage: `url("${art}")` }} aria-hidden />}
 
-      <div className="flex-1 w-full max-w-2xl mx-auto px-4 sm:px-6 pb-8 flex flex-col">
-        {/* cover */}
-        <div
-          onTouchStart={onCoverTouchStart}
-          onTouchEnd={onCoverTouchEnd}
-          className="relative w-full max-w-sm mx-auto aspect-square rounded-sm overflow-hidden border border-violet/40 bg-page-mid shadow-[var(--shadow-glow-cool)] mt-2 mb-6 select-none"
-        >
-          {t.thumbnail_url ? (
-            <img
-              src={p.coverUrl ?? hiResThumbnail(t.thumbnail_url) ?? undefined}
-              onError={(e) => thumbnailFallback(e, t.thumbnail_url)}
-              onLoad={(e) => thumbnailFallback(e, t.thumbnail_url)}
-              alt=""
-              className="w-full h-full object-cover"
-              referrerPolicy="no-referrer"
-            />
-          ) : (
-            <div className="absolute inset-0 bg-gradient-to-br from-violet/40 via-hot/20 to-cool/30" />
+      <header className="relative flex items-center gap-2 px-3 sm:px-6 pt-[calc(env(safe-area-inset-top)+0.5rem)] pb-2">
+        <button type="button" onClick={onClose} aria-label={t('player.closeNowPlaying')} title={t('player.closeNowPlaying')} className="focus-vis transport-btn">
+          {desktop ? <X className="size-6" /> : <ChevronDown className="size-7" />}
+        </button>
+        <div className="min-w-0 flex-1 text-center">
+          {ctx && (
+            <>
+              <div className="font-pixel text-sm uppercase tracking-[0.25em] text-ink-lo">{t('player.playingFrom')}</div>
+              {ctx.to ? (
+                <Link to={ctx.to} onClick={onClose} className="block truncate text-sm font-semibold text-ink-hi hover:underline">
+                  {ctx.label}
+                </Link>
+              ) : (
+                <div className="truncate text-sm font-semibold text-ink-hi">{ctx.label}</div>
+              )}
+            </>
           )}
         </div>
+        <button
+          type="button"
+          onClick={(e) => openTrackMenu({ anchor: e.currentTarget.getBoundingClientRect(), track: { local: cur } })}
+          aria-label={t('common.more')}
+          title={t('common.more')}
+          disabled={cur.codec === 'preview'}
+          className="focus-vis transport-btn"
+        >
+          <Ellipsis className="size-6" />
+        </button>
+      </header>
 
-        {/* title + meta */}
-        <div className="text-center mb-5 min-w-0">
-          <div className="font-sans text-xl sm:text-2xl font-semibold text-ink-hi leading-tight line-clamp-2">
-            {t.title ?? t.video_id}
-          </div>
-          <div className="font-sans text-sm text-ink-mid mt-1 truncate">{subtitle}</div>
-        </div>
-
-        {/* seek */}
-        <div className="mb-5">
+      <div className="relative mx-auto grid w-full max-w-6xl flex-1 gap-8 px-5 pb-[calc(env(safe-area-inset-bottom)+1.5rem)] sm:px-8 lg:grid-cols-[minmax(0,1fr)_24rem] lg:items-start lg:pt-6">
+        <div className="mx-auto flex w-full max-w-[30rem] flex-col">
           <div
-            role="slider"
-            tabIndex={0}
-            aria-label="seek"
-            aria-valuemin={0}
-            aria-valuemax={Math.floor(dur)}
-            aria-valuenow={Math.floor(position)}
-            aria-valuetext={`${fmtTime(position)} of ${fmtTime(dur)}`}
-            onKeyDown={(e) => {
-              if (e.key === 'ArrowLeft') p.seek(Math.max(0, position - 5))
-              else if (e.key === 'ArrowRight') p.seek(position + 5)
-            }}
-            className="focus-vis relative h-2 rounded-xs bg-page-mid cursor-pointer group"
-            onClick={(e) => {
-              if (dur <= 0) return
-              const r = e.currentTarget.getBoundingClientRect()
-              p.seek(((e.clientX - r.left) / r.width) * dur)
+            className="now-playing-art mt-2 mb-7 select-none"
+            onTouchStart={onTouchStart}
+            onTouchEnd={(e) => {
+              e.stopPropagation()
+              onTouchEnd(e, true)
             }}
           >
-            <div
-              className="absolute inset-y-0 left-0 rounded-xs bg-gradient-to-r from-violet via-hot to-cool"
-              style={{ width: `${pct}%` }}
-            />
-            <div
-              className="absolute inset-y-0 w-3 -ml-1.5 bg-ink-hi rounded-xs shadow-[var(--shadow-glow-hot)] opacity-0 group-hover:opacity-100 transition"
-              style={{ left: `${pct}%` }}
-            />
-          </div>
-          <div className="flex justify-between font-pixel text-xs text-ink-lo tabular-nums mt-1">
-            <span>{fmtTime(position)}</span>
-            <span>{fmtTime(dur)}</span>
-          </div>
-        </div>
-
-        {/* transport */}
-        <div className="flex items-center justify-center gap-3 sm:gap-4 mb-6">
-          <NPToggle onClick={p.toggleShuffle} active={p.shuffle} title="shuffle">
-            {G.shuffle}
-          </NPToggle>
-          <NPButton
-            onClick={p.prev}
-            disabled={!p.canGoPrev && position < 3}
-            title="previous"
-          >
-            {G.prev}
-          </NPButton>
-          <button
-            type="button"
-            onClick={p.togglePlay}
-            title={loading ? 'buffering' : p.isPlaying ? 'pause' : 'play'}
-            aria-label={loading ? 'buffering' : p.isPlaying ? 'pause' : 'play'}
-            className="focus-vis w-16 h-16 flex items-center justify-center rounded-full border border-hot bg-hot/15 text-ink-hi text-xl shadow-[var(--shadow-glow-hot)] hover:bg-hot/25 transition"
-          >
-            {loading ? (
-              <span className="inline-block w-5 h-5 rounded-full border-2 border-ink-hi/30 border-t-ink-hi motion-safe:animate-spin" />
-            ) : p.isPlaying ? (
-              G.pause
+            {art ? (
+              <img
+                src={art}
+                onError={(e) => thumbnailFallback(e, cur.thumbnail_url)}
+                onLoad={(e) => thumbnailFallback(e, cur.thumbnail_url)}
+                alt=""
+                className={`size-full object-cover ${p.coverUrl ? '' : 'cover-zoom-wide'}`}
+                referrerPolicy="no-referrer"
+                draggable={false}
+              />
             ) : (
-              G.play
+              <div className="size-full cover-placeholder" />
             )}
-          </button>
-          <NPButton onClick={p.next} disabled={!p.canGoNext} title="next">
-            {G.next}
-          </NPButton>
-          <NPToggle
-            onClick={p.cycleRepeat}
-            active={p.repeat !== 'off'}
-            title={`repeat: ${p.repeat}`}
-          >
-            {p.repeat === 'one' ? G.repeatOne : G.repeat}
-          </NPToggle>
-        </div>
-
-        {/* volume — desktop only (phones use hardware buttons) */}
-        <div className="hidden sm:flex items-center gap-3 justify-center mb-8">
-          <button
-            type="button"
-            onClick={() => p.setVolume(p.volume > 0 ? 0 : 1)}
-            title={p.volume > 0 ? 'mute' : 'unmute'}
-            aria-label={p.volume > 0 ? 'mute' : 'unmute'}
-            className={`hidden sm:inline focus-vis font-pixel text-base w-6 text-center ${
-              p.volume === 0 ? 'text-crit' : 'text-ink-lo hover:text-cool'
-            }`}
-          >
-            {p.volume === 0 ? G.mute : G.volume}
-          </button>
-          <input
-            type="range"
-            min={0}
-            max={1}
-            step={0.01}
-            value={p.volume}
-            onChange={(e) => p.setVolume(Number(e.target.value))}
-            aria-label="volume"
-            className="hidden sm:block focus-vis w-40 accent-[var(--color-cool)] cursor-pointer"
-          />
-        </div>
-
-        {/* up next */}
-        {p.orderedQueue.length > 1 && (
-          <div>
-            <div className="font-pixel text-xs uppercase tracking-[0.2em] text-cool mb-2">
-              ░ up next ░
-            </div>
-            <ul className="card-vapor rounded-sm divide-y divide-border">
-              {p.orderedQueue.map(({ track, orderPos, isCurrent }) => (
-                <li
-                  key={`${orderPos}/${track.video_id}`}
-                  className={`flex items-center gap-2 px-3 py-2 transition ${
-                    isCurrent ? 'bg-hot/10' : 'hover:bg-violet/10'
-                  }`}
-                >
-                  <button
-                    type="button"
-                    onClick={() => p.jumpTo(orderPos)}
-                    className="focus-vis flex items-center gap-2 min-w-0 flex-1 text-left"
-                    title="play"
-                  >
-                    <span className="font-pixel text-xs w-5 text-center text-ink-lo">
-                      {isCurrent ? <span className="text-hot">{G.play}</span> : orderPos + 1}
-                    </span>
-                    <div className="min-w-0">
-                      <div className="font-sans text-sm text-ink-hi truncate">
-                        {track.title ?? track.video_id}
-                      </div>
-                      <div className="text-xs text-ink-lo truncate">
-                        {track.artist ?? '—'}
-                      </div>
-                    </div>
-                  </button>
-                  {!isCurrent && (
-                    <button
-                      type="button"
-                      onClick={() => p.removeFromQueueAt(orderPos)}
-                      title="remove from queue"
-                      aria-label="remove from queue"
-                      className="focus-vis font-pixel text-sm w-8 h-8 flex items-center justify-center text-ink-lo hover:text-crit transition"
-                    >
-                      {G.close}
-                    </button>
-                  )}
-                </li>
-              ))}
-            </ul>
           </div>
-        )}
+
+          <div className="mb-5 flex items-center gap-3">
+            <div className="min-w-0 flex-1">
+              <h2 className="truncate font-sans text-2xl font-bold text-ink-hi sm:text-[1.7rem]" title={cur.title ?? undefined}>
+                {cur.title ?? cur.video_id}
+              </h2>
+              <div className="truncate text-base text-ink-mid">
+                <ArtistLinks artist={cur.artist} onNavigate={onClose} />
+                {cur.album && (
+                  <>
+                    {' · '}
+                    <Link to={albumPath(cur.album, cur.album_artist ?? cur.artist)} onClick={onClose} className="hover:underline hover:text-ink-hi">
+                      {cur.album}
+                    </Link>
+                  </>
+                )}
+                {year ? ` · ${year}` : ''}
+              </div>
+            </div>
+            <LikeCurrentButton className="!size-11" />
+          </div>
+
+          <Scrubber fallbackDuration={cur.duration_sec ?? 0} className="mb-4" />
+          <Transport big />
+
+          <div className="mt-7 flex items-center justify-between gap-4">
+            <button
+              type="button"
+              onClick={(e) => setSleepAnchor(e.currentTarget.getBoundingClientRect())}
+              aria-label={t('player.sleepTimer')}
+              title={t('player.sleepTimer')}
+              className={`focus-vis inline-flex h-10 items-center gap-2 rounded-full px-3 text-sm transition ${sleep ? 'text-cool bg-cool/10' : 'text-ink-lo hover:text-ink-hi'}`}
+            >
+              <Moon className="size-[18px]" />
+              {sleep && <SleepLabel />}
+            </button>
+            {desktop && <VolumeControl className="w-44" />}
+            {cur.album && !desktop && (
+              <Link
+                to={albumPath(cur.album, cur.album_artist ?? cur.artist)}
+                onClick={onClose}
+                className="focus-vis inline-flex h-10 items-center gap-2 rounded-full px-3 text-sm text-ink-lo hover:text-ink-hi"
+              >
+                <Disc3 className="size-[18px]" />
+                {t('entity.album')}
+              </Link>
+            )}
+          </div>
+        </div>
+
+        <section className="now-playing-queue" data-testid="np-queue">
+          <QueueList onNavigate={onClose} />
+        </section>
       </div>
+
+      {sleepAnchor && <SleepMenu anchor={sleepAnchor} onClose={() => setSleepAnchor(null)} pause={p.pause} />}
     </div>,
     document.body,
   )
 }
 
-function NPButton({
-  children,
-  onClick,
-  disabled,
-  title,
-}: {
-  children: React.ReactNode
-  onClick: () => void
-  disabled?: boolean
-  title?: string
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      title={title}
-      aria-label={title}
-      className="focus-vis w-11 h-11 flex items-center justify-center rounded-xs border border-border text-ink-mid hover:text-cool hover:border-cool/70 transition disabled:opacity-30 disabled:cursor-not-allowed font-pixel text-base"
-    >
-      {children}
-    </button>
-  )
+function SleepLabel() {
+  const t = useT()
+  const s = useSleepTimer()
+  if (!s) return null
+  if (s.kind === 'end') return <span>{t('player.sleepEnd')}</span>
+  return <span className="tabular-nums">{t('player.sleepIn', { n: Math.max(1, Math.round((s.until - Date.now()) / 60_000)) })}</span>
 }
 
-function NPToggle({
-  children,
-  onClick,
-  active,
-  title,
-}: {
-  children: React.ReactNode
-  onClick: () => void
-  active: boolean
-  title?: string
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      title={title}
-      aria-label={title}
-      aria-pressed={active}
-      className={`focus-vis w-10 h-10 flex items-center justify-center rounded-xs border font-pixel text-base transition ${
-        active
-          ? 'border-cool text-cool bg-cool/10 shadow-[var(--shadow-glow-cool)]'
-          : 'border-border text-ink-lo hover:text-cool hover:border-cool/70'
-      }`}
-    >
-      {children}
-    </button>
+function SleepMenu({ anchor, onClose, pause }: { anchor: Anchor; onClose: () => void; pause: () => void }) {
+  const t = useT()
+  const desktop = useIsDesktop()
+  const toast = useToast()
+  const sleep = useSleepTimer()
+  const pick = (v: { minutes: number } | { end: true } | null, label: string) => () => {
+    setSleepTimer(v, pause)
+    onClose()
+    toast({ message: v ? t('player.sleepSet', { label }) : t('player.sleepOff'), variant: 'info', durationMs: 1800 })
+  }
+  const items = (
+    <>
+      {[15, 30, 45, 60].map((m) => (
+        <MenuItem key={m} icon={<Moon />} onClick={pick({ minutes: m }, `${m} min`)}>
+          {t('common.minutes', { n: m })}
+        </MenuItem>
+      ))}
+      <MenuItem icon={<Moon />} onClick={pick({ end: true }, t('player.sleepEnd'))}>
+        {t('player.sleepEnd')}
+      </MenuItem>
+      {sleep && (
+        <MenuItem icon={<X />} danger onClick={pick(null, '')}>
+          {t('player.sleepOff')}
+        </MenuItem>
+      )}
+    </>
+  )
+  return desktop ? (
+    <Popover anchor={anchor} onClose={onClose} label={t('player.sleepTimer')} width={220}>
+      {items}
+    </Popover>
+  ) : (
+    <Sheet title={t('player.sleepTimer')} onClose={onClose}>
+      <div className="py-1">{items}</div>
+    </Sheet>
   )
 }

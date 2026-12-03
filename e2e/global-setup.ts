@@ -4,15 +4,16 @@ import { STACKS, selectedStacks } from './stacks'
 // Vite compiles modules (and may re-optimize deps and force a reload) the
 // first time each lazy route is hit. Do that here, once per dev server, so no
 // test pays for it or gets reloaded under its feet.
-const ROUTES = ['/', '/catalog', '/albums', '/playlists', '/playlists/liked', '/playlists/pl-late_night',
-  '/stats', '/import', '/settings', '/admin', '/queue', '/nope']
+const ROUTES = ['/', '/search', '/search?q=a', '/library', '/library?tab=catalog', '/playlists/liked',
+  '/playlists/pl-late_night', '/albums/find?title=x&artist=y', '/artists/x', '/downloads', '/stats', '/import',
+  '/settings', '/admin', '/nope']
 
 export default async function globalSetup(_config: FullConfig) {
   const browser = await chromium.launch()
   try {
     for (const name of selectedStacks()) {
       const stack = STACKS[name]
-      const context = await browser.newContext({ baseURL: stack.webURL })
+      const context = await browser.newContext({ baseURL: stack.webURL, locale: 'en-US' })
       await context.route(
         (url) => url.hostname !== '127.0.0.1' && url.hostname !== 'localhost',
         (route) => route.abort(),
@@ -21,9 +22,9 @@ export default async function globalSetup(_config: FullConfig) {
       await page.goto('/login')
       await page.waitForLoadState('networkidle')
       if (stack.mode === 'auth') {
-        await page.getByPlaceholder('username or email').fill('rafa')
-        await page.getByPlaceholder('••••••••').fill('correct-horse')
-        await page.getByRole('button', { name: '▶ jack in' }).click()
+        await page.getByLabel('Username or email').fill('rafa')
+        await page.getByLabel('Password').fill('correct-horse')
+        await page.getByRole('button', { name: 'Sign in' }).click()
         await page.waitForURL((u) => !u.pathname.startsWith('/login'))
       }
       for (const route of ROUTES) {

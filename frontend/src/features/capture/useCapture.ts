@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { api, wsUrl } from '@/shared/api/client'
 import { saveUrlToDevice } from '@/shared/lib/fileSaver'
+import { getLang, translate } from '@/shared/i18n'
 import type {
   FormatInfo,
   JobStatus,
@@ -231,11 +232,8 @@ export function useCapture() {
                 } catch (e) {
                   setStatus('error')
                   setPhase('error')
-                  setErrorMsg(
-                    e instanceof Error
-                      ? `couldn't save the file — ${e.message}`
-                      : "couldn't save the file",
-                  )
+                  const msg = translate(getLang(), 'capture.saveFailed')
+                  setErrorMsg(e instanceof Error ? `${msg}: ${e.message}` : msg)
                 }
               })()
             } else {
@@ -264,7 +262,8 @@ export function useCapture() {
           case 'cancelled':
             terminated = true
             setStatus('cancelled')
-            setPhase('idle')
+            // Back to the format picker so it can be started again.
+            setPhase('ready')
             queryClient.invalidateQueries({ queryKey: ['jobs'] })
             ws.close()
             break
@@ -272,7 +271,7 @@ export function useCapture() {
       }
       ws.onerror = () => {
         // onerror is always followed by onclose, which decides the phase.
-        setErrorMsg('lost connection to backend')
+        setErrorMsg(translate(getLang(), 'capture.lostConnection'))
       }
       ws.onclose = () => {
         // Finished before we subscribed and its outcome has expired
@@ -286,7 +285,7 @@ export function useCapture() {
         // A close without a preceding terminal event means the connection
         // dropped mid-download — don't leave the UI frozen on "downloading".
         if (!terminated) {
-          setErrorMsg((m) => m ?? 'lost connection to backend')
+          setErrorMsg((m) => m ?? translate(getLang(), 'capture.lostConnection'))
           setPhase((p) => (p === 'downloading' ? 'error' : p))
         }
       }

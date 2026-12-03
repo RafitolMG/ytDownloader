@@ -1,0 +1,229 @@
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+import { X } from 'lucide-react'
+import { useModalDismiss } from '@/shared/lib/backStack'
+import { useT } from '@/shared/i18n'
+
+const desktopMq = typeof window !== 'undefined' ? window.matchMedia('(min-width: 768px)') : null
+
+/** True at the `md` breakpoint and up: sidebar layout, popovers instead of sheets. */
+export function useIsDesktop(): boolean {
+  return useSyncExternalStore(
+    (cb) => {
+      desktopMq?.addEventListener('change', cb)
+      return () => desktopMq?.removeEventListener('change', cb)
+    },
+    () => desktopMq?.matches ?? true,
+    () => true,
+  )
+}
+
+let locks = 0
+function useScrollLock() {
+  useEffect(() => {
+    if (locks++ === 0) document.documentElement.classList.add('scroll-locked')
+    return () => {
+      if (--locks === 0) document.documentElement.classList.remove('scroll-locked')
+    }
+  }, [])
+}
+
+function useInitialFocus(ref: React.RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    const prev = document.activeElement as HTMLElement | null
+    const first = ref.current?.querySelector<HTMLElement>('[data-autofocus], input, button:not([disabled]), [href]')
+    first?.focus({ preventScroll: true })
+    return () => prev?.focus?.({ preventScroll: true })
+  }, [ref])
+}
+
+/** Modal panel: a bottom sheet on phones (drag down to dismiss), a centred
+ *  dialog on desktop. Mount it only while open. */
+export function Sheet({
+  title,
+  label,
+  onClose,
+  children,
+  footer,
+  wide = false,
+}: {
+  title?: ReactNode
+  /** Accessible name when the title isn't plain text. */
+  label?: string
+  onClose: () => void
+  children: ReactNode
+  footer?: ReactNode
+  wide?: boolean
+}) {
+  const t = useT()
+  const panel = useRef<HTMLDivElement>(null)
+  const drag = useRef<{ y: number; dy: number } | null>(null)
+  useModalDismiss(onClose)
+  useScrollLock()
+  useInitialFocus(panel)
+
+  const onTouchStart = (e: React.TouchEvent) => {
+    // Only from the grab area or when the content is scrolled to the top, so
+    // scrolling a long list inside the sheet doesn't drag it.
+    const body = panel.current?.querySelector('[data-sheet-body]')
+    if (body && body.scrollTop > 0 && !(e.target as HTMLElement).closest('[data-grab]')) return
+    drag.current = { y: e.touches[0].clientY, dy: 0 }
+  }
+  const onTouchMove = (e: React.TouchEvent) => {
+    if (!drag.current || !panel.current) return
+    drag.current.dy = Math.max(0, e.touches[0].clientY - drag.current.y)
+    panel.current.style.transform = `translateY(${drag.current.dy}px)`
+  }
+  const onTouchEnd = () => {
+    if (!drag.current || !panel.current) return
+    const { dy } = drag.current
+    drag.current = null
+    if (dy > 90) onClose()
+    else panel.current.style.transform = ''
+  }
+
+  return createPortal(
+    <div className="fixed inset-0 z-[70] flex items-end md:items-center justify-center">
+      <div className="absolute inset-0 bg-page/75 backdrop-blur-[2px] animate-fade-in" onClick={onClose} aria-hidden />
+      <div
+        ref={panel}
+        role="dialog"
+        aria-modal="true"
+        aria-label={label ?? (typeof title === 'string' ? title : undefined)}
+        onTouchStart={onTouchStart}
+        onTouchMove={onTouchMove}
+        onTouchEnd={onTouchEnd}
+        className={`sheet relative w-full ${wide ? 'md:max-w-2xl' : 'md:max-w-md'} max-h-[88dvh] flex flex-col bg-page-mid border border-violet/40 rounded-t-xl md:rounded-md shadow-[var(--shadow-glow-violet)] pb-[env(safe-area-inset-bottom)] md:pb-0 animate-sheet-in transition-transform duration-150`}
+      >
+        <div data-grab className="md:hidden flex justify-center pt-2.5 pb-1">
+          <span className="h-1 w-10 rounded-full bg-ink-lo/40" />
+        </div>
+        {title != null && (
+          <div className="flex items-center gap-3 px-4 pt-2 pb-3 md:pt-4 border-b border-border/60">
+            <div className="min-w-0 flex-1 font-sans text-base font-semibold text-ink-hi truncate">{title}</div>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label={t('common.close')}
+              className="focus-vis hidden md:inline-flex size-8 items-center justify-center rounded-sm text-ink-lo hover:text-ink-hi hover:bg-violet/10"
+            >
+              <X className="size-4" />
+            </button>
+          </div>
+        )}
+        <div data-sheet-body className="flex-1 overflow-y-auto overscroll-contain">
+          {children}
+        </div>
+        {footer && <div className="border-t border-border/60 p-3 flex justify-end gap-2">{footer}</div>}
+      </div>
+    </div>,
+    document.body,
+  )
+}
+
+export type Anchor = { x: number; y: number } | DOMRect
+
+/** Floating menu pinned to a point (right-click) or an element (⋯ button);
+ *  flips to stay on screen. Desktop only — phones use a Sheet. */
+export function Popover({
+  anchor,
+  onClose,
+  children,
+  label,
+  width = 264,
+}: {
+  anchor: Anchor
+  onClose: () => void
+  children: ReactNode
+  label?: string
+  width?: number
+}) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [pos, setPos] = useState<{ left: number; top: number } | null>(null)
+  useModalDismiss(onClose)
+  useInitialFocus(ref)
+
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const h = el.offsetHeight
+    const vw = window.innerWidth
+    const vh = window.innerHeight
+    let left: number
+    let top: number
+    if ('width' in anchor) {
+      left = anchor.right - width
+      top = anchor.bottom + 6
+      if (top + h > vh - 8) top = anchor.top - h - 6
+    } else {
+      left = anchor.x
+      top = anchor.y
+      if (top + h > vh - 8) top = anchor.y - h
+    }
+    left = Math.min(Math.max(8, left), vw - width - 8)
+    top = Math.min(Math.max(8, top), vh - h - 8)
+    setPos({ left, top })
+  }, [anchor, width])
+
+  useEffect(() => {
+    const close = () => onClose()
+    window.addEventListener('resize', close)
+    window.addEventListener('scroll', close, { passive: true, capture: true })
+    return () => {
+      window.removeEventListener('resize', close)
+      window.removeEventListener('scroll', close, { capture: true })
+    }
+  }, [onClose])
+
+  return createPortal(
+    <div className="fixed inset-0 z-[70]" onClick={onClose} onContextMenu={(e) => { e.preventDefault(); onClose() }}>
+      <div
+        ref={ref}
+        role="menu"
+        aria-label={label}
+        onClick={(e) => e.stopPropagation()}
+        style={{ width, left: pos?.left ?? -9999, top: pos?.top ?? -9999 }}
+        className="fixed max-h-[70vh] overflow-y-auto bg-page-mid border border-violet/40 rounded-md shadow-[0_12px_40px_rgba(0,0,0,0.6),var(--shadow-glow-violet)] py-1.5 animate-pop-in"
+      >
+        {children}
+      </div>
+    </div>,
+    document.body,
+  )
+}
+
+export function MenuItem({
+  icon,
+  children,
+  onClick,
+  danger = false,
+  disabled = false,
+  hint,
+}: {
+  icon?: ReactNode
+  children: ReactNode
+  onClick: () => void
+  danger?: boolean
+  disabled?: boolean
+  hint?: ReactNode
+}) {
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      disabled={disabled}
+      onClick={onClick}
+      className={`focus-vis w-full flex items-center gap-3 px-4 md:px-3 h-12 md:h-10 text-left text-[15px] md:text-sm transition disabled:opacity-40 ${
+        danger ? 'text-crit hover:bg-crit/10' : 'text-ink-hi hover:bg-violet/15 focus-visible:bg-violet/15'
+      }`}
+    >
+      <span className={`shrink-0 [&>svg]:size-[18px] ${danger ? '' : 'text-ink-mid'}`}>{icon}</span>
+      <span className="min-w-0 flex-1 truncate">{children}</span>
+      {hint && <span className="shrink-0 text-xs text-ink-lo">{hint}</span>}
+    </button>
+  )
+}
+
+export function MenuDivider() {
+  return <div className="my-1.5 border-t border-border/60" role="separator" />
+}
