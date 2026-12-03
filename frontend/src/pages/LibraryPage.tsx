@@ -93,7 +93,7 @@ export default function LibraryPage() {
                 value={sort}
                 onChange={(e) => pickSort(e.target.value as Sort)}
                 aria-label={t('library.sort')}
-                className="input !h-9 !px-2 text-sm"
+                className="chip chip-select"
               >
                 <option value="recent">{t('library.sort.recent')}</option>
                 <option value="name">{t('library.sort.name')}</option>

@@ -4,13 +4,13 @@ import { useOffline } from '@/features/offline/OfflineProvider'
 import { API_BASE } from '@/shared/api/client'
 import { setLangPref, useLangPref, useT, type LangPref } from '@/shared/i18n'
 import { openShortcuts } from '@/app/shell/Shortcuts'
-import { Avatar } from '@/app/shell/ProfileMenu'
+import { Identity } from '@/app/shell/ProfileMenu'
 import { Button } from '@/shared/ui/Button'
 import { useIsDesktop } from '@/shared/ui/Overlay'
 
 export default function SettingsPage() {
   const t = useT()
-  const { user, logout } = useAuth()
+  const { logout } = useAuth()
   const off = useOffline()
   const desktop = useIsDesktop()
   const pref = useLangPref()
@@ -26,12 +26,8 @@ export default function SettingsPage() {
 
       <section className="settings-card">
         <h2 className="settings-heading">{t('settings.account')}</h2>
-        <div className="flex items-center gap-4">
-          <Avatar name={user?.username ?? '?'} className="size-14 text-2xl" />
-          <div className="min-w-0 flex-1">
-            <div className="truncate text-lg font-bold text-ink-hi">{user?.username ?? '—'}</div>
-            {user?.role === 'ADMIN' && <div className="text-sm font-medium text-hot-ink">{t('account.role.admin')}</div>}
-          </div>
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <Identity large />
           <Button variant="danger" icon={<LogOut className="size-4" />} onClick={() => void logout()}>
             {t('nav.logout')}
           </Button>

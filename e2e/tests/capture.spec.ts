@@ -288,7 +288,7 @@ test.describe('downloads page', () => {
     await expect(jobRows(page)).toContainText('Satellite Heart')
     await filter(page, /^Running/).click()
     await expect(jobRows(page)).toHaveCount(0)
-    await expect(page.getByText('No downloads', { exact: true })).toBeVisible()
+    await expect(page.getByText('Nothing is downloading', { exact: true })).toBeVisible()
     await filter(page, /^All/).click()
     await expect(jobRows(page)).toHaveCount(world.seed.jobs.length)
   })
