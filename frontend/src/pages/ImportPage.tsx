@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { AppHeader } from '@/shared/ui/AppHeader'
-import { api, wsUrl } from '@/shared/api/client'
-import { ApiError } from '@/shared/api/client'
-import { countActive, useJobs } from '@/shared/api/useJobs'
+import { useQueryClient } from '@tanstack/react-query'
+import { CircleCheck, Download, FileUp, ListMusic, TriangleAlert } from 'lucide-react'
+import { ApiError, api, wsUrl } from '@/shared/api/client'
+import { useT } from '@/shared/i18n'
+import { Button, ButtonLink } from '@/shared/ui/Button'
+import { Notice, Section } from '@/shared/ui/Section'
 
 type Phase = 'idle' | 'running' | 'done' | 'error'
 
@@ -15,8 +17,7 @@ type Skipped = { title: string; message: string }
  * downloaded; tracks with no confident match are reported, not guessed.
  */
 export default function ImportPage() {
-  const jobsQuery = useJobs()
-  const activeCount = countActive(jobsQuery.data)
+  const t = useT()
 
   const [source, setSource] = useState('')
   const [phase, setPhase] = useState<Phase>('idle')
@@ -31,6 +32,13 @@ export default function ImportPage() {
   const [skips, setSkips] = useState<Skipped[]>([])
 
   const wsRef = useRef<WebSocket | null>(null)
+  const qc = useQueryClient()
+
+  // The imported songs are now in the library; Liked Songs caches it forever.
+  useEffect(() => {
+    if (phase !== 'done') return
+    for (const key of ['library', 'catalog', 'jobs', 'activity']) void qc.invalidateQueries({ queryKey: [key] })
+  }, [phase, qc])
 
   useEffect(() => () => wsRef.current?.close(), [])
 
@@ -100,7 +108,7 @@ export default function ImportPage() {
           ws.close()
           break
         case 'error':
-          setErrorMsg((d.message as string) ?? 'import failed')
+          setErrorMsg((d.message as string) ?? t('import.failed'))
           setPhase('error')
           terminated = true
           ws.close()
@@ -114,7 +122,7 @@ export default function ImportPage() {
     }
     ws.onerror = () => {
       // Always followed by onclose, which decides the phase.
-      setErrorMsg('lost connection to backend')
+      setErrorMsg(t('import.lostConnection'))
     }
     ws.onclose = () => {
       if (wsRef.current === ws) wsRef.current = null
@@ -127,12 +135,10 @@ export default function ImportPage() {
         return
       }
       // The import is still running server-side; we just can't follow it.
-      setErrorMsg(
-        (m) => m ?? 'lost connection — the import may still be running, check the queue',
-      )
+      setErrorMsg((m) => m ?? t('import.maybeRunning'))
       setPhase((p) => (p === 'running' ? 'error' : p))
     }
-  }, [])
+  }, [t])
 
   const start = useCallback(async () => {
     if (!source.trim() || phase === 'running') return
@@ -159,130 +165,96 @@ export default function ImportPage() {
   const running = phase === 'running'
 
   return (
-    <div className="relative z-10 min-h-full">
-      <main className="max-w-3xl mx-auto px-3 sm:px-6 py-4 sm:py-8 pb-bottombars">
-        <AppHeader queueCount={activeCount} />
+    <div className="max-w-3xl">
+      <h1 className="page-title mb-2 text-3xl sm:text-4xl">{t('nav.import')}</h1>
+      <p className="mb-6 text-ink-mid">{t('import.intro')}</p>
 
-        <div className="font-pixel text-xs text-ink-lo uppercase tracking-[0.2em] mb-2">
-          ░▒▓ bulk import ▓▒░
+      <div className="settings-card mb-6">
+        <label htmlFor="import-source" className="field-label">
+          {t('import.sourceLabel')}
+        </label>
+        <textarea
+          id="import-source"
+          value={source}
+          onChange={(e) => setSource(e.target.value)}
+          disabled={running}
+          rows={7}
+          spellCheck={false}
+          placeholder={t('import.placeholder')}
+          className="input !h-auto min-h-[9rem] w-full resize-y !rounded-md py-3 font-mono text-sm leading-relaxed disabled:opacity-60"
+        />
+        <p className="mt-2 text-sm text-ink-lo">{t('import.limits')}</p>
+        <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
+          <label className={`${running ? 'pointer-events-none opacity-40' : ''}`}>
+            <span className="sr-only">{t('import.uploadCsv')}</span>
+            <input type="file" accept=".csv,text/csv,text/plain" disabled={running} onChange={onFile} className="peer sr-only" />
+            <span
+              aria-hidden
+              className="focus-vis inline-flex h-10 cursor-pointer items-center gap-2 rounded-sm border border-border px-3.5 font-pixel text-base uppercase tracking-widest text-ink-mid transition hover:border-cool/70 hover:text-ink-hi peer-focus-visible:outline-2 peer-focus-visible:outline-cool"
+            >
+              <FileUp className="size-4" />
+              {t('import.uploadCsv')}
+            </span>
+          </label>
+          <Button variant="primary" icon={<Download className="size-4" />} busy={running} disabled={!source.trim()} onClick={start}>
+            {running ? t('import.importing') : t('import.start')}
+          </Button>
         </div>
+      </div>
 
-        <section className="card-vapor rounded-sm p-4 sm:p-5 mb-6">
-          <textarea
-            value={source}
-            onChange={(e) => setSource(e.target.value)}
-            disabled={running}
-            rows={6}
-            spellCheck={false}
-            placeholder={
-              'Paste a public Spotify playlist…\n' +
-              'https://open.spotify.com/playlist/…\n\n' +
-              '…or a list:  Artist - Title  (one per line)\n' +
-              'Quevedo - Columbia\n' +
-              'Rosalía - Despechá'
-            }
-            className="w-full bg-page/60 border border-border rounded-xs px-3 py-2 font-pixel text-sm text-ink-hi placeholder:text-ink-lo outline-none focus:border-cool/70 resize-y min-h-[8rem] disabled:opacity-60"
-          />
-          <div className="mt-3 flex items-center justify-between gap-3 flex-wrap">
-            <p className="font-pixel text-[0.7rem] text-ink-lo leading-snug">
-              Spotify URL → up to 100 · list/CSV → unlimited. Each track is
-              looked up on YouTube Music and downloaded.
-            </p>
-            <div className="flex items-center gap-2 flex-wrap">
-              <label
-                className={`font-pixel text-base uppercase tracking-widest px-4 py-1.5 border border-violet/60 text-violet rounded-xs whitespace-nowrap transition ${
-                  running
-                    ? 'opacity-40'
-                    : 'cursor-pointer hover:bg-violet/10 hover:shadow-[var(--shadow-glow-violet)]'
-                }`}
-              >
-                ▤ upload csv
-                <input
-                  type="file"
-                  accept=".csv,text/csv,text/plain"
-                  disabled={running}
-                  onChange={onFile}
-                  className="hidden"
-                />
-              </label>
-              <button
-                type="button"
-                onClick={start}
-                disabled={running || !source.trim()}
-                className="font-pixel text-base uppercase tracking-widest px-4 py-1.5 border border-cool/60 text-cool hover:bg-cool/10 hover:shadow-[var(--shadow-glow-cool)] disabled:opacity-40 transition rounded-xs whitespace-nowrap"
-              >
-                {running ? '··· importing' : '⬇ import'}
-              </button>
+      {phase === 'error' && <Notice tone="error" icon={<TriangleAlert className="size-6" />} title={t('import.failed')} hint={errorMsg ?? undefined} />}
+
+      {(running || phase === 'done') && (
+        <div className="settings-card mb-6" aria-live="polite">
+          <div className="mb-3 flex items-baseline justify-between gap-3">
+            <div className="min-w-0 truncate font-semibold text-ink-hi">
+              {playlistName ?? t('import.importing')}
+              {capped && <span className="ml-2 text-sm font-normal text-sun">{t('import.capped')}</span>}
             </div>
+            {total > 0 && <div className="shrink-0 text-sm text-ink-lo tabular-nums">{t('common.tracks', { n: total })}</div>}
           </div>
-        </section>
-
-        {phase === 'error' && (
-          <div className="card-vapor rounded-sm p-4 mb-6 border border-crit/50 font-pixel text-sm text-crit">
-            ⚠ {errorMsg}
+          <div
+            className="h-1.5 overflow-hidden rounded-full bg-ink-lo/20"
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(pct)}
+          >
+            <div className="h-full rounded-full bg-gradient-to-r from-violet via-hot to-sun transition-[width]" style={{ width: `${pct}%` }} />
           </div>
-        )}
-
-        {(running || phase === 'done') && (
-          <section className="card-vapor rounded-sm p-4 sm:p-5 mb-6">
-            <div className="flex items-baseline justify-between mb-2 gap-3">
-              <div className="font-sans text-sm font-semibold text-ink-hi truncate">
-                {playlistName ?? 'importing…'}
-                {capped && (
-                  <span className="ml-2 font-pixel text-[0.65rem] text-sun">
-                    ⚠ first 100
-                  </span>
-                )}
-              </div>
-              <div className="font-pixel text-xs text-ink-lo tabular-nums">
-                {total > 0 ? `${total} tracks` : ''}
-              </div>
+          {running && currentTitle && <div className="mt-2 truncate text-sm text-ink-mid">{currentTitle}</div>}
+          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+            <span className="text-cool">{t('import.new', { n: counts.imported })}</span>
+            {counts.reused > 0 && <span className="text-violet">{t('import.reused', { n: counts.reused })}</span>}
+            {counts.no_match > 0 && <span className="text-sun">{t('import.noMatch', { n: counts.no_match })}</span>}
+            {counts.skipped > 0 && <span className="text-crit">{t('import.skipped', { n: counts.skipped })}</span>}
+          </div>
+          {phase === 'done' && (
+            <div className="mt-4 flex flex-wrap items-center gap-3">
+              <span className="inline-flex items-center gap-1.5 text-cool">
+                <CircleCheck className="size-4" />
+                {t('import.complete')}
+              </span>
+              <ButtonLink to="/playlists/liked" size="sm" icon={<ListMusic className="size-4" />} className="ml-auto">
+                {t('import.openLiked')}
+              </ButtonLink>
             </div>
+          )}
+        </div>
+      )}
 
-            <div className="h-2 bg-page rounded-xs overflow-hidden border border-border mb-2">
-              <div
-                className="h-full bg-gradient-to-r from-violet via-hot to-cool transition-[width]"
-                style={{ width: `${pct}%` }}
-              />
-            </div>
-
-            {running && currentTitle && (
-              <div className="font-pixel text-xs text-ink-mid truncate mb-3">
-                ▶ {currentTitle}
-              </div>
-            )}
-
-            <div className="flex items-center gap-3 flex-wrap font-pixel text-xs">
-              <span className="text-cool">✓ {counts.imported} new</span>
-              {counts.reused > 0 && <span className="text-violet">↺ {counts.reused} already had</span>}
-              {counts.no_match > 0 && <span className="text-sun">✕ {counts.no_match} no match</span>}
-              {counts.skipped > 0 && <span className="text-crit">⚠ {counts.skipped} failed</span>}
-            </div>
-
-            {phase === 'done' && (
-              <div className="mt-3 font-pixel text-xs text-cool uppercase tracking-widest">
-                ✓ import complete
-              </div>
-            )}
-          </section>
-        )}
-
-        {skips.length > 0 && (
-          <section className="card-vapor rounded-sm p-4 sm:p-5">
-            <div className="font-pixel text-xs text-sun uppercase tracking-[0.2em] mb-2">
-              // no match / failed ({skips.length})
-            </div>
-            <ul className="divide-y divide-border/60">
-              {skips.map((s, i) => (
-                <li key={i} className="py-1.5">
-                  <div className="font-sans text-sm text-ink-mid truncate">{s.title}</div>
-                  <div className="font-pixel text-[0.65rem] text-ink-lo truncate">{s.message}</div>
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
-      </main>
+      {skips.length > 0 && (
+        <Section title={t('import.problems', { n: skips.length })}>
+          <ul className="divide-y divide-border/60">
+            {skips.map((s, i) => (
+              <li key={i} className="py-2">
+                <div className="truncate text-ink-hi">{s.title}</div>
+                <div className="truncate text-sm text-ink-lo">{s.message}</div>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
     </div>
   )
 }

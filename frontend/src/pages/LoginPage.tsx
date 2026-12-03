@@ -2,12 +2,15 @@ import { useState } from 'react'
 import { Navigate, useLocation, useNavigate, type Location } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '@/features/auth/AuthProvider'
-import { ChromaticTitle } from '@/shared/ui/ChromaticTitle'
+import { Logo } from '@/app/shell/Sidebar'
+import { Button } from '@/shared/ui/Button'
+import { setLangPref, useLang, useT } from '@/shared/i18n'
 import { ApiError, api } from '@/shared/api/client'
 
 type LocationState = { from?: string }
 
 export default function LoginPage() {
+  const t = useT()
   const { user, login, loading } = useAuth()
   const navigate = useNavigate()
   const location = useLocation() as Location & { state: LocationState | null }
@@ -41,9 +44,9 @@ export default function LoginPage() {
       navigate(redirectTo, { replace: true })
     } catch (e) {
       if (e instanceof ApiError) {
-        if (e.status === 401) setErr('invalid credentials')
-        else if (e.status === 503) setErr('auth service unreachable')
-        else setErr(e.message)
+        if (e.status === 401) setErr(t('login.failed'))
+        else if (e.status === 503) setErr(t('login.unreachable'))
+        else setErr(e.message || t('login.error'))
       } else {
         setErr(e instanceof Error ? e.message : String(e))
       }
@@ -53,87 +56,77 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="relative z-10 min-h-screen flex items-center justify-center px-6 py-8">
-      <form
-        onSubmit={onSubmit}
-        className="card-vapor rounded-sm p-8 w-full max-w-md"
-      >
-        <div className="flex items-baseline gap-3 mb-6 vhs-tracking">
-          <ChromaticTitle className="text-3xl">YTDL</ChromaticTitle>
-          <span className="font-pixel text-2xl text-cool">· 1989</span>
+    <div className="login-screen">
+      <form onSubmit={onSubmit} className="login-card animate-sheet-in" aria-labelledby="login-title">
+        <div className="mb-8 flex flex-col items-center text-center">
+          <Logo />
+          <p className="mt-3 text-sm text-ink-mid">{t('login.tagline')}</p>
         </div>
+        <h1 id="login-title" className="mb-5 text-xl font-bold text-ink-hi">
+          {t('login.title')}
+        </h1>
 
-        <div className="font-pixel text-xs text-ink-lo uppercase tracking-[0.2em] mb-4">
-          ░▒▓ access gate ▓▒░
-        </div>
-
-        <label className="block mb-4">
-          <span className="font-pixel text-sm text-ink-mid uppercase tracking-widest block mb-1">
-            ▸ identity
-          </span>
+        <label className="mb-4 flex flex-col gap-1.5">
+          <span className="field-label">{t('login.user')}</span>
           <input
             type="text"
             value={usernameOrEmail}
             onChange={(e) => setUsernameOrEmail(e.target.value)}
-            placeholder="username or email"
             autoComplete="username"
             autoFocus
             spellCheck={false}
-            className="w-full bg-page/60 border border-border rounded-xs px-3 py-2 font-pixel text-xl text-ink-hi placeholder:text-ink-lo outline-none focus:border-cool focus:shadow-[var(--shadow-glow-cool)] transition"
+            autoCapitalize="none"
+            className="input"
           />
         </label>
-
-        <label className="block mb-6">
-          <span className="font-pixel text-sm text-ink-mid uppercase tracking-widest block mb-1">
-            ▸ key
-          </span>
-          <input
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder="••••••••"
-            autoComplete="current-password"
-            className="w-full bg-page/60 border border-border rounded-xs px-3 py-2 font-pixel text-xl text-ink-hi placeholder:text-ink-lo outline-none focus:border-cool focus:shadow-[var(--shadow-glow-cool)] transition"
-          />
+        <label className="mb-6 flex flex-col gap-1.5">
+          <span className="field-label">{t('login.password')}</span>
+          <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" className="input" />
         </label>
 
         {err && (
-          <div className="font-pixel text-crit mb-4 border border-crit/60 rounded-xs px-3 py-2 bg-crit/10">
-            ⚠ {err}
-          </div>
+          <p role="alert" className="mb-4 rounded-sm border border-crit/50 bg-crit/10 px-3 py-2 text-sm text-ink-hi">
+            {err}
+          </p>
         )}
 
-        <button
-          type="submit"
-          disabled={busy || !usernameOrEmail.trim() || !password}
-          className="w-full font-pixel text-xl uppercase tracking-widest px-5 py-2 border border-hot bg-hot/15 text-ink-hi shadow-[var(--shadow-glow-hot)] hover:bg-hot/25 disabled:opacity-40 disabled:cursor-not-allowed transition rounded-xs"
-        >
-          {busy ? '··· authenticating' : '▶ jack in'}
-        </button>
-
-        {authConfig.data?.register_url && (
-          <div className="mt-4 flex items-center gap-3 text-ink-lo">
-            <span className="flex-1 h-px bg-border/60" />
-            <span className="font-pixel text-xs uppercase tracking-widest">no account?</span>
-            <span className="flex-1 h-px bg-border/60" />
-          </div>
-        )}
+        <Button type="submit" variant="primary" size="lg" className="w-full" busy={busy} disabled={!usernameOrEmail.trim() || !password}>
+          {busy ? t('login.submitting') : t('login.submit')}
+        </Button>
 
         {authConfig.data?.register_url && (
           <a
             href={authConfig.data.register_url}
             target="_blank"
             rel="noopener noreferrer"
-            className="mt-3 block w-full text-center font-pixel text-lg uppercase tracking-widest px-5 py-2 border border-cool/60 text-cool hover:bg-cool/10 hover:shadow-[var(--shadow-glow-cool)] transition rounded-xs"
+            className="mt-4 block text-center text-sm font-semibold text-cool hover:underline"
           >
-            ✦ new identity ↗
+            {t('login.register')} ↗
           </a>
         )}
-
-        <div className="mt-6 text-center font-pixel text-xs text-ink-lo">
-          ＡＵＴＨ ＶＩＡ homeauth
-        </div>
       </form>
+      <LangSwitch />
+    </div>
+  )
+}
+
+/** The gate is the first screen a new device sees: let it switch language
+ *  before signing in. */
+function LangSwitch() {
+  const lang = useLang()
+  return (
+    <div className="mt-6 flex gap-1 text-sm">
+      {(['es', 'en'] as const).map((l) => (
+        <button
+          key={l}
+          type="button"
+          onClick={() => setLangPref(l)}
+          aria-pressed={lang === l}
+          className={`rounded-full px-3 py-1 font-semibold ${lang === l ? 'bg-cool/15 text-cool' : 'text-ink-lo hover:text-ink-hi'}`}
+        >
+          {l.toUpperCase()}
+        </button>
+      ))}
     </div>
   )
 }

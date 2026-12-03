@@ -1,0 +1,427 @@
+import { useMemo, useRef, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
+import { ArrowDownToLine, FileUp, Heart, ListMusic, Lock, Plus, Search, X } from 'lucide-react'
+import { api } from '@/shared/api/client'
+import type { CatalogSort, PlaylistSummary } from '@/shared/api/types'
+import { groupLibraryAlbums, groupLibraryArtists } from '@/features/albums/libraryAlbums'
+import { useOffline } from '@/features/offline/OfflineProvider'
+import { CreatePlaylistSheet } from '@/features/playlists/CreatePlaylistSheet'
+import { ArtistCard } from '@/features/tracks/cards'
+import { useLibrary } from '@/features/tracks/likes'
+import { albumPath, playlistPath, splitArtists } from '@/features/tracks/links'
+import { usePlayFrom } from '@/features/tracks/play'
+import { VirtualTrackList } from '@/features/tracks/VirtualTrackList'
+import { catalogToLibrary, playlistRowToLibrary } from '@/shared/lib/libraryItem'
+import { useDebounced } from '@/shared/lib/useDebounced'
+import { useT } from '@/shared/i18n'
+import { Button, IconButton } from '@/shared/ui/Button'
+import { Cover } from '@/shared/ui/Cover'
+import { CardGrid, MediaCard } from '@/shared/ui/MediaCard'
+import { CardSkeletons, Chips, Notice, RowSkeletons, Section } from '@/shared/ui/Section'
+import { useToast } from '@/shared/ui/ToastProvider'
+
+type Tab = 'playlists' | 'albums' | 'artists' | 'catalog' | 'offline'
+type Sort = 'recent' | 'name' | 'count'
+
+const fold = (s: string | null | undefined) =>
+  (s ?? '')
+    .toLocaleLowerCase()
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+
+export default function LibraryPage() {
+  const t = useT()
+  const off = useOffline()
+  const [params, setParams] = useSearchParams()
+  const tab = (params.get('tab') as Tab) || 'playlists'
+  const [filter, setFilter] = useState('')
+  const [sort, setSort] = useState<Sort>(() => (localStorage.getItem('ytdl.library.sort') as Sort) || 'recent')
+  const [creating, setCreating] = useState(false)
+  const f = fold(useDebounced(filter.trim(), 150))
+
+  const setTab = (v: Tab) => {
+    const next = new URLSearchParams(params)
+    next.set('tab', v)
+    setParams(next, { replace: true })
+    setFilter('')
+  }
+  const pickSort = (s: Sort) => {
+    setSort(s)
+    localStorage.setItem('ytdl.library.sort', s)
+  }
+
+  const tabs: { value: Tab; label: string }[] = [
+    { value: 'playlists', label: t('library.playlists') },
+    { value: 'albums', label: t('library.albums') },
+    { value: 'artists', label: t('library.artists') },
+    { value: 'catalog', label: t('library.catalog') },
+    ...(off.supported ? [{ value: 'offline' as const, label: t('library.offline') }] : []),
+  ]
+
+  return (
+    <div>
+      <div className="mb-4 flex items-center gap-3">
+        <h1 className="page-title flex-1 text-3xl sm:text-4xl">{t('library.title')}</h1>
+        <ImportJsonButton />
+        <IconButton label={t('nav.newPlaylist')} variant="outline" onClick={() => setCreating(true)}>
+          <Plus className="size-5" />
+        </IconButton>
+      </div>
+
+      <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center">
+        <Chips<Tab> label={t('library.title')} value={tab} onChange={setTab} options={tabs} className="flex-1" />
+        {tab !== 'offline' && (
+          <div className="flex items-center gap-2">
+            <label className="library-filter">
+              <Search className="size-4 shrink-0 text-ink-lo" />
+              <input
+                value={filter}
+                onChange={(e) => setFilter(e.target.value)}
+                placeholder={t('library.filterPlaceholder')}
+                aria-label={t('library.filter')}
+                className="min-w-0 flex-1 bg-transparent text-sm text-ink-hi placeholder:text-ink-lo outline-none"
+              />
+              {filter && (
+                <button type="button" onClick={() => setFilter('')} aria-label={t('search.clear')} className="text-ink-lo hover:text-ink-hi">
+                  <X className="size-4" />
+                </button>
+              )}
+            </label>
+            {tab !== 'catalog' && (
+              <select
+                value={sort}
+                onChange={(e) => pickSort(e.target.value as Sort)}
+                aria-label={t('library.sort')}
+                className="input !h-9 !px-2 text-sm"
+              >
+                <option value="recent">{t('library.sort.recent')}</option>
+                <option value="name">{t('library.sort.name')}</option>
+                {tab !== 'playlists' && <option value="count">{t('library.sort.count')}</option>}
+              </select>
+            )}
+          </div>
+        )}
+      </div>
+
+      {tab === 'playlists' && <PlaylistsTab filter={f} q={filter.trim()} sort={sort} onCreate={() => setCreating(true)} />}
+      {tab === 'albums' && <AlbumsTab filter={f} q={filter.trim()} sort={sort} />}
+      {tab === 'artists' && <ArtistsTab filter={f} q={filter.trim()} sort={sort} />}
+      {tab === 'catalog' && <CatalogTab filter={f} />}
+      {tab === 'offline' && <OfflineTab />}
+
+      {creating && <CreatePlaylistSheet onClose={() => setCreating(false)} />}
+    </div>
+  )
+}
+
+function PlaylistsTab({ filter, q, sort, onCreate }: { filter: string; q: string; sort: Sort; onCreate: () => void }) {
+  const t = useT()
+  const mine = useQuery({ queryKey: ['playlists', 'mine'], queryFn: () => api.playlists({ owner: 'me' }), staleTime: 60_000 })
+  const all = useQuery({ queryKey: ['playlists', 'all'], queryFn: () => api.playlists(), staleTime: 60_000 })
+
+  const order = (list: PlaylistSummary[]) =>
+    list
+      .filter((p) => !filter || fold(p.name).includes(filter) || fold(p.description).includes(filter))
+      .sort((a, b) => (sort === 'name' ? a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) : b.updated_at.localeCompare(a.updated_at)))
+  const own = order((mine.data?.items ?? []).filter((p) => p.is_owner))
+  const others = order((all.data?.items ?? []).filter((p) => !p.is_owner && p.visibility === 'public'))
+  const liked = mine.data?.liked_count ?? 0
+
+  if (mine.isLoading)
+    return (
+      <CardGrid>
+        <CardSkeletons count={8} />
+      </CardGrid>
+    )
+  if (mine.isError) return <Notice tone="error" title={t('common.loadError')} />
+  const showLiked = !filter || fold(t('playlist.liked')).includes(filter)
+  if (filter && !showLiked && own.length === 0 && others.length === 0) return <Notice title={t('search.noResults', { q })} />
+
+  return (
+    <>
+      <CardGrid>
+        {showLiked && (
+          <MediaCard
+            inGrid
+            art={
+              <div className="liked-tile aspect-square rounded-sm flex flex-col justify-end p-3">
+                <Heart className="size-8 fill-current mb-auto mt-1" />
+                <span className="font-pixel text-lg tabular-nums">{t('common.tracks', { n: liked })}</span>
+              </div>
+            }
+            title={t('playlist.liked')}
+            subtitle={t('library.likedSub')}
+            to="/playlists/liked"
+          />
+        )}
+        {own.map((p) => (
+          <PlaylistCard key={p.id} p={p} />
+        ))}
+        {!filter && own.length === 0 && (
+          <button type="button" onClick={onCreate} className="new-playlist-card focus-vis">
+            <Plus className="size-8" />
+            <span className="mt-2 font-semibold">{t('library.emptyPlaylists')}</span>
+            <span className="mt-1 text-[13px] text-ink-lo">{t('library.emptyPlaylistsHint')}</span>
+          </button>
+        )}
+      </CardGrid>
+
+      {others.length > 0 && (
+        <Section id="public-playlists" title={t('library.publicPlaylists')} className="mt-10">
+          <CardGrid>
+            {others.map((p) => (
+              <PlaylistCard key={p.id} p={p} />
+            ))}
+          </CardGrid>
+        </Section>
+      )}
+    </>
+  )
+}
+
+function PlaylistCard({ p }: { p: PlaylistSummary }) {
+  const t = useT()
+  return (
+    <MediaCard
+      inGrid
+      art={
+        p.cover_url ? (
+          <Cover src={p.cover_url} size="md" />
+        ) : (
+          <div className="aspect-square rounded-sm cover-placeholder flex items-center justify-center text-ink-hi/80">
+            <ListMusic className="size-10" />
+          </div>
+        )
+      }
+      badge={p.visibility === 'private' && p.is_owner ? <Lock className="size-4 text-ink-hi drop-shadow" aria-label={t('common.private')} /> : undefined}
+      title={p.name}
+      subtitle={t('common.tracks', { n: p.track_count })}
+      to={playlistPath(p.id)}
+    />
+  )
+}
+
+function AlbumsTab({ filter, q, sort }: { filter: string; q: string; sort: Sort }) {
+  const t = useT()
+  const lib = useLibrary()
+  const playFrom = usePlayFrom()
+  const albums = useMemo(() => groupLibraryAlbums(lib.data?.items ?? []), [lib.data])
+  const shown = useMemo(() => {
+    const list = albums.filter((a) => !filter || fold(a.title).includes(filter) || fold(a.artist).includes(filter))
+    if (sort === 'name') list.sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }))
+    else if (sort === 'recent') list.sort((a, b) => b.latest.localeCompare(a.latest))
+    return list
+  }, [albums, filter, sort])
+
+  if (lib.isLoading)
+    return (
+      <CardGrid>
+        <CardSkeletons count={12} />
+      </CardGrid>
+    )
+  if (albums.length === 0) return <Notice title={t('library.emptyAlbums')} hint={t('library.emptyAlbumsHint')} />
+  if (shown.length === 0) return <Notice title={t('search.noResults', { q })} />
+  return (
+    <CardGrid>
+      {shown.map((a) => (
+        <MediaCard
+          key={a.key}
+          inGrid
+          art={<Cover src={a.cover} size="md" />}
+          title={a.title}
+          subtitle={[a.artist, t('common.tracks', { n: a.tracks.length })].filter(Boolean).join(' · ')}
+          to={albumPath(a.title, a.artist)}
+          onPlay={() => playFrom(a.tracks, 0, { label: a.title, to: albumPath(a.title, a.artist), kind: 'album' })}
+          playLabel={`${t('common.play')}: ${a.title}`}
+        />
+      ))}
+    </CardGrid>
+  )
+}
+
+function ArtistsTab({ filter, q, sort }: { filter: string; q: string; sort: Sort }) {
+  const t = useT()
+  const lib = useLibrary()
+  const artists = useMemo(() => groupLibraryArtists(lib.data?.items ?? [], splitArtists), [lib.data])
+  const shown = useMemo(() => {
+    const list = artists.filter((a) => !filter || fold(a.name).includes(filter))
+    if (sort === 'name') list.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }))
+    else if (sort === 'recent') list.sort((a, b) => b.latest.localeCompare(a.latest))
+    return list
+  }, [artists, filter, sort])
+
+  if (lib.isLoading)
+    return (
+      <CardGrid>
+        <CardSkeletons count={12} />
+      </CardGrid>
+    )
+  if (artists.length === 0) return <Notice title={t('library.emptyArtists')} />
+  if (shown.length === 0) return <Notice title={t('search.noResults', { q })} />
+  return (
+    <CardGrid>
+      {shown.map((a) => (
+        <ArtistCard key={a.name} name={a.name} art={a.cover} subtitle={t('common.tracks', { n: a.count })} inGrid />
+      ))}
+    </CardGrid>
+  )
+}
+
+const PAGE = 200
+
+function CatalogTab({ filter }: { filter: string }) {
+  const t = useT()
+  const playFrom = usePlayFrom()
+  const [sort, setSort] = useState<CatalogSort>('newest')
+  const q = useInfiniteQuery({
+    queryKey: ['catalog', 'browse', sort, filter],
+    queryFn: ({ pageParam }) => api.catalog({ q: filter || undefined, sort, limit: PAGE, offset: pageParam }),
+    initialPageParam: 0,
+    getNextPageParam: (last, pages) => (last.items.length < PAGE ? undefined : pages.length * PAGE),
+    staleTime: 60_000,
+  })
+  const raw = useMemo(() => q.data?.pages.flatMap((p) => p.items) ?? [], [q.data])
+  const items = useMemo(() => raw.map(catalogToLibrary), [raw])
+  const owned = useMemo(() => new Set(raw.filter((r) => r.is_owned).map((r) => r.video_id)), [raw])
+
+  return (
+    <>
+      <div className="mb-4 flex flex-wrap items-center gap-3">
+        <p className="flex-1 text-sm text-ink-lo">{t('library.catalogNote')}</p>
+        <Chips<CatalogSort>
+          label={t('library.sort')}
+          value={sort}
+          onChange={setSort}
+          options={[
+            { value: 'newest', label: t('library.sort.newest') },
+            { value: 'popular', label: t('library.sort.popular') },
+            { value: 'title', label: t('library.sort.title') },
+            { value: 'artist', label: t('library.sort.artist') },
+          ]}
+        />
+      </div>
+      {q.isLoading ? (
+        <RowSkeletons count={10} />
+      ) : q.isError ? (
+        <Notice tone="error" title={t('common.loadError')} />
+      ) : items.length === 0 ? (
+        <Notice title={t('search.noResults', { q: filter })} />
+      ) : (
+        <>
+          <VirtualTrackList
+            items={items}
+            onPlay={(i) => playFrom(items, i, { label: t('library.catalog'), to: '/library?tab=catalog' })}
+            rowProps={(it) => ({ owned: owned.has(it.video_id) })}
+          />
+          {q.hasNextPage && (
+            <div className="mt-4 flex justify-center">
+              <Button busy={q.isFetchingNextPage} onClick={() => void q.fetchNextPage()}>
+                {t('common.more')}
+              </Button>
+            </div>
+          )}
+        </>
+      )}
+    </>
+  )
+}
+
+function OfflineTab() {
+  const t = useT()
+  const off = useOffline()
+  const playFrom = usePlayFrom()
+  const collections = off.ready ? off.downloadedCollections() : []
+  const tracks = useMemo(() => (off.ready ? off.downloadedTracks().map(playlistRowToLibrary) : []), [off])
+
+  if (!off.ready) return <RowSkeletons />
+  if (collections.length === 0 && tracks.length === 0)
+    return <Notice icon={<ArrowDownToLine className="size-6" />} title={t('library.emptyOffline')} hint={t('library.emptyOfflineHint')} />
+  return (
+    <>
+      {collections.length > 0 && (
+        <Section title={t('library.playlists')}>
+          <CardGrid>
+            {collections.map((c) => (
+              <MediaCard
+                key={c.id}
+                inGrid
+                art={
+                  <div className="aspect-square rounded-sm cover-placeholder flex items-center justify-center text-ink-hi/85">
+                    <ArrowDownToLine className="size-10" />
+                  </div>
+                }
+                title={c.name}
+                subtitle={`${c.isAlbum ? t('entity.album') : t('entity.playlist')} · ${t('common.tracks', { n: c.trackCount })}`}
+                to={`/playlists/${encodeURIComponent(c.id)}`}
+              />
+            ))}
+          </CardGrid>
+        </Section>
+      )}
+      {tracks.length > 0 && (
+        <Section title={t('common.tracks', { n: tracks.length })}>
+          <VirtualTrackList items={tracks} onPlay={(i) => playFrom(tracks, i, { label: t('library.offline'), to: '/library?tab=offline' })} />
+        </Section>
+      )}
+    </>
+  )
+}
+
+/** Recreate a playlist from an exported JSON file; tracks already on the
+ *  server link at once, the rest are reported as skipped. */
+function ImportJsonButton() {
+  const t = useT()
+  const qc = useQueryClient()
+  const toast = useToast()
+  const navigate = useNavigate()
+  const input = useRef<HTMLInputElement>(null)
+  const [busy, setBusy] = useState(false)
+
+  async function onFile(file: File) {
+    setBusy(true)
+    try {
+      const data = JSON.parse(await file.text())
+      const name = String(data?.name || file.name.replace(/\.json$/i, '') || 'Playlist').slice(0, 100)
+      const tracks: Array<{ video_id?: string; codec?: string; bitrate?: string }> = Array.isArray(data?.tracks) ? data.tracks : []
+      const { id } = await api.createPlaylist({
+        name,
+        description: typeof data?.description === 'string' ? data.description : null,
+        visibility: 'private',
+      })
+      const keys = tracks.flatMap((x) => (x?.video_id && x?.codec && x?.bitrate ? [{ video_id: x.video_id, codec: x.codec, bitrate: x.bitrate }] : []))
+      let added = 0
+      for (let i = 0; i < keys.length; i += 500) added += (await api.addTracksToPlaylist(id, keys.slice(i, i + 500))).added
+      const missing = tracks.length - added
+      qc.invalidateQueries({ queryKey: ['playlists'] })
+      toast({
+        message: t('library.imported', { name, n: added, missing }),
+        variant: missing ? 'info' : 'success',
+        action: { label: t('common.open'), onClick: () => navigate(playlistPath(id)) },
+      })
+    } catch {
+      toast({ message: t('library.importFailed'), variant: 'err' })
+    } finally {
+      setBusy(false)
+      if (input.current) input.current.value = ''
+    }
+  }
+
+  return (
+    <>
+      <input
+        ref={input}
+        type="file"
+        accept="application/json,.json"
+        className="hidden"
+        onChange={(e) => {
+          const file = e.target.files?.[0]
+          if (file) void onFile(file)
+        }}
+      />
+      <IconButton label={t('library.importJson')} variant="outline" disabled={busy} onClick={() => input.current?.click()}>
+        <FileUp className="size-5" />
+      </IconButton>
+    </>
+  )
+}

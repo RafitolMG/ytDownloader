@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { useIsLiked, useToggleLike } from '@/features/tracks/likes'
 import { useAudioPlayer } from './AudioPlayerProvider'
 import { getPlaybackTime } from './playbackStore'
 
@@ -9,7 +10,7 @@ import { getPlaybackTime } from './playbackStore'
  *   ← / →            seek ∓5s
  *   Shift+← / Shift+→  prev / next
  *   ↑ / ↓            volume ±5%
- *   M  mute toggle · S  shuffle · R  cycle repeat
+ *   M  mute toggle · S  shuffle · R  cycle repeat · L  like / unlike
  *
  * No-ops while typing (INPUT/TEXTAREA/SELECT/contenteditable) or when nothing
  * is loaded, so it never hijacks the search box. Only Space is preventDefault'd
@@ -17,9 +18,11 @@ import { getPlaybackTime } from './playbackStore'
  */
 export function useGlobalPlayerHotkeys() {
   const p = useAudioPlayer()
+  const toggleLike = useToggleLike()
+  const liked = useIsLiked(p.current ?? { video_id: '', codec: '', bitrate: '' })
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if (e.metaKey || e.ctrlKey || e.altKey) return
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return
       const el = e.target as HTMLElement | null
       const tag = el?.tagName
       if (
@@ -75,9 +78,13 @@ export function useGlobalPlayerHotkeys() {
         case 'R':
           p.cycleRepeat()
           break
+        case 'l':
+        case 'L':
+          if (p.current.codec !== 'preview') toggleLike(p.current, !liked)
+          break
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [p])
+  }, [p, toggleLike, liked])
 }

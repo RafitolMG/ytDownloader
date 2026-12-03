@@ -1,488 +1,172 @@
-import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { useMutation } from '@tanstack/react-query'
-import { useMutationErrorToast } from '@/shared/lib/mutationError'
-import { useAudioPlayer } from './AudioPlayerProvider'
-import { usePlaybackTime } from './playbackStore'
-import { useGlobalPlayerHotkeys } from './useGlobalPlayerHotkeys'
-import { NowPlayingView } from './NowPlayingView'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { ListMusic, Maximize2, X } from 'lucide-react'
 import { useAuth } from '@/features/auth/AuthProvider'
-import { offlineIndex } from '@/features/offline/offlineIndex'
-import { api } from '@/shared/api/client'
-import { G } from '@/shared/ui/glyphs'
-import { fmtTime } from '@/shared/lib/format'
-import { listThumbnail } from '@/shared/lib/thumbnail'
+import { ArtistLinks } from '@/features/tracks/ArtistLinks'
+import { useT } from '@/shared/i18n'
+import { useBackClose } from '@/shared/lib/backStack'
+import { Cover } from '@/shared/ui/Cover'
+import { useIsDesktop } from '@/shared/ui/Overlay'
+import { useAudioPlayer } from './AudioPlayerProvider'
+import { LikeCurrentButton, PlayPauseButton, Scrubber, Transport, VolumeControl, useCurrentArt } from './controls'
+import { QueueList } from './QueueList'
+import { useGlobalPlayerHotkeys } from './useGlobalPlayerHotkeys'
 
-/** Marks "loading, not playing yet". Without it a tap on ▶ over a slow
- *  connection showed ❚❚ and silence, which only reads as broken — and tapping
- *  again killed the load that was in flight. */
-function BufferingMark() {
-  return (
-    <span
-      aria-label="buffering"
-      className="inline-block w-3 h-3 rounded-full border-2 border-ink-hi/30 border-t-ink-hi motion-safe:animate-spin"
-    />
-  )
-}
-
-/** The scrubber. Its own component so the ≥4 Hz time subscription stops here
- *  instead of re-rendering the bar and everything mounted under it. */
-function SeekBar({ fallbackDuration }: { fallbackDuration: number }) {
-  const p = useAudioPlayer()
-  const { position, duration } = usePlaybackTime()
-  const dur = Number.isFinite(duration) && duration > 0 ? duration : fallbackDuration
-  const pct = dur > 0 ? Math.min(100, (position / dur) * 100) : 0
-
-  return (
-    <div
-      role="slider"
-      tabIndex={0}
-      aria-label="seek"
-      aria-valuemin={0}
-      aria-valuemax={Math.floor(dur)}
-      aria-valuenow={Math.floor(position)}
-      aria-valuetext={`${fmtTime(position)} of ${fmtTime(dur)}`}
-      onKeyDown={(e) => {
-        if (e.key === 'ArrowLeft') p.seek(Math.max(0, position - 5))
-        else if (e.key === 'ArrowRight') p.seek(position + 5)
-      }}
-      className="focus-vis relative h-1.5 bg-page cursor-pointer group"
-      onClick={(e) => {
-        if (dur <= 0) return
-        const r = e.currentTarget.getBoundingClientRect()
-        const ratio = (e.clientX - r.left) / r.width
-        p.seek(ratio * dur)
-      }}
-    >
-      {/* scaleX, not width: same look (the gradient spans the filled part
-          either way) without a layout pass on every timeupdate. */}
-      <div
-        className="absolute inset-0 origin-left bg-gradient-to-r from-violet via-hot to-cool will-change-transform"
-        style={{ transform: `scaleX(${pct / 100})` }}
-      />
-      <div
-        className="absolute inset-y-0 w-2 -ml-1 bg-ink-hi shadow-[var(--shadow-glow-hot)] opacity-0 group-hover:opacity-100 transition"
-        style={{ left: `${pct}%` }}
-      />
-    </div>
-  )
-}
-
-/** Prev is enabled once you are a few seconds in (it restarts the track), so it
- *  needs the clock — but only this button does. */
-function PrevButton() {
-  const p = useAudioPlayer()
-  const { position } = usePlaybackTime()
-  return (
-    <PlayerButton onClick={p.prev} disabled={!p.canGoPrev && position < 3} title="prev">
-      {G.prev}
-    </PlayerButton>
-  )
-}
-
-function TimeReadout({ fallbackDuration }: { fallbackDuration: number }) {
-  const { position, duration } = usePlaybackTime()
-  const dur = Number.isFinite(duration) && duration > 0 ? duration : fallbackDuration
-  return (
-    <div className="hidden sm:block font-pixel text-sm text-ink-lo tabular-nums min-w-[5.5rem] text-right">
-      {fmtTime(position)} / {fmtTime(dur)}
-    </div>
-  )
-}
+const NowPlayingView = lazy(() => import('./NowPlayingView'))
 
 export function PlayerBar() {
   const { user } = useAuth()
   const p = useAudioPlayer()
-  // Deliberately NOT usePlaybackTime() here. Subscribing at this level re-ran
-  // the whole bar on every timeupdate, and PlayQueuePanel / NowPlayingView hang
-  // off it — a 300-row queue reconciled several times a second. The three parts
-  // that need the clock subscribe on their own below.
+  const desktop = useIsDesktop()
   useGlobalPlayerHotkeys()
   const [queueOpen, setQueueOpen] = useState(false)
   const [expanded, setExpanded] = useState(false)
-  // Publish "the mini-player is on screen" to the document so pages can reserve
-  // bottom padding for it (see `.pb-bottombars`). Mirrors the render guard
-  // below; runs before the early return so hooks stay unconditional.
-  const barVisible = !!user && !!p.current
+  const visible = !!user && !!p.current
+
+  // Pages reserve bottom padding for the bar through `.pb-bottombars`.
   useEffect(() => {
-    document.body.classList.toggle('player-active', barVisible)
+    document.body.classList.toggle('player-active', visible)
     return () => document.body.classList.remove('player-active')
-  }, [barVisible])
-  // Rendered outside the router; a queue restored from localStorage would
-  // otherwise float over the login screen. Hide until signed in.
-  if (!user || !p.current) return null
+  }, [visible])
 
-  const t = p.current
-  // Only while the user expects sound — a paused track loading in the
-  // background is not something to report.
-  const loading = p.isBuffering && p.isPlaying
-
+  if (!visible) return null
   return (
-    <div data-testid="player-bar" className="fixed bottom-[calc(3.5rem+env(safe-area-inset-bottom))] sm:bottom-0 left-0 right-0 z-40 border-t border-border bg-page-mid shadow-[0_-8px_32px_rgba(0,0,0,0.6)]">
-      {queueOpen && <PlayQueuePanel onClose={() => setQueueOpen(false)} />}
-      {expanded && <NowPlayingView onClose={() => setExpanded(false)} />}
-      <SeekBar fallbackDuration={t.duration_sec ?? 0} />
-
-      <div className="max-w-6xl mx-auto px-2 sm:px-4 py-2 sm:py-3 flex items-center gap-2 sm:gap-4">
-        {/* Cover + title — click to open the expanded "now playing" view. */}
-        <div
-          role="button"
-          tabIndex={0}
-          title="open now playing"
-          aria-label="open now playing"
-          onClick={() => setExpanded(true)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault()
-              setExpanded(true)
-            }
-          }}
-          className="focus-vis flex items-center gap-2 sm:gap-3 min-w-0 flex-1 cursor-pointer rounded-xs"
-        >
-          <div className="relative w-10 sm:w-14 aspect-video flex-shrink-0 rounded-xs overflow-hidden border border-border bg-page">
-            {p.coverUrl ?? offlineIndex.getCover(t.video_id) ?? t.thumbnail_url ? (
-              <img
-                src={
-                  p.coverUrl ?? offlineIndex.getCover(t.video_id) ?? t.thumbnail_url ?? undefined
-                }
-                alt=""
-                className="w-full h-full object-cover"
-                referrerPolicy="no-referrer"
-              />
-            ) : (
-              <div className="absolute inset-0 bg-gradient-to-br from-violet/40 via-hot/20 to-cool/30" />
-            )}
-          </div>
-          <div className="min-w-0">
-            <div className="font-sans text-sm font-semibold text-ink-hi truncate">
-              {t.title ?? t.video_id}
-            </div>
-            <div className="text-xs text-ink-lo truncate">
-              {t.artist ?? '—'}
-              {t.album ? <span className="text-ink-lo/70"> · {t.album}</span> : null}
-            </div>
-          </div>
-        </div>
-
-        {/* Transport */}
-        <div className="flex items-center gap-1 sm:gap-2">
-          <PlayerToggle
-            onClick={p.toggleShuffle}
-            active={p.shuffle}
-            title={p.shuffle ? 'shuffle on' : 'shuffle off'}
-            hideOnMobile
-          >
-            {G.shuffle}
-          </PlayerToggle>
-          <PrevButton />
-          <PlayerButton
-            onClick={p.togglePlay}
-            primary
-            title={loading ? 'buffering' : p.isPlaying ? 'pause' : 'play'}
-          >
-            {loading ? <BufferingMark /> : p.isPlaying ? G.pause : G.play}
-          </PlayerButton>
-          <PlayerButton
-            onClick={p.next}
-            disabled={!p.canGoNext}
-            title="next"
-          >
-            {G.next}
-          </PlayerButton>
-          <PlayerToggle
-            onClick={p.cycleRepeat}
-            active={p.repeat !== 'off'}
-            title={`repeat: ${p.repeat}`}
-            hideOnMobile
-          >
-            {p.repeat === 'one' ? G.repeatOne : G.repeat}
-          </PlayerToggle>
-        </div>
-
-        {/* Right cluster: time · volume · queue · close. Kept together with a
-            consistent gap and shrink-0 so the controls never collide. */}
-        <div className="flex items-center gap-2 sm:gap-3 flex-shrink-0">
-          {/* Time */}
-          <TimeReadout fallbackDuration={t.duration_sec ?? 0} />
-
-          {/* Volume */}
-          <div className="hidden md:flex items-center gap-1.5 w-24 flex-shrink-0">
-            <button
-              type="button"
-              onClick={() => p.setVolume(p.volume > 0 ? 0 : 1)}
-              title={p.volume > 0 ? 'mute' : 'unmute'}
-              aria-label={p.volume > 0 ? 'mute' : 'unmute'}
-              className={`focus-vis font-pixel text-base transition w-5 text-center flex-shrink-0 ${
-                p.volume === 0 ? 'text-crit' : 'text-ink-lo hover:text-cool'
-              }`}
-            >
-              {p.volume === 0 ? G.mute : G.volume}
-            </button>
-            <input
-              type="range"
-              min={0}
-              max={1}
-              step={0.01}
-              value={p.volume}
-              onChange={(e) => p.setVolume(Number(e.target.value))}
-              aria-label="volume"
-              className="flex-1 min-w-0 accent-[var(--color-cool)] cursor-pointer"
-            />
-          </div>
-
-          {p.queue.length > 1 && (
-            <span className="hidden lg:inline font-pixel text-xs text-ink-lo uppercase tracking-widest tabular-nums">
-              {p.orderPos + 1}/{p.queue.length}
-            </span>
-          )}
-          <button
-            type="button"
-            onClick={() => setQueueOpen((v) => !v)}
-            title="queue"
-            aria-label="play queue"
-            className={`focus-vis font-pixel text-base w-10 h-10 sm:w-9 sm:h-9 flex items-center justify-center flex-shrink-0 transition rounded-xs border ${
-              queueOpen
-                ? 'border-cool text-cool bg-cool/10 shadow-[var(--shadow-glow-cool)]'
-                : 'border-border text-ink-mid hover:text-cool hover:border-cool/70'
-            }`}
-          >
-            {G.queue}
-          </button>
-          <button
-            type="button"
-            onClick={p.stop}
-            className="focus-vis font-pixel text-sm uppercase tracking-widest px-2 py-1 flex-shrink-0 border border-ink-lo/50 text-ink-lo hover:text-crit hover:border-crit/60 transition rounded-xs"
-            title="close player"
-            aria-label="close player"
-          >
-            {G.close}
-          </button>
-        </div>
-      </div>
-    </div>
+    <>
+      {desktop ? (
+        <DesktopBar onExpand={() => setExpanded(true)} queueOpen={queueOpen} onToggleQueue={() => setQueueOpen((v) => !v)} />
+      ) : (
+        <MiniPlayer onExpand={() => setExpanded(true)} />
+      )}
+      {desktop && queueOpen && <QueuePanel onClose={() => setQueueOpen(false)} />}
+      {expanded && (
+        <Suspense fallback={null}>
+          <NowPlayingView onClose={() => setExpanded(false)} />
+        </Suspense>
+      )}
+    </>
   )
 }
 
-function PlayerButton({
-  children,
-  onClick,
-  disabled,
-  primary,
-  title,
+function DesktopBar({
+  onExpand,
+  queueOpen,
+  onToggleQueue,
 }: {
-  children: React.ReactNode
-  onClick: () => void
-  disabled?: boolean
-  primary?: boolean
-  title?: string
+  onExpand: () => void
+  queueOpen: boolean
+  onToggleQueue: () => void
 }) {
-  const base =
-    'focus-vis font-pixel text-sm sm:text-base flex items-center justify-center transition disabled:opacity-30 disabled:cursor-not-allowed rounded-xs border'
-  const variant = primary
-    ? 'w-10 h-10 sm:w-11 sm:h-11 border-hot bg-hot/15 text-ink-hi shadow-[var(--shadow-glow-hot)] hover:bg-hot/25'
-    : 'w-10 h-10 sm:w-9 sm:h-9 border-border text-ink-mid hover:text-cool hover:border-cool/70'
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      title={title}
-      aria-label={title}
-      className={`${base} ${variant}`}
-    >
-      {children}
-    </button>
-  )
-}
-
-function PlayerToggle({
-  children,
-  onClick,
-  active,
-  title,
-  hideOnMobile,
-}: {
-  children: React.ReactNode
-  onClick: () => void
-  active: boolean
-  title?: string
-  hideOnMobile?: boolean
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      title={title}
-      aria-label={title}
-      aria-pressed={active}
-      className={`focus-vis w-9 h-9 font-pixel text-base ${hideOnMobile ? 'hidden sm:flex' : 'flex'} items-center justify-center transition rounded-xs border ${
-        active
-          ? 'border-cool text-cool bg-cool/10 shadow-[var(--shadow-glow-cool)]'
-          : 'border-border text-ink-lo hover:text-cool hover:border-cool/70'
-      }`}
-    >
-      {children}
-    </button>
-  )
-}
-
-/** Slide-up panel listing the current play order — jump to any track, drop
- * upcoming ones. Anchored above the player bar. */
-function PlayQueuePanel({ onClose }: { onClose: () => void }) {
+  const t = useT()
   const p = useAudioPlayer()
+  const art = useCurrentArt()
+  const cur = p.current!
   return (
-    <div data-testid="play-queue" className="absolute bottom-full right-0 mb-px w-full sm:w-[26rem] sm:right-2 max-h-[60vh] flex flex-col card-vapor rounded-t-sm border border-border shadow-[var(--shadow-glow-cool)]">
-      <div className="flex items-center justify-between px-4 py-3 border-b border-border/60">
-        <span className="font-pixel text-xs text-cool uppercase tracking-[0.2em]">
-          ░▒▓ play queue ▓▒░
-        </span>
-        <div className="flex items-center gap-3">
-          <SaveQueueButton />
-          <button
-            type="button"
-            onClick={onClose}
-            title="close"
-            aria-label="close queue"
-            className="font-pixel text-sm text-ink-lo hover:text-crit transition"
-          >
-            {G.close}
-          </button>
-        </div>
-      </div>
-      <ul className="flex-1 overflow-y-auto divide-y divide-border">
-        {p.orderedQueue.map(({ track, orderPos, isCurrent }) => (
-          <li
-            key={`${orderPos}/${track.video_id}`}
-            className={`group flex items-center gap-2 px-3 py-2 transition ${
-              isCurrent ? 'bg-hot/10' : 'hover:bg-violet/10'
-            }`}
-          >
-            <button
-              type="button"
-              onClick={() => p.jumpTo(orderPos)}
-              className="flex items-center gap-2 min-w-0 flex-1 text-left"
-              title="play"
-            >
-              <span className="font-pixel text-xs w-4 text-center text-ink-lo">
-                {isCurrent ? <span className="text-hot">▶</span> : orderPos + 1}
-              </span>
-              <div className="relative w-10 aspect-video flex-shrink-0 rounded-xs overflow-hidden border border-border bg-page">
-                {offlineIndex.getCover(track.video_id) ?? track.thumbnail_url ? (
-                  <img
-                    src={offlineIndex.getCover(track.video_id) ?? listThumbnail(track.thumbnail_url)}
-                    alt=""
-                    className="w-full h-full object-cover"
-                    loading="lazy"
-                    referrerPolicy="no-referrer"
-                  />
-                ) : (
-                  <div className="absolute inset-0 bg-gradient-to-br from-violet/40 via-hot/20 to-cool/30" />
-                )}
-              </div>
-              <div className="min-w-0">
-                <div className="font-sans text-sm text-ink-hi truncate">
-                  {track.title ?? track.video_id}
-                </div>
-                <div className="text-xs text-ink-lo truncate">
-                  {track.artist ?? '—'}
-                </div>
-              </div>
-            </button>
-            {!isCurrent && (
-              <button
-                type="button"
-                onClick={() => p.removeFromQueueAt(orderPos)}
-                title="remove from queue"
-                className="focus-vis font-pixel text-sm w-10 h-10 lg:w-8 lg:h-8 flex items-center justify-center text-ink-lo opacity-100 lg:opacity-0 lg:group-hover:opacity-100 hover:text-crit transition"
-              >
-                {G.close}
-              </button>
-            )}
-          </li>
-        ))}
-      </ul>
-    </div>
-  )
-}
-
-
-/** Save the current play order as a new private playlist (preview-only tracks
- * are skipped — they have no DB row). Navigates to the new playlist on success. */
-function SaveQueueButton() {
-  const p = useAudioPlayer()
-  const navigate = useNavigate()
-  const [editing, setEditing] = useState(false)
-  const [name, setName] = useState('')
-
-  const realTracks = p.orderedQueue.filter((x) => x.track.codec !== 'preview')
-  const skipped = p.orderedQueue.length - realTracks.length
-
-  const save = useMutation({
-    mutationFn: async () => {
-      const fallback = realTracks[0]?.track.title
-        ? `Queue — ${realTracks[0].track.title}`
-        : 'Saved queue'
-      const { id } = await api.createPlaylist({
-        name: name.trim() || fallback,
-        visibility: 'private',
-      })
-      // One bulk request instead of N sequential round-trips. The backend skips
-      // any track not in the catalog, so a partial queue still saves the rest.
-      await api.addTracksToPlaylist(
-        id,
-        realTracks.map(({ track }) => ({
-          video_id: track.video_id,
-          codec: track.codec,
-          bitrate: track.bitrate,
-        })),
-      )
-      return id
-    },
-    onSuccess: (id) => {
-      setEditing(false)
-      navigate(`/playlists/${id}`)
-    },
-    onError: useMutationErrorToast()('save queue'),
-  })
-
-  if (realTracks.length === 0) return null
-
-  if (editing) {
-    return (
-      <form
-        onSubmit={(e) => {
-          e.preventDefault()
-          if (!save.isPending) save.mutate()
-        }}
-        className="flex items-center gap-1"
-      >
-        <input
-          autoFocus
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          placeholder="playlist name"
-          className="bg-page text-ink-hi text-xs px-2 py-1 border border-border rounded-xs outline-none focus:border-cool w-28 sm:w-36"
-        />
-        <button
-          type="submit"
-          disabled={save.isPending}
-          title={skipped > 0 ? `${skipped} preview track(s) will be skipped` : undefined}
-          className="font-pixel text-xs uppercase tracking-widest px-2 py-1 border border-hot text-hot-ink hover:bg-hot/15 rounded-xs disabled:opacity-40 transition"
-        >
-          {save.isPending ? '···' : 'save'}
+    <div data-testid="player-bar" className="player-desktop">
+      <div className="flex min-w-0 items-center gap-3">
+        <button type="button" onClick={onExpand} className="focus-vis shrink-0 rounded-sm" aria-label={t('player.openNowPlaying')} title={t('player.openNowPlaying')}>
+          <Cover src={art} size="sm" className="size-14" eager />
         </button>
-      </form>
-    )
-  }
+        <div className="min-w-0">
+          <button type="button" data-testid="np-title" onClick={onExpand} className="focus-vis block max-w-full truncate text-left font-sans text-sm font-semibold text-ink-hi hover:underline">
+            {cur.title ?? cur.video_id}
+          </button>
+          <ArtistLinks artist={cur.artist} className="block truncate text-[13px] text-ink-lo" />
+        </div>
+        <LikeCurrentButton />
+      </div>
+
+      <div className="flex w-full max-w-[42rem] flex-col items-center gap-1 justify-self-center">
+        <Transport />
+        <Scrubber fallbackDuration={cur.duration_sec ?? 0} className="w-full" />
+      </div>
+
+      <div className="flex items-center justify-end gap-1.5">
+        {p.queue.length > 1 && (
+          <span className="mr-1 hidden xl:inline font-pixel text-base tabular-nums text-ink-lo">
+            {p.orderPos + 1}/{p.queue.length}
+          </span>
+        )}
+        <button
+          type="button"
+          onClick={onToggleQueue}
+          aria-pressed={queueOpen}
+          aria-label={t('player.queue')}
+          title={t('player.queue')}
+          className={`focus-vis transport-btn ${queueOpen ? 'is-on' : ''}`}
+        >
+          <ListMusic className="size-5" />
+        </button>
+        <VolumeControl className="w-36" />
+        <button type="button" onClick={onExpand} aria-label={t('player.openNowPlaying')} title={t('player.openNowPlaying')} className="focus-vis transport-btn">
+          <Maximize2 className="size-[18px]" />
+        </button>
+        <button type="button" onClick={p.stop} aria-label={t('player.stop')} title={t('player.stop')} className="focus-vis transport-btn">
+          <X className="size-[18px]" />
+        </button>
+      </div>
+    </div>
+  )
+}
+
+/** Phone mini-player floating above the tab bar: tap or swipe up to open,
+ *  swipe sideways to skip. */
+function MiniPlayer({ onExpand }: { onExpand: () => void }) {
+  const t = useT()
+  const p = useAudioPlayer()
+  const art = useCurrentArt()
+  const cur = p.current!
+  const touch = useRef<{ x: number; y: number } | null>(null)
 
   return (
-    <button
-      type="button"
-      onClick={() => setEditing(true)}
-      title="save this queue as a playlist"
-      className="font-pixel text-xs uppercase tracking-widest text-cool hover:text-ink-hi transition"
+    <div
+      data-testid="player-bar"
+      className="player-mini"
+      onTouchStart={(e) => (touch.current = { x: e.touches[0].clientX, y: e.touches[0].clientY })}
+      onTouchEnd={(e) => {
+        const s = touch.current
+        touch.current = null
+        if (!s) return
+        const dx = e.changedTouches[0].clientX - s.x
+        const dy = e.changedTouches[0].clientY - s.y
+        if (dy < -40 && Math.abs(dy) > Math.abs(dx)) onExpand()
+        else if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+          if (dx < 0 && p.canGoNext) p.next()
+          else if (dx > 0) p.prev()
+        }
+      }}
     >
-      {G.add} save queue
-    </button>
+      <button
+        type="button"
+        onClick={onExpand}
+        className="flex min-w-0 flex-1 items-center gap-3 text-left"
+        aria-label={t('player.openNowPlaying')}
+      >
+        <Cover src={art} size="sm" className="size-10 shrink-0" eager />
+        <span className="min-w-0 flex-1">
+          <span data-testid="np-title" className="block truncate text-sm font-semibold text-ink-hi">{cur.title ?? cur.video_id}</span>
+          <span className="block truncate text-xs text-ink-lo">{cur.artist ?? t('common.unknownArtist')}</span>
+        </span>
+      </button>
+      <LikeCurrentButton />
+      <PlayPauseButton size="sm" />
+      <Scrubber fallbackDuration={cur.duration_sec ?? 0} variant="thin" className="absolute inset-x-2 bottom-0" />
+    </div>
+  )
+}
+
+function QueuePanel({ onClose }: { onClose: () => void }) {
+  const t = useT()
+  useBackClose(true, onClose)
+  return (
+    <aside data-testid="play-queue" className="queue-panel animate-fade-in" aria-label={t('player.queue')}>
+      <div className="flex items-center justify-between px-4 pt-4 pb-2">
+        <h2 className="section-title">{t('player.queue')}</h2>
+        <button type="button" onClick={onClose} aria-label={t('common.close')} className="focus-vis transport-btn">
+          <X className="size-[18px]" />
+        </button>
+      </div>
+      <div className="flex-1 overflow-y-auto px-3 pb-4">
+        <QueueList />
+      </div>
+    </aside>
   )
 }

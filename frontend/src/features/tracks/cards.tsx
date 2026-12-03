@@ -1,0 +1,174 @@
+import { memo } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { Check, CloudDownload, Heart, ListMusic, LoaderCircle } from 'lucide-react'
+import type { CatalogAccent, DailyMix, ExternalCatalogItem, LibraryItem } from '@/shared/api/types'
+import { usePlayerActions } from '@/features/player/AudioPlayerProvider'
+import { usePreviewPlayback, useTrackPlayback } from '@/features/player/nowPlayingStore'
+import { toPreviewItem } from '@/features/catalog/lib'
+import { useExternalDownload } from '@/features/catalog/useExternalDownload'
+import { useT } from '@/shared/i18n'
+import { Cover, CoverCollage } from '@/shared/ui/Cover'
+import { MediaCard } from '@/shared/ui/MediaCard'
+import { openTrackMenu } from './TrackMenu'
+import { artistPath } from './links'
+
+/** A downloaded song as a shelf card: tapping plays it within `onPlay`'s list. */
+export const TrackCard = memo(function TrackCard({ track, onPlay, subtitle }: { track: LibraryItem; onPlay: () => void; subtitle?: string }) {
+  const t = useT()
+  const player = usePlayerActions()
+  const { isCurrent, isPlaying } = useTrackPlayback(track.video_id, track.codec, track.bitrate)
+  return (
+    <MediaCard
+      art={<Cover src={track.thumbnail_url} size="md" />}
+      title={track.title ?? track.video_id}
+      subtitle={subtitle ?? track.artist ?? t('common.unknownArtist')}
+      onOpen={() => (isCurrent ? player.togglePlay() : onPlay())}
+      onPlay={() => (isCurrent ? player.togglePlay() : onPlay())}
+      playing={isCurrent && isPlaying}
+      playLabel={`${t('common.play')}: ${track.title ?? track.video_id}`}
+      onContextMenu={(e) => {
+        e.preventDefault()
+        openTrackMenu({ anchor: { x: e.clientX, y: e.clientY }, track: { local: track } })
+      }}
+    />
+  )
+})
+
+/** A YouTube Music suggestion: tap to preview, the corner button downloads it. */
+export const RemoteTrackCard = memo(function RemoteTrackCard({ item, own }: { item: ExternalCatalogItem; own?: boolean }) {
+  const t = useT()
+  const player = usePlayerActions()
+  const dl = useExternalDownload(item, { own })
+  const { isCurrent, isPlaying } = usePreviewPlayback(item.video_id)
+  const play = () => (isCurrent ? player.togglePlay() : player.play([toPreviewItem(item)]))
+  return (
+    <div className="relative">
+      <MediaCard
+        art={<Cover src={item.thumbnail_url} size="md" />}
+        title={item.title ?? item.video_id}
+        subtitle={item.artist ?? t('common.unknownArtist')}
+        onOpen={play}
+        onPlay={play}
+        playing={isCurrent && isPlaying}
+        playLabel={`${t('track.preview')}: ${item.title ?? item.video_id}`}
+        onContextMenu={(e) => {
+          e.preventDefault()
+          openTrackMenu({ anchor: { x: e.clientX, y: e.clientY }, track: { remote: item } })
+        }}
+      />
+      <button
+        type="button"
+        onClick={dl.start}
+        disabled={dl.isPending || dl.isDone}
+        aria-label={`${dl.isDone ? t('track.downloaded') : t('track.download')}: ${item.title ?? item.video_id}`}
+        title={dl.isDone ? t('track.downloaded') : t('track.download')}
+        className="focus-vis absolute left-2 top-2 size-8 rounded-full inline-flex items-center justify-center bg-page/80 text-cool border border-cool/40 backdrop-blur-sm hover:bg-page disabled:opacity-100"
+      >
+        {dl.isDone ? (
+          <Check className="size-4" />
+        ) : dl.isPending ? (
+          <span className="font-pixel text-sm tabular-nums">{dl.pct > 0 ? Math.round(dl.pct) : <LoaderCircle className="size-4 animate-spin" />}</span>
+        ) : (
+          <CloudDownload className="size-4" />
+        )}
+      </button>
+    </div>
+  )
+})
+
+export const MixCard = memo(function MixCard({ mix, onPlay, inGrid }: { mix: DailyMix; onPlay: () => void; inGrid?: boolean }) {
+  const t = useT()
+  return (
+    <MediaCard
+      art={
+        <div className="relative">
+          <CoverCollage urls={mix.cover_urls.length ? mix.cover_urls : mix.tracks.map((x) => x.thumbnail_url)} size="md" />
+          <div className={`absolute inset-x-0 bottom-0 h-1 ${ACCENT_BAR[mix.accent]}`} />
+          <span className="absolute left-2 bottom-2.5 font-pixel text-lg uppercase tracking-widest text-ink-hi [text-shadow:0_1px_6px_rgba(0,0,0,0.9)]">
+            {mix.title}
+          </span>
+        </div>
+      }
+      title={mix.title}
+      subtitle={mix.subtitle}
+      to={`/mixes/${encodeURIComponent(mix.id)}`}
+      onPlay={onPlay}
+      playLabel={`${t('common.play')}: ${mix.title}`}
+      inGrid={inGrid}
+    />
+  )
+})
+
+const ACCENT_BAR: Record<CatalogAccent, string> = {
+  hot: 'bg-hot shadow-[var(--shadow-glow-hot)]',
+  cool: 'bg-cool shadow-[var(--shadow-glow-cool)]',
+  violet: 'bg-violet shadow-[var(--shadow-glow-violet)]',
+}
+
+export function ArtistCard({ name, art, subtitle, inGrid }: { name: string; art: string | null | undefined; subtitle?: string; inGrid?: boolean }) {
+  const t = useT()
+  return (
+    <MediaCard
+      round
+      inGrid={inGrid}
+      art={
+        art ? (
+          <Cover src={art} size="md" shape="round" />
+        ) : (
+          <div className="aspect-square rounded-full cover-placeholder flex items-center justify-center font-display text-4xl text-ink-hi/90">
+            {name.slice(0, 1).toUpperCase()}
+          </div>
+        )
+      }
+      title={name}
+      subtitle={subtitle ?? t('search.artistLabel')}
+      to={artistPath(name)}
+    />
+  )
+}
+
+/** Compact tile for the home quick-access grid (liked, playlists, mixes). */
+export function QuickTile({
+  label,
+  art,
+  to,
+  liked,
+  onPlay,
+}: {
+  label: string
+  art?: string | null
+  to: string
+  liked?: boolean
+  onPlay?: () => void
+}) {
+  const navigate = useNavigate()
+  const t = useT()
+  return (
+    <div className="quick-tile group/tile">
+      <button type="button" className="focus-vis flex min-w-0 flex-1 items-center gap-3 text-left" onClick={() => navigate(to)}>
+        {liked ? (
+          <span className="liked-tile size-12 sm:size-14 shrink-0 inline-flex items-center justify-center">
+            <Heart className="size-5 fill-current" />
+          </span>
+        ) : art ? (
+          <Cover src={art} size="sm" className="size-12 sm:size-14 shrink-0 !rounded-none" />
+        ) : (
+          <span className="size-12 sm:size-14 shrink-0 cover-placeholder inline-flex items-center justify-center text-ink-hi/80">
+            <ListMusic className="size-5" />
+          </span>
+        )}
+        <span className="min-w-0 flex-1 truncate pr-2 text-[13px] sm:text-sm font-bold text-ink-hi">{label}</span>
+      </button>
+      {onPlay && (
+        <button
+          type="button"
+          onClick={onPlay}
+          aria-label={`${t('common.play')}: ${label}`}
+          className="play-fab focus-vis mr-2 hidden size-9 shrink-0 items-center justify-center rounded-full text-page opacity-0 transition group-hover/tile:opacity-100 focus-visible:opacity-100 md:inline-flex"
+        >
+          <svg viewBox="0 0 24 24" className="size-4 fill-current translate-x-[1px]"><path d="M7 4v16l13-8z" /></svg>
+        </button>
+      )}
+    </div>
+  )
+}

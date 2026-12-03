@@ -1,168 +1,119 @@
-import { lazy, Suspense, useEffect } from 'react'
-import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { lazy, useEffect } from 'react'
+import { Navigate, Route, Routes, useParams } from 'react-router-dom'
 import LoginPage from '@/pages/LoginPage'
 import { RequireAuth } from '@/features/auth/RequireAuth'
 import { RequireAdmin } from '@/features/auth/RequireAdmin'
+import { useAuth } from '@/features/auth/AuthProvider'
+import { AppShell } from './shell/AppShell'
+import { NotFound } from './NotFound'
 
-// Each page is its own chunk so the initial load ships only the app shell +
-// LoginPage (kept eager — it's the unauthenticated entry). Heavy/rarely-used
-// pages like Admin no longer ride in the main bundle for every user.
-const CapturePage = lazy(() => import('@/pages/CapturePage'))
-const QueuePage = lazy(() => import('@/pages/QueuePage'))
-const CatalogPage = lazy(() => import('@/pages/CatalogPage'))
-const AlbumsPage = lazy(() => import('@/pages/AlbumsPage'))
-const PlaylistsPage = lazy(() => import('@/pages/PlaylistsPage'))
-const PlaylistDetailPage = lazy(() => import('@/pages/PlaylistDetailPage'))
-const LikedSongsPage = lazy(() => import('@/pages/LikedSongsPage'))
-const StatsPage = lazy(() => import('@/pages/StatsPage'))
-const ImportPage = lazy(() => import('@/pages/ImportPage'))
-const SettingsPage = lazy(() => import('@/pages/SettingsPage'))
-const AdminPage = lazy(() => import('@/pages/AdminPage'))
-
-/** Catch-all for unknown URLs (typo, stale bookmark) — a themed 404 with a way
- * home, instead of rendering nothing inside <Routes>. */
-function NotFound() {
-  return (
-    <div className="relative z-10 min-h-[70vh] flex flex-col items-center justify-center text-center px-6 gap-5">
-      <div className="font-pixel text-6xl sm:text-7xl text-hot [text-shadow:var(--shadow-glow-hot)]">
-        404
-      </div>
-      <div className="font-pixel text-sm uppercase tracking-[0.3em] text-ink-mid">
-        ░▒▓ lost in the void ▓▒░
-      </div>
-      <Link
-        to="/"
-        className="font-pixel text-sm uppercase tracking-widest px-4 py-1.5 border border-cool/60 text-cool hover:bg-cool/10 hover:shadow-[var(--shadow-glow-cool)] transition rounded-xs"
-      >
-        ◀ back to base
-      </Link>
-    </div>
-  )
+const pages = {
+  home: () => import('@/pages/HomePage'),
+  search: () => import('@/pages/SearchPage'),
+  library: () => import('@/pages/LibraryPage'),
+  downloads: () => import('@/pages/DownloadsPage'),
+  playlist: () => import('@/pages/PlaylistDetailPage'),
+  liked: () => import('@/pages/LikedSongsPage'),
+  album: () => import('@/pages/AlbumPage'),
+  artist: () => import('@/pages/ArtistPage'),
+  mix: () => import('@/pages/MixPage'),
+  radio: () => import('@/pages/RadioPage'),
+  category: () => import('@/pages/CategoryPage'),
+  stats: () => import('@/pages/StatsPage'),
+  import: () => import('@/pages/ImportPage'),
+  settings: () => import('@/pages/SettingsPage'),
+  admin: () => import('@/pages/AdminPage'),
 }
 
-/** Themed splash while a route chunk loads — beats a blank flash on first nav. */
-function RouteFallback() {
-  return (
-    <div className="relative z-10 min-h-[60vh] flex items-center justify-center">
-      <div className="font-pixel text-sm uppercase tracking-[0.3em] text-cool animate-pulse">
-        ░▒▓ loading ▓▒░
-      </div>
-    </div>
-  )
-}
+const HomePage = lazy(pages.home)
+const SearchPage = lazy(pages.search)
+const LibraryPage = lazy(pages.library)
+const DownloadsPage = lazy(pages.downloads)
+const PlaylistDetailPage = lazy(pages.playlist)
+const LikedSongsPage = lazy(pages.liked)
+const AlbumPage = lazy(pages.album)
+const ArtistPage = lazy(pages.artist)
+const MixPage = lazy(pages.mix)
+const RadioPage = lazy(pages.radio)
+const CategoryPage = lazy(pages.category)
+const StatsPage = lazy(pages.stats)
+const ImportPage = lazy(pages.import)
+const SettingsPage = lazy(pages.settings)
+const AdminPage = lazy(pages.admin)
 
-/** Reset scroll to the top on each route change — otherwise navigating between
- * long lists (catalog ↔ playlists) inherits the previous page's scroll offset. */
-function ScrollToTop() {
-  const { pathname } = useLocation()
+/** Once signed in, fetch every page chunk while the browser is idle so moving
+ *  around never waits on a network round trip for code. */
+function PrefetchPages() {
+  const { user } = useAuth()
   useEffect(() => {
-    window.scrollTo(0, 0)
-  }, [pathname])
+    if (!user) return
+    const run = () => {
+      for (const [name, load] of Object.entries(pages)) {
+        if (name === 'admin' && user.role !== 'ADMIN') continue
+        void load().catch(() => {})
+      }
+    }
+    if ('requestIdleCallback' in window) {
+      const id = window.requestIdleCallback(run, { timeout: 4000 })
+      return () => window.cancelIdleCallback(id)
+    }
+    const id = setTimeout(run, 1500)
+    return () => clearTimeout(id)
+  }, [user])
   return null
+}
+
+function LegacyPlaylistAlias() {
+  const { id } = useParams()
+  return <Navigate to={`/playlists/${id}`} replace />
 }
 
 export function AppRouter() {
   return (
-    <Suspense fallback={<RouteFallback />}>
-      <ScrollToTop />
+    <>
+      <PrefetchPages />
       <Routes>
         <Route path="/login" element={<LoginPage />} />
         <Route
-          path="/"
           element={
             <RequireAuth>
-              <CapturePage />
+              <AppShell />
             </RequireAuth>
           }
-        />
-        <Route
-          path="/queue"
-          element={
-            <RequireAuth>
-              <QueuePage />
-            </RequireAuth>
-          }
-        />
-        {/* Library folded into the catalog's "mine" view — keep the old path
-            working for bookmarks. */}
-        <Route path="/library" element={<Navigate to="/catalog" replace />} />
-        <Route
-          path="/catalog"
-          element={
-            <RequireAuth>
-              <CatalogPage />
-            </RequireAuth>
-          }
-        />
-        <Route
-          path="/albums"
-          element={
-            <RequireAuth>
-              <AlbumsPage />
-            </RequireAuth>
-          }
-        />
-        <Route
-          path="/stats"
-          element={
-            <RequireAuth>
-              <StatsPage />
-            </RequireAuth>
-          }
-        />
-        <Route
-          path="/import"
-          element={
-            <RequireAuth>
-              <ImportPage />
-            </RequireAuth>
-          }
-        />
-        <Route
-          path="/settings"
-          element={
-            <RequireAuth>
-              <SettingsPage />
-            </RequireAuth>
-          }
-        />
-        <Route
-          path="/playlists"
-          element={
-            <RequireAuth>
-              <PlaylistsPage />
-            </RequireAuth>
-          }
-        />
-        {/* Pinned "Liked Songs" — must precede the :id route. */}
-        <Route
-          path="/playlists/liked"
-          element={
-            <RequireAuth>
-              <LikedSongsPage />
-            </RequireAuth>
-          }
-        />
-        <Route
-          path="/playlists/:id"
-          element={
-            <RequireAuth>
-              <PlaylistDetailPage />
-            </RequireAuth>
-          }
-        />
-        {/* RequireAdmin already covers auth — don't double-wrap in RequireAuth. */}
-        <Route
-          path="/admin"
-          element={
-            <RequireAdmin>
-              <AdminPage />
-            </RequireAdmin>
-          }
-        />
-        {/* Unknown URL → themed 404 (public: no auth gate needed to say "not found"). */}
-        <Route path="*" element={<NotFound />} />
+        >
+          <Route index element={<HomePage />} />
+          <Route path="search" element={<SearchPage />} />
+          <Route path="library" element={<LibraryPage />} />
+          <Route path="downloads" element={<DownloadsPage />} />
+          <Route path="playlists/liked" element={<LikedSongsPage />} />
+          <Route path="playlists/:id" element={<PlaylistDetailPage />} />
+          <Route path="albums/find" element={<AlbumPage />} />
+          <Route path="albums/:id" element={<AlbumPage />} />
+          <Route path="artists/:name" element={<ArtistPage />} />
+          <Route path="mixes/:id" element={<MixPage />} />
+          <Route path="radio/:videoId" element={<RadioPage />} />
+          <Route path="categories/:slug" element={<CategoryPage />} />
+          <Route path="stats" element={<StatsPage />} />
+          <Route path="import" element={<ImportPage />} />
+          <Route path="settings" element={<SettingsPage />} />
+          <Route
+            path="admin"
+            element={
+              <RequireAdmin>
+                <AdminPage />
+              </RequireAdmin>
+            }
+          />
+          {/* Pre-2026-12 paths, kept for bookmarks and the Android back stack. */}
+          <Route path="catalog" element={<Navigate to="/library?tab=catalog" replace />} />
+          <Route path="capture" element={<Navigate to="/search" replace />} />
+          <Route path="albums" element={<Navigate to="/library?tab=albums" replace />} />
+          <Route path="playlists" element={<Navigate to="/library" replace />} />
+          <Route path="queue" element={<Navigate to="/downloads" replace />} />
+          <Route path="playlist/:id" element={<LegacyPlaylistAlias />} />
+          <Route path="*" element={<NotFound />} />
+        </Route>
       </Routes>
-    </Suspense>
+    </>
   )
 }

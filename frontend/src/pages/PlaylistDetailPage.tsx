@@ -1,757 +1,440 @@
+import { useEffect, useMemo, useState } from 'react'
+import { useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
-import { createPortal } from 'react-dom'
-import { useModalDismiss } from '@/shared/lib/backStack'
-import { Link, useNavigate, useParams } from 'react-router-dom'
-import { AppHeader } from '@/shared/ui/AppHeader'
-import { ConfirmButton } from '@/shared/ui/ConfirmButton'
-import { NowPlayingTick } from '@/shared/ui/NowPlayingTick'
-import { useToast } from '@/shared/ui/ToastProvider'
-import {
-  SAVE_LOCATION,
-  saveTextToDevice,
-  savesNatively,
-} from '@/shared/lib/fileSaver'
+import { ArrowDown, ArrowUp, ArrowUpDown, Check, Ellipsis, FileDown, GripVertical, ListMusic, Pencil, Search, Share2, Trash2, X } from 'lucide-react'
 import { API_BASE, api } from '@/shared/api/client'
-import type {
-  PlaylistTrackRow,
-  PlaylistVisibility,
-} from '@/shared/api/types'
-import { countActive, useJobs } from '@/shared/api/useJobs'
-import { fmtDuration } from '@/shared/lib/format'
-import { playlistRowToLibrary as toLibraryItem } from '@/shared/lib/libraryItem'
-import { usePlayerActions } from '@/features/player/AudioPlayerProvider'
-import { useTrackPlayback } from '@/features/player/nowPlayingStore'
+import type { PlaylistDetail, PlaylistTrackRow, PlaylistVisibility } from '@/shared/api/types'
 import { useOffline } from '@/features/offline/OfflineProvider'
 import { OfflineDownloadButton } from '@/features/offline/OfflineDownloadButton'
 import { offlineIndex } from '@/features/offline/offlineIndex'
-import { listThumbnail } from '@/shared/lib/thumbnail'
+import { VisibilityPicker } from '@/features/playlists/CreatePlaylistSheet'
+import { CollectionActions } from '@/features/tracks/CollectionBody'
+import { useCollectionPlayback, useDurationText, usePlayFrom } from '@/features/tracks/play'
+import { VirtualTrackList } from '@/features/tracks/VirtualTrackList'
+import { SAVE_LOCATION, saveTextToDevice, savesNatively } from '@/shared/lib/fileSaver'
+import { playlistRowToLibrary } from '@/shared/lib/libraryItem'
+import { useDebounced } from '@/shared/lib/useDebounced'
+import { useT } from '@/shared/i18n'
+import { Button, ButtonLink, IconButton } from '@/shared/ui/Button'
+import { Cover, CoverCollage } from '@/shared/ui/Cover'
+import { EntityHeader } from '@/shared/ui/EntityHeader'
+import { MenuDivider, MenuItem, Popover, Sheet, useIsDesktop, type Anchor } from '@/shared/ui/Overlay'
+import { Notice, RowSkeletons } from '@/shared/ui/Section'
+import { useToast } from '@/shared/ui/ToastProvider'
+
+const keyOf = (t: { video_id: string; codec: string; bitrate: string }) => `${t.video_id}/${t.codec}/${t.bitrate}`
+const fold = (s: string | null | undefined) =>
+  (s ?? '')
+    .toLocaleLowerCase()
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
 
 export default function PlaylistDetailPage() {
   const { id = '' } = useParams<{ id: string }>()
-  // Remount on id change: React Router reuses this component instance across
-  // /playlists/:id navigations, so without a key the optimistic `localTracks`
-  // (and a pending reorder) would bleed from the previous playlist into the
-  // next until its query resolves.
-  return <PlaylistDetailView key={id} />
+  // Remount per playlist so optimistic order state can't bleed across ids.
+  return <PlaylistView key={id} id={id} />
 }
 
-function PlaylistDetailView() {
-  const { id = '' } = useParams<{ id: string }>()
-  const jobsQuery = useJobs()
-  const activeCount = countActive(jobsQuery.data)
-  const navigate = useNavigate()
+function PlaylistView({ id }: { id: string }) {
+  const t = useT()
+  const off = useOffline()
+  const q = useQuery({ queryKey: ['playlist', id], queryFn: () => api.playlist(id), enabled: !!id })
+
+  if (q.isLoading) return <RowSkeletons count={10} />
+  if (q.isError || !q.data) {
+    // Offline: a downloaded playlist still opens from its on-device copy.
+    const tracks = off.offlineTracksFor(id)
+    if (tracks.length > 0) return <OfflinePlaylist name={off.playlistName(id) ?? t('entity.playlist')} tracks={tracks} />
+    return (
+      <Notice tone="error" icon={<ListMusic className="size-6" />} title={t('common.loadError')} hint={q.error?.message}>
+        <ButtonLink to="/library">{t('nav.library')}</ButtonLink>
+      </Notice>
+    )
+  }
+  return <Loaded playlist={q.data} />
+}
+
+function Loaded({ playlist }: { playlist: PlaylistDetail }) {
+  const t = useT()
   const qc = useQueryClient()
-  const showToast = useToast()
+  const toast = useToast()
+  const playFrom = usePlayFrom()
+  const duration = useDurationText()
+  const id = playlist.id
+  const [order, setOrder] = useState<PlaylistTrackRow[]>(playlist.tracks)
+  useEffect(() => setOrder(playlist.tracks), [playlist.tracks])
+  const [reordering, setReordering] = useState(false)
+  const [menu, setMenu] = useState<Anchor | null>(null)
+  const [editing, setEditing] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const [filter, setFilter] = useState('')
+  const f = fold(useDebounced(filter.trim(), 150))
 
-  const playlistQuery = useQuery({
-    queryKey: ['playlist', id],
-    queryFn: () => api.playlist(id),
-    enabled: !!id,
-  })
+  const items = useMemo(() => order.map(playlistRowToLibrary), [order])
+  const shown = useMemo(() => (f ? items.filter((x) => fold(`${x.title} ${x.artist}`).includes(f)) : items), [items, f])
+  const pb = useCollectionPlayback(shown)
+  const ctx = { label: playlist.name, kind: 'playlist' }
 
-  // Local optimistic order so drag-and-drop feels instant. Synced from server
-  // every time the query refetches.
-  const [localTracks, setLocalTracks] = useState<PlaylistTrackRow[] | null>(null)
-  useEffect(() => {
-    if (playlistQuery.data) {
-      setLocalTracks(playlistQuery.data.tracks)
-    }
-  }, [playlistQuery.data])
-
+  const refresh = () => {
+    qc.invalidateQueries({ queryKey: ['playlist', id] })
+    qc.invalidateQueries({ queryKey: ['playlists'] })
+  }
   const reorder = useMutation({
-    mutationFn: (ordered: PlaylistTrackRow[]) =>
-      api.reorderPlaylist(
-        id,
-        ordered.map((t) => ({
-          video_id: t.video_id,
-          codec: t.codec,
-          bitrate: t.bitrate,
-        })),
-      ),
+    mutationFn: (next: PlaylistTrackRow[]) => api.reorderPlaylist(id, next.map((x) => ({ video_id: x.video_id, codec: x.codec, bitrate: x.bitrate }))),
     onError: () => {
-      // The optimistic reorder lied — snap back to the server's order.
-      if (playlistQuery.data) setLocalTracks(playlistQuery.data.tracks)
-      showToast({ message: "couldn't save the new order", variant: 'err' })
+      setOrder(playlist.tracks)
+      toast({ message: t('common.error'), variant: 'err' })
     },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['playlist', id] })
-    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['playlist', id] }),
   })
-
   const remove = useMutation({
-    mutationFn: (key: { video_id: string; codec: string; bitrate: string }) =>
-      api.removeFromPlaylist(id, key.video_id, key.codec, key.bitrate),
-    onError: () => showToast({ message: "couldn't remove the track", variant: 'err' }),
-    onSuccess: (_data, key) => {
-      qc.invalidateQueries({ queryKey: ['playlist', id] })
-      qc.invalidateQueries({ queryKey: ['playlists'] })
-      showToast({
-        message: 'removed from playlist',
+    mutationFn: (k: { video_id: string; codec: string; bitrate: string }) => api.removeFromPlaylist(id, k.video_id, k.codec, k.bitrate),
+    onMutate: (k) => {
+      const before = order
+      setOrder(before.filter((x) => keyOf(x) !== keyOf(k)))
+      return { before }
+    },
+    onError: () => {
+      setOrder(playlist.tracks)
+      toast({ message: t('common.error'), variant: 'err' })
+    },
+    onSuccess: (_d, k, ctx) => {
+      refresh()
+      const before = ctx?.before ?? []
+      // Re-adding appends, so put the old order back afterwards.
+      const undo = async () => {
+        setOrder(before)
+        await api.addToPlaylist(id, k)
+        await api.reorderPlaylist(id, before.map((x) => ({ video_id: x.video_id, codec: x.codec, bitrate: x.bitrate })))
+        refresh()
+      }
+      toast({
+        message: t('playlist.removed'),
         variant: 'success',
-        action: {
-          label: 'undo',
-          onClick: () => {
-            void api.addToPlaylist(id, key).then(() => {
-              qc.invalidateQueries({ queryKey: ['playlist', id] })
-              qc.invalidateQueries({ queryKey: ['playlists'] })
-            })
-          },
-        },
+        action: { label: t('playlist.undo'), onClick: () => void undo().catch(() => toast({ message: t('common.error'), variant: 'err' })) },
       })
     },
   })
 
-  const deletePlaylist = useMutation({
-    mutationFn: () => api.deletePlaylist(id),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['playlists'] })
-      showToast({ message: 'playlist deleted', variant: 'success' })
-      navigate('/playlists')
-    },
-    onError: () => showToast({ message: "couldn't delete the playlist", variant: 'err' }),
-  })
-
-  const player = usePlayerActions()
-  const off = useOffline()
-
-  if (playlistQuery.isLoading) {
-    return (
-      <main className="max-w-6xl mx-auto px-3 sm:px-6 py-4 sm:py-8 pb-bottombars">
-        <AppHeader queueCount={activeCount} />
-        <div className="font-pixel text-ink-mid">··· loading playlist ···</div>
-      </main>
-    )
-  }
-  if (playlistQuery.isError || !playlistQuery.data) {
-    // The fetch failed (most likely offline). If this playlist was downloaded,
-    // fall back to its on-device copy so it still opens and plays with no net.
-    const offlineTracks = off.offlineTracksFor(id)
-    if (offlineTracks.length > 0) {
-      return (
-        <OfflinePlaylistView
-          name={off.playlistName(id) ?? 'downloaded playlist'}
-          tracks={offlineTracks}
-          queueCount={activeCount}
-        />
-      )
-    }
-    return (
-      <main className="max-w-6xl mx-auto px-3 sm:px-6 py-4 sm:py-8 pb-bottombars">
-        <AppHeader queueCount={activeCount} />
-        <div className="font-pixel text-crit">
-          could not load playlist —{' '}
-          {playlistQuery.error instanceof Error
-            ? playlistQuery.error.message
-            : 'unknown'}
-        </div>
-        <Link
-          to="/playlists"
-          className="inline-block mt-4 font-pixel text-sm uppercase tracking-widest px-3 py-1 border border-border text-ink-mid hover:text-cool hover:border-cool/70 transition rounded-xs"
-        >
-          ◀ all playlists
-        </Link>
-      </main>
-    )
-  }
-
-  const playlist = playlistQuery.data
-  const tracks = localTracks ?? playlist.tracks
-
-  function handleDrop(from: number, to: number) {
-    if (from === to || !tracks) return
-    const next = tracks.slice()
-    const [moved] = next.splice(from, 1)
-    next.splice(to, 0, moved)
-    setLocalTracks(next)
+  const move = (from: number, to: number) => {
+    if (to < 0 || to >= order.length || from === to) return
+    const next = order.slice()
+    const [m] = next.splice(from, 1)
+    next.splice(to, 0, m)
+    setOrder(next)
     reorder.mutate(next)
   }
 
-  function moveBy(from: number, delta: number) {
-    if (!tracks) return
-    const to = from + delta
-    if (to < 0 || to >= tracks.length) return
-    handleDrop(from, to)
-  }
-
-  function playAll(startAt = 0) {
-    const queue = tracks.map(toLibraryItem)
-    if (queue.length > 0) player.play(queue, Math.max(0, startAt))
-  }
-
-  return (
-    <div className="relative z-10 min-h-full">
-      <main className="max-w-6xl mx-auto px-3 sm:px-6 py-4 sm:py-8 pb-bottombars">
-        <AppHeader queueCount={activeCount} />
-
-        <div className="mb-3">
-          <Link
-            to="/playlists"
-            className="font-pixel text-xs uppercase tracking-widest text-ink-lo hover:text-cool transition"
-          >
-            ◀ playlists
-          </Link>
-        </div>
-
-        <header className="card-vapor rounded-sm p-5 mb-6 flex items-center gap-4 flex-wrap">
-          <div className="flex-1 min-w-0">
-            <div className="font-pixel text-xs uppercase tracking-[0.2em] text-cool mb-1">
-              {playlist.visibility === 'public' ? '◉ public playlist' : '◌ private playlist'}
-            </div>
-            <h1 className="font-sans text-2xl font-bold text-ink-hi">
-              {playlist.name}
-            </h1>
-            {playlist.description && (
-              <p className="text-sm text-ink-mid mt-1">{playlist.description}</p>
-            )}
-            <div className="font-pixel text-sm text-ink-mid uppercase tracking-widest mt-2">
-              {tracks.length} track{tracks.length === 1 ? '' : 's'}
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 flex-wrap">
-            {tracks.length > 0 && (
-              <button
-                type="button"
-                onClick={() => playAll(0)}
-                className="font-pixel text-sm uppercase tracking-widest px-4 py-1 border border-hot bg-hot/15 text-ink-hi shadow-[var(--shadow-glow-hot)] hover:bg-hot/25 transition rounded-xs"
-              >
-                ▶ play all
-              </button>
-            )}
-            {tracks.length > 0 && (
-              <OfflineDownloadButton
-                id={playlist.id}
-                name={playlist.name}
-                tracks={tracks}
-              />
-            )}
-            {playlist.visibility === 'public' && <ShareButton id={playlist.id} />}
-            {tracks.length > 0 && (
-              <ExportButton name={playlist.name} description={playlist.description} tracks={tracks} />
-            )}
-            {playlist.is_owner && (
-              <EditPlaylistButton
-                id={playlist.id}
-                name={playlist.name}
-                description={playlist.description}
-                visibility={playlist.visibility}
-              />
-            )}
-            {playlist.is_owner && (
-              <ConfirmButton
-                onConfirm={() => deletePlaylist.mutate()}
-                disabled={deletePlaylist.isPending}
-                idle="✕ delete"
-                title={`delete "${playlist.name}" — can't be undone`}
-              />
-            )}
-          </div>
-        </header>
-
-        {tracks.length === 0 ? (
-          <div className="card-vapor rounded-sm p-8 text-center">
-            <div className="font-pixel text-lg text-ink-mid mb-2">
-              ⊹ no tracks yet ⊹
-            </div>
-            <div className="font-pixel text-sm text-ink-lo">
-              {playlist.is_owner
-                ? 'add tracks from the catalog or your library.'
-                : 'this playlist is empty.'}
-            </div>
-          </div>
-        ) : (
-          <ul className="card-vapor rounded-sm divide-y divide-border">
-            {tracks.map((t, i) => (
-              <TrackRow
-                key={`${t.video_id}/${t.codec}/${t.bitrate}`}
-                track={t}
-                position={i}
-                isOwner={playlist.is_owner}
-                onPlay={() => playAll(i)}
-                onDropAt={(from) => handleDrop(from, i)}
-                onMove={(delta) => moveBy(i, delta)}
-                canMoveUp={i > 0}
-                canMoveDown={i < tracks.length - 1}
-                onRemove={() =>
-                  remove.mutate({
-                    video_id: t.video_id,
-                    codec: t.codec,
-                    bitrate: t.bitrate,
-                  })
-                }
-              />
-            ))}
-          </ul>
-        )}
-      </main>
+  const shareUrl = `${API_BASE || window.location.origin}/playlists/${id}`
+  const cover = playlist.cover_url ? (
+    <Cover src={playlist.cover_url} size="lg" eager />
+  ) : order.length >= 4 ? (
+    <CoverCollage urls={order.slice(0, 4).map((x) => offlineIndex.getCover(x.video_id) ?? x.thumbnail_url)} size="lg" />
+  ) : order[0] ? (
+    <Cover src={order[0].thumbnail_url} size="lg" eager />
+  ) : (
+    <div className="aspect-square rounded-md cover-placeholder flex items-center justify-center text-ink-hi/80">
+      <ListMusic className="size-16" />
     </div>
   )
-}
-
-/** Read-only render of a downloaded playlist from the on-device manifest, shown
- *  when the network fetch fails. Plays straight from the local files. */
-function OfflinePlaylistView({
-  name,
-  tracks,
-  queueCount,
-}: {
-  name: string
-  tracks: PlaylistTrackRow[]
-  queueCount: number
-}) {
-  const player = usePlayerActions()
-
-  function playAll(startAt = 0) {
-    const queue = tracks.map(toLibraryItem)
-    if (queue.length > 0) player.play(queue, Math.max(0, startAt))
-  }
 
   return (
-    <div className="relative z-10 min-h-full">
-      <main className="max-w-6xl mx-auto px-3 sm:px-6 py-4 sm:py-8 pb-bottombars">
-        <AppHeader queueCount={queueCount} />
-
-        <div className="mb-3">
-          <Link
-            to="/playlists"
-            className="font-pixel text-xs uppercase tracking-widest text-ink-lo hover:text-cool transition"
-          >
-            ◀ playlists
-          </Link>
-        </div>
-
-        <header className="card-vapor rounded-sm p-5 mb-6 flex items-center gap-4 flex-wrap">
-          <div className="flex-1 min-w-0">
-            <div className="font-pixel text-xs uppercase tracking-[0.2em] text-hot-ink mb-1">
-              ⬇ offline · no connection
-            </div>
-            <h1 className="font-sans text-2xl font-bold text-ink-hi">{name}</h1>
-            <div className="font-pixel text-xs text-ink-lo uppercase tracking-widest mt-2">
-              {tracks.length} track{tracks.length === 1 ? '' : 's'} on device
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => playAll(0)}
-            className="font-pixel text-sm uppercase tracking-widest px-4 py-1 border border-hot bg-hot/15 text-ink-hi shadow-[var(--shadow-glow-hot)] hover:bg-hot/25 transition rounded-xs"
-          >
-            ▶ play all
-          </button>
-        </header>
-
-        <ul className="card-vapor rounded-sm divide-y divide-border">
-          {tracks.map((t, i) => (
-            <TrackRow
-              key={`${t.video_id}/${t.codec}/${t.bitrate}`}
-              track={t}
-              position={i}
-              isOwner={false}
-              onPlay={() => playAll(i)}
-              onDropAt={() => {}}
-              onRemove={() => {}}
-            />
-          ))}
-        </ul>
-      </main>
-    </div>
-  )
-}
-
-/** Touch/keyboard reorder. HTML5 drag-and-drop is mouse-only, so the phone had
- *  no way at all to change a playlist's order. */
-function MoveButton({
-  dir,
-  disabled,
-  onMove,
-}: {
-  dir: 'up' | 'down'
-  disabled: boolean
-  onMove: () => void
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onMove}
-      disabled={disabled}
-      aria-label={`move ${dir}`}
-      title={`move ${dir}`}
-      className="focus-vis font-pixel text-xs w-8 h-5 flex items-center justify-center text-ink-lo hover:text-cool disabled:opacity-20 transition"
-    >
-      {dir === 'up' ? '▲' : '▼'}
-    </button>
-  )
-}
-
-function TrackRow({
-  track,
-  position,
-  isOwner,
-  onPlay,
-  onDropAt,
-  onMove,
-  canMoveUp = false,
-  canMoveDown = false,
-  onRemove,
-}: {
-  track: PlaylistTrackRow
-  position: number
-  isOwner: boolean
-  onPlay: () => void
-  onDropAt: (fromIndex: number) => void
-  onMove?: (delta: number) => void
-  canMoveUp?: boolean
-  canMoveDown?: boolean
-  onRemove: () => void
-}) {
-  const off = useOffline()
-  const [over, setOver] = useState(false)
-
-  const isOffline = off.isDownloaded(track.video_id, track.codec, track.bitrate)
-  const { isCurrent, isPlaying: trackPlaying } = useTrackPlayback(track.video_id, track.codec, track.bitrate)
-
-  return (
-    <li
-      role="button"
-      tabIndex={0}
-      aria-label={`play ${track.title ?? track.video_id}`}
-      onClick={onPlay}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault()
-          onPlay()
+    <div>
+      <EntityHeader
+        accent="violet"
+        art={cover}
+        kicker={`${t('entity.playlist')} · ${playlist.visibility === 'public' ? t('common.public') : t('common.private')}`}
+        title={playlist.name}
+        description={playlist.description}
+        meta={[t('common.tracks', { n: order.length }), duration(order.map((x) => x.duration_sec))]}
+        actions={
+          <>
+            {order.length > 0 && !reordering && (
+              <CollectionActions local={shown} external={[]} ctx={ctx} extra={<OfflineDownloadButton id={id} name={playlist.name} tracks={order} />} />
+            )}
+            {reordering ? (
+              <Button variant="primary" icon={<Check className="size-4" />} onClick={() => setReordering(false)}>
+                {t('common.done')}
+              </Button>
+            ) : (
+              <IconButton label={t('common.more')} size="lg" onClick={(e) => setMenu(e.currentTarget.getBoundingClientRect())}>
+                <Ellipsis className="size-6" />
+              </IconButton>
+            )}
+          </>
         }
-      }}
-      draggable={isOwner}
-      onDragStart={(e) => {
-        if (!isOwner) return
-        e.dataTransfer.effectAllowed = 'move'
-        e.dataTransfer.setData('text/plain', String(position))
-      }}
-      onDragOver={(e) => {
-        if (!isOwner) return
-        e.preventDefault()
-        e.dataTransfer.dropEffect = 'move'
-        if (!over) setOver(true)
-      }}
-      onDragLeave={() => setOver(false)}
-      onDrop={(e) => {
-        if (!isOwner) return
-        e.preventDefault()
-        setOver(false)
-        const from = Number(e.dataTransfer.getData('text/plain'))
-        if (!Number.isNaN(from)) onDropAt(from)
-      }}
-      className={`cv-row flex items-center gap-2 sm:gap-3 px-2 sm:px-3 py-2.5 sm:py-3 cursor-pointer transition group ${
-        isCurrent ? 'bg-hot/10' : 'hover:bg-violet/10'
-      } ${over ? 'border-t-2 border-cool' : ''}`}
-    >
-      {isOwner && onMove && (
-        <div
-          className="flex flex-col flex-shrink-0 sm:hidden"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <MoveButton dir="up" disabled={!canMoveUp} onMove={() => onMove(-1)} />
-          <MoveButton dir="down" disabled={!canMoveDown} onMove={() => onMove(1)} />
-        </div>
-      )}
-      {isOwner && (
-        <span
-          className="font-pixel text-sm text-ink-lo/60 cursor-grab select-none hidden sm:inline"
-          title="drag to reorder"
-        >
-          ⋮⋮
-        </span>
-      )}
-      <div className="font-pixel text-xs sm:text-sm text-ink-lo w-6 sm:w-8 text-right tabular-nums">
-        {isCurrent ? (
-          <NowPlayingTick playing={trackPlaying} />
-        ) : (
-          String(position + 1).padStart(2, '0')
-        )}
-      </div>
+      />
 
-      <div className="relative w-14 sm:w-20 aspect-video flex-shrink-0 rounded-xs overflow-hidden border border-border bg-page-mid">
-        {offlineIndex.getCover(track.video_id) ?? track.thumbnail_url ? (
-          <img
-            src={offlineIndex.getCover(track.video_id) ?? listThumbnail(track.thumbnail_url)}
-            alt=""
-            className="w-full h-full object-cover"
-            loading="lazy"
-            referrerPolicy="no-referrer"
-          />
-        ) : (
-          <div className="absolute inset-0 bg-gradient-to-br from-violet/40 via-hot/20 to-cool/30" />
-        )}
-        {track.duration_sec != null && (
-          <span className="absolute bottom-0.5 right-0.5 font-pixel text-[10px] leading-none bg-page/80 text-cool px-1 py-0.5 rounded-xs">
-            {fmtDuration(track.duration_sec)}
-          </span>
-        )}
-        {isOffline && (
-          <span
-            title="downloaded for offline"
-            className="absolute top-0.5 left-0.5 font-pixel text-[10px] leading-none bg-page/80 text-hot-ink px-1 py-0.5 rounded-xs"
-          >
-            ⬇
-          </span>
-        )}
-      </div>
-
-      <div className="flex-1 min-w-0">
-        <div className="font-sans text-sm font-medium text-ink-hi leading-snug line-clamp-2">
-          {track.title ?? track.video_id}
-        </div>
-        <div className="text-sm text-ink-mid truncate mt-0.5">
-          {track.artist ?? '—'}
-        </div>
-      </div>
-
-      {isOwner && (
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation()
-            onRemove()
-          }}
-          title="remove from playlist"
-          className="font-pixel text-base w-10 h-10 flex items-center justify-center border border-transparent text-ink-lo opacity-100 lg:opacity-0 lg:group-hover:opacity-100 hover:text-crit hover:border-crit/60 transition rounded-xs"
-        >
-          ✕
-        </button>
-      )}
-    </li>
-  )
-}
-
-function EditPlaylistButton({
-  id,
-  name,
-  description,
-  visibility,
-}: {
-  id: string
-  name: string
-  description: string | null
-  visibility: PlaylistVisibility
-}) {
-  const [open, setOpen] = useState(false)
-  return (
-    <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="font-pixel text-sm uppercase tracking-widest px-3 py-1 border border-border text-ink-mid hover:text-cool hover:border-cool/70 transition rounded-xs"
-      >
-        ✎ edit
-      </button>
-      {open && (
-        <EditDialog
-          id={id}
-          initialName={name}
-          initialDescription={description ?? ''}
-          initialVisibility={visibility}
-          onClose={() => setOpen(false)}
+      {menu && (
+        <PlaylistMenu
+          anchor={menu}
+          onClose={() => setMenu(null)}
+          title={playlist.name}
+          items={
+            <>
+              {playlist.is_owner && (
+                <MenuItem icon={<Pencil />} onClick={() => (setMenu(null), setEditing(true))}>
+                  {t('playlist.edit')}
+                </MenuItem>
+              )}
+              {playlist.is_owner && order.length > 1 && (
+                <MenuItem icon={<ArrowUpDown />} onClick={() => (setMenu(null), setFilter(''), setReordering(true))}>
+                  {t('playlist.reorder')}
+                </MenuItem>
+              )}
+              {playlist.visibility === 'public' && (
+                <MenuItem
+                  icon={<Share2 />}
+                  onClick={async () => {
+                    setMenu(null)
+                    try {
+                      await navigator.clipboard.writeText(shareUrl)
+                      toast({ message: t('common.linkCopied'), variant: 'success', durationMs: 2000 })
+                    } catch {
+                      toast({ message: shareUrl, variant: 'info' })
+                    }
+                  }}
+                >
+                  {t('common.copyLink')}
+                </MenuItem>
+              )}
+              {order.length > 0 && (
+                <MenuItem icon={<FileDown />} onClick={() => (setMenu(null), exportJson(playlist, order, toast, t))}>
+                  {t('playlist.export')}
+                </MenuItem>
+              )}
+              {playlist.is_owner && (
+                <>
+                  <MenuDivider />
+                  <MenuItem icon={<Trash2 />} danger onClick={() => (setMenu(null), setDeleting(true))}>
+                    {t('playlist.delete')}
+                  </MenuItem>
+                </>
+              )}
+            </>
+          }
         />
       )}
-    </>
+
+      {order.length > 12 && !reordering && (
+        <label className="library-filter mb-4 sm:!w-72">
+          <Search className="size-4 shrink-0 text-ink-lo" />
+          <input
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            placeholder={t('playlist.filter')}
+            aria-label={t('playlist.filter')}
+            className="min-w-0 flex-1 bg-transparent text-sm text-ink-hi placeholder:text-ink-lo outline-none"
+          />
+          {filter && (
+            <button type="button" onClick={() => setFilter('')} aria-label={t('search.clear')} className="text-ink-lo hover:text-ink-hi">
+              <X className="size-4" />
+            </button>
+          )}
+        </label>
+      )}
+
+      {order.length === 0 ? (
+        <Notice icon={<ListMusic className="size-6" />} title={t('playlist.empty')} hint={playlist.is_owner ? t('playlist.emptyHint') : undefined}>
+          {playlist.is_owner && (
+            <ButtonLink to="/search" variant="primary" icon={<Search className="size-4" />}>
+              {t('nav.search')}
+            </ButtonLink>
+          )}
+        </Notice>
+      ) : reordering ? (
+        <ReorderList tracks={order} onMove={move} />
+      ) : shown.length === 0 ? (
+        <Notice title={t('search.noResults', { q: filter })} />
+      ) : (
+        <VirtualTrackList
+          items={shown}
+          onPlay={(i) => playFrom(shown, i, { ...ctx, to: pb.here })}
+          rowProps={(it) =>
+            playlist.is_owner ? { menu: { remove: { label: t('track.removeFromPlaylist'), run: () => remove.mutate(it) } } } : {}
+          }
+        />
+      )}
+
+      {editing && <EditSheet playlist={playlist} onClose={() => setEditing(false)} />}
+      {deleting && <DeleteSheet playlist={playlist} onClose={() => setDeleting(false)} />}
+    </div>
   )
 }
 
-function EditDialog({
-  id,
-  initialName,
-  initialDescription,
-  initialVisibility,
-  onClose,
-}: {
-  id: string
-  initialName: string
-  initialDescription: string
-  initialVisibility: PlaylistVisibility
-  onClose: () => void
-}) {
-  const qc = useQueryClient()
-  const [name, setName] = useState(initialName)
-  const [description, setDescription] = useState(initialDescription)
-  const [visibility, setVisibility] = useState<PlaylistVisibility>(initialVisibility)
-  useModalDismiss(onClose)
+function PlaylistMenu({ anchor, onClose, title, items }: { anchor: Anchor; onClose: () => void; title: string; items: React.ReactNode }) {
+  const desktop = useIsDesktop()
+  return desktop ? (
+    <Popover anchor={anchor} onClose={onClose} label={title}>
+      {items}
+    </Popover>
+  ) : (
+    <Sheet title={title} onClose={onClose}>
+      <div className="py-1">{items}</div>
+    </Sheet>
+  )
+}
 
-  const showToast = useToast()
+/** Drag on desktop, arrows everywhere (HTML5 drag is mouse-only). */
+function ReorderList({ tracks, onMove }: { tracks: PlaylistTrackRow[]; onMove: (from: number, to: number) => void }) {
+  const t = useT()
+  const [over, setOver] = useState<number | null>(null)
+  return (
+    <ol className="track-list" aria-label={t('playlist.reorder')}>
+      {tracks.map((x, i) => (
+        <li
+          key={keyOf(x)}
+          draggable
+          onDragStart={(e) => {
+            e.dataTransfer.effectAllowed = 'move'
+            e.dataTransfer.setData('text/plain', String(i))
+          }}
+          onDragOver={(e) => {
+            e.preventDefault()
+            setOver(i)
+          }}
+          onDragLeave={() => setOver(null)}
+          onDrop={(e) => {
+            e.preventDefault()
+            setOver(null)
+            const from = Number(e.dataTransfer.getData('text/plain'))
+            if (!Number.isNaN(from)) onMove(from, i)
+          }}
+          className={`track-row ${over === i ? 'shadow-[inset_0_2px_0_var(--color-cool)]' : ''}`}
+        >
+          <GripVertical className="hidden size-5 shrink-0 cursor-grab text-ink-lo md:block" aria-hidden />
+          <span className="flex min-w-0 flex-1 items-center gap-3 py-1.5">
+            <Cover src={offlineIndex.getCover(x.video_id) ?? x.thumbnail_url} size="sm" className="size-10 shrink-0" />
+            <span className="min-w-0">
+              <span className="track-title block truncate">{x.title ?? x.video_id}</span>
+              <span className="block truncate text-[13px] text-ink-lo">{x.artist ?? t('common.unknownArtist')}</span>
+            </span>
+          </span>
+          <IconButton label={t('playlist.moveUp')} disabled={i === 0} onClick={() => onMove(i, i - 1)}>
+            <ArrowUp className="size-5" />
+          </IconButton>
+          <IconButton label={t('playlist.moveDown')} disabled={i === tracks.length - 1} onClick={() => onMove(i, i + 1)}>
+            <ArrowDown className="size-5" />
+          </IconButton>
+        </li>
+      ))}
+    </ol>
+  )
+}
+
+function EditSheet({ playlist, onClose }: { playlist: PlaylistDetail; onClose: () => void }) {
+  const t = useT()
+  const qc = useQueryClient()
+  const toast = useToast()
+  const [name, setName] = useState(playlist.name)
+  const [description, setDescription] = useState(playlist.description ?? '')
+  const [visibility, setVisibility] = useState<PlaylistVisibility>(playlist.visibility)
   const save = useMutation({
-    mutationFn: () =>
-      api.updatePlaylist(id, {
-        name: name.trim(),
-        description: description.trim() || null,
-        visibility,
-      }),
+    mutationFn: () => api.updatePlaylist(playlist.id, { name: name.trim(), description: description.trim() || null, visibility }),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['playlist', id] })
+      qc.invalidateQueries({ queryKey: ['playlist', playlist.id] })
       qc.invalidateQueries({ queryKey: ['playlists'] })
-      showToast({ message: 'playlist updated', variant: 'success' })
+      toast({ message: t('playlist.saved'), variant: 'success' })
       onClose()
     },
-    onError: () => showToast({ message: "couldn't save changes", variant: 'err' }),
+    onError: () => toast({ message: t('common.error'), variant: 'err' }),
   })
-
-  // Portaled: the header it is opened from is .card-vapor, whose
-  // backdrop-filter makes it the containing block for `fixed`, so the overlay
-  // was clipped to the header and the track list painted over its buttons.
-  return createPortal(
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-page/80 backdrop-blur-sm"
-      onClick={onClose}
-    >
+  return (
+    <Sheet title={t('playlist.edit')} onClose={onClose}>
       <form
-        role="dialog"
-        aria-modal="true"
-        aria-label="edit playlist"
-        onClick={(e) => e.stopPropagation()}
+        className="flex flex-col gap-4 py-2"
         onSubmit={(e) => {
           e.preventDefault()
           if (name.trim() && !save.isPending) save.mutate()
         }}
-        className="card-vapor rounded-sm p-5 w-full max-w-md mx-4 shadow-[var(--shadow-glow-cool)]"
       >
-        <div className="font-pixel text-xs uppercase tracking-[0.2em] text-cool mb-4">
-          ░ edit playlist ░
-        </div>
-        <label className="block mb-3">
-          <div className="font-pixel text-xs text-ink-lo uppercase tracking-widest mb-1">
-            name
-          </div>
-          <input
-            autoFocus
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            className="w-full bg-page text-ink-hi px-3 py-2 border border-border rounded-xs outline-none focus:border-cool"
-          />
+        <label className="flex flex-col gap-1.5">
+          <span className="field-label">{t('playlist.name')}</span>
+          <input className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={100} autoFocus />
         </label>
-        <label className="block mb-3">
-          <div className="font-pixel text-xs text-ink-lo uppercase tracking-widest mb-1">
-            description
-          </div>
-          <textarea
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            rows={2}
-            className="w-full bg-page text-ink-hi px-3 py-2 border border-border rounded-xs outline-none focus:border-cool resize-none"
-          />
+        <label className="flex flex-col gap-1.5">
+          <span className="field-label">{t('playlist.description')}</span>
+          <textarea className="input !h-24 py-2 resize-none" value={description} onChange={(e) => setDescription(e.target.value)} maxLength={500} />
         </label>
-        <div className="flex items-center gap-2 mb-4">
-          <span className="font-pixel text-xs text-ink-lo uppercase tracking-widest">
-            visibility:
-          </span>
-          {(['private', 'public'] as PlaylistVisibility[]).map((v) => (
-            <button
-              type="button"
-              key={v}
-              onClick={() => setVisibility(v)}
-              className={`font-pixel text-xs uppercase tracking-widest px-2 py-1 border rounded-xs transition ${
-                visibility === v
-                  ? 'border-cool text-cool bg-cool/10 shadow-[var(--shadow-glow-cool)]'
-                  : 'border-border text-ink-lo hover:text-cool hover:border-cool/70'
-              }`}
-            >
-              {v === 'public' ? '◉ public' : '◌ private'}
-            </button>
-          ))}
-        </div>
-        <div className="flex items-center justify-end gap-2">
-          <button
-            type="button"
-            onClick={onClose}
-            className="font-pixel text-sm uppercase tracking-widest px-3 py-1 border border-border text-ink-lo hover:text-crit hover:border-crit/60 transition rounded-xs"
-          >
-            cancel
-          </button>
-          <button
-            type="submit"
-            disabled={!name.trim() || save.isPending}
-            className="font-pixel text-sm uppercase tracking-widest px-3 py-1 border border-hot bg-hot/15 text-ink-hi shadow-[var(--shadow-glow-hot)] hover:bg-hot/25 disabled:opacity-30 transition rounded-xs"
-          >
-            save
-          </button>
+        <VisibilityPicker value={visibility} onChange={setVisibility} />
+        <div className="flex justify-end gap-2 pt-1">
+          <Button type="button" variant="ghost" onClick={onClose}>
+            {t('common.cancel')}
+          </Button>
+          <Button type="submit" variant="primary" busy={save.isPending} disabled={!name.trim()}>
+            {t('common.save')}
+          </Button>
         </div>
       </form>
-    </div>,
-    document.body,
+    </Sheet>
   )
 }
 
-/** Copy a shareable link to this (public) playlist. Any logged-in user can open
- * it via the normal /playlists/:id route — public playlists are viewable. */
-function ShareButton({ id }: { id: string }) {
-  const showToast = useToast()
+function DeleteSheet({ playlist, onClose }: { playlist: PlaylistDetail; onClose: () => void }) {
+  const t = useT()
+  const qc = useQueryClient()
+  const toast = useToast()
+  const navigate = useNavigate()
+  const del = useMutation({
+    mutationFn: () => api.deletePlaylist(playlist.id),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['playlists'] })
+      toast({ message: t('playlist.deleted'), variant: 'success' })
+      navigate('/library', { replace: true })
+    },
+    onError: () => toast({ message: t('common.error'), variant: 'err' }),
+  })
   return (
-    <button
-      type="button"
-      onClick={async () => {
-        // In the APK the page is served from https://localhost, so the origin
-        // is only shareable on the web build. API_BASE is the public host there.
-        const origin = API_BASE || window.location.origin
-        const url = `${origin}/playlists/${id}`
-        try {
-          await navigator.clipboard.writeText(url)
-          showToast({ message: 'share link copied', variant: 'success' })
-        } catch {
-          showToast({ message: url, variant: 'info' })
-        }
-      }}
-      title="copy a link to this public playlist"
-      className="focus-vis font-pixel text-sm uppercase tracking-widest px-3 py-1 border border-cool/60 text-cool hover:bg-cool/10 transition rounded-xs"
-    >
-      ◈ share
-    </button>
+    <Sheet title={t('playlist.delete')} onClose={onClose}>
+      <p className="py-2 text-ink-mid">{t('playlist.deleteConfirm', { name: playlist.name })}</p>
+      <div className="flex justify-end gap-2 pt-3">
+        <Button variant="ghost" onClick={onClose}>
+          {t('common.cancel')}
+        </Button>
+        <Button variant="danger" icon={<Trash2 className="size-4" />} busy={del.isPending} onClick={() => del.mutate()}>
+          {t('common.delete')}
+        </Button>
+      </div>
+    </Sheet>
   )
 }
 
-/** Download this playlist as portable JSON (importable on Playlists). */
-function ExportButton({
-  name,
-  description,
-  tracks,
-}: {
-  name: string
-  description: string | null
-  tracks: PlaylistTrackRow[]
-}) {
-  const showToast = useToast()
-  const onExport = () => {
-    const data = {
-      name,
-      description,
-      tracks: tracks.map((t) => ({
-        video_id: t.video_id,
-        codec: t.codec,
-        bitrate: t.bitrate,
-        title: t.title,
-        artist: t.artist,
-      })),
-    }
-    const filename = `${name.replace(/[^\w.-]+/g, '_').slice(0, 80) || 'playlist'}.json`
-    saveTextToDevice(filename, JSON.stringify(data, null, 2), 'application/json')
-      .then(() => {
-        if (savesNatively()) {
-          showToast({ message: `saved to ${SAVE_LOCATION}`, variant: 'success' })
-        }
-      })
-      .catch((e) =>
-        showToast({
-          message:
-            e instanceof Error ? `export failed — ${e.message}` : 'export failed',
-          variant: 'err',
-        }),
-      )
+function exportJson(
+  playlist: PlaylistDetail,
+  tracks: PlaylistTrackRow[],
+  toast: ReturnType<typeof useToast>,
+  t: ReturnType<typeof useT>,
+) {
+  const data = {
+    name: playlist.name,
+    description: playlist.description,
+    tracks: tracks.map((x) => ({ video_id: x.video_id, codec: x.codec, bitrate: x.bitrate, title: x.title, artist: x.artist })),
   }
+  const filename = `${playlist.name.replace(/[^\w.-]+/g, '_').slice(0, 80) || 'playlist'}.json`
+  saveTextToDevice(filename, JSON.stringify(data, null, 2), 'application/json')
+    .then(() => {
+      if (savesNatively()) toast({ message: t('playlist.exported', { where: SAVE_LOCATION }), variant: 'success' })
+    })
+    .catch((e) => toast({ message: e instanceof Error ? e.message : t('common.error'), variant: 'err' }))
+}
+
+function OfflinePlaylist({ name, tracks }: { name: string; tracks: PlaylistTrackRow[] }) {
+  const t = useT()
+  const playFrom = usePlayFrom()
+  const items = useMemo(() => tracks.map(playlistRowToLibrary), [tracks])
+  const pb = useCollectionPlayback(items)
+  const ctx = { label: name, kind: 'playlist' }
   return (
-    <button
-      type="button"
-      onClick={onExport}
-      title="download this playlist as JSON"
-      className="focus-vis font-pixel text-sm uppercase tracking-widest px-3 py-1 border border-border text-ink-lo hover:text-cool hover:border-cool/70 transition rounded-xs"
-    >
-      ⬇ export
-    </button>
+    <div>
+      <EntityHeader
+        accent="cool"
+        art={<CoverCollage urls={tracks.slice(0, 4).map((x) => offlineIndex.getCover(x.video_id) ?? x.thumbnail_url)} size="lg" />}
+        kicker={t('library.offline')}
+        title={name}
+        meta={[t('common.tracks', { n: tracks.length })]}
+        actions={<CollectionActions local={items} external={[]} ctx={ctx} />}
+      />
+      <VirtualTrackList items={items} onPlay={(i) => playFrom(items, i, { ...ctx, to: pb.here })} />
+    </div>
   )
 }

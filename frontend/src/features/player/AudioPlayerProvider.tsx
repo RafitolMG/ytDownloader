@@ -25,6 +25,7 @@ import { offlineIndex } from '@/features/offline/offlineIndex'
 import { getPlaybackTime, setPlaybackTime } from './playbackStore'
 import { catalogToLibrary } from '@/shared/lib/libraryItem'
 import { useToast } from '@/shared/ui/ToastProvider'
+import { t as tr } from '@/shared/i18n'
 import { classifyListen, ListeningSession } from './listeningSession'
 import { nowPlayingKey, setNowPlaying } from './nowPlayingStore'
 
@@ -79,6 +80,8 @@ type PlayerCtx = {
    */
   play: (queue: LibraryItem[], startAt?: number) => void
   togglePlay: () => void
+  /** Pause only; a no-op when already paused (unlike togglePlay). */
+  pause: () => void
   next: () => void
   prev: () => void
   stop: () => void
@@ -105,7 +108,7 @@ type PlayerCtx = {
 const Ctx = createContext<PlayerCtx | null>(null)
 
 const ACTION_KEYS = [
-  'play', 'togglePlay', 'next', 'prev', 'stop', 'seek', 'toggleShuffle',
+  'play', 'togglePlay', 'pause', 'next', 'prev', 'stop', 'seek', 'toggleShuffle',
   'cycleRepeat', 'playNext', 'enqueue', 'removeFromQueueAt', 'dropTrack',
   'jumpTo', 'setVolume',
 ] as const
@@ -380,6 +383,8 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
     }
   }, [current])
 
+  const pause = useCallback(() => audioRef.current?.pause(), [])
+
   /** End-of-queue advancement shared by `next()` and the audio `ended` event.
    * Behaviour at the tail of the queue:
    *   - shuffle on  + queue.length > 1 → reshuffle (excluding the just-played
@@ -489,24 +494,19 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
     msSetPosition(el.duration, el.currentTime, !el.paused)
   }, [])
 
+  // Computed outside any state updater: StrictMode runs updaters twice, and a
+  // nested setOrder would then reshuffle an already shuffled order.
   const toggleShuffle = useCallback(() => {
-    setShuffle((wasOn) => {
-      const willBeOn = !wasOn
-      // Rebuild `order` around the currently playing track so the user doesn't
-      // get a jarring track change.
-      setOrder((prevOrder) => {
-        if (prevOrder.length === 0) return prevOrder
-        const currentQueueIdx = pos >= 0 ? prevOrder[pos] : 0
-        const next = buildOrder(prevOrder.length, currentQueueIdx, willBeOn)
-        // Shuffle ON: buildOrder puts current track at order[0] → pos=0.
-        // Shuffle OFF: order is identity → pos must = the queue index of the
-        // current track so we don't jump back to queue[0].
-        setPos(willBeOn ? 0 : currentQueueIdx)
-        return next
-      })
-      return willBeOn
-    })
-  }, [pos])
+    const willBeOn = !shuffle
+    setShuffle(willBeOn)
+    if (order.length === 0) return
+    // Rebuild `order` around the playing track so nothing audibly changes.
+    // ON: buildOrder puts it at order[0] → pos 0. OFF: order is identity →
+    // pos is its queue index.
+    const currentQueueIdx = pos >= 0 ? order[pos] : 0
+    setOrder(buildOrder(order.length, currentQueueIdx, willBeOn))
+    setPos(willBeOn ? 0 : currentQueueIdx)
+  }, [shuffle, order, pos])
 
   const cycleRepeat = useCallback(() => {
     setRepeat((r) => (r === 'off' ? 'all' : r === 'all' ? 'one' : 'off'))
@@ -714,10 +714,7 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
     } else {
       // Settings promises radio is always on, so an unexplained stop reads as
       // a bug. Say the queue is finished instead of just falling silent.
-      showToast({
-        message: "that's the end of the queue — no more like this to play",
-        variant: 'info',
-      })
+      showToast({ message: tr('player.queueEnd'), variant: 'info' })
     }
   }
 
@@ -744,7 +741,7 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
 
   const actionsRef = useRef<PlayerActions | null>(null)
   actionsRef.current = {
-    play, togglePlay, next, prev, stop, seek, toggleShuffle, cycleRepeat,
+    play, togglePlay, pause, next, prev, stop, seek, toggleShuffle, cycleRepeat,
     playNext, enqueue, removeFromQueueAt, dropTrack, jumpTo, setVolume,
   }
   // Identity never changes, so components that only trigger playback don't
@@ -871,6 +868,7 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
       setVolume,
       play,
       togglePlay,
+      pause,
       next,
       prev,
       stop,
@@ -887,7 +885,7 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
     [
       current, coverUrl, queue, index, pos, canGoNext, canGoPrev, isPlaying, isBuffering,
       shuffle, repeat, volume, setVolume,
-      play, togglePlay, next, prev, stop, seek, toggleShuffle, cycleRepeat,
+      play, togglePlay, pause, next, prev, stop, seek, toggleShuffle, cycleRepeat,
       playNext, enqueue, removeFromQueueAt, dropTrack, jumpTo, orderedQueue,
     ],
   )
