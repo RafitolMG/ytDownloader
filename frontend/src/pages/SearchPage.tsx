@@ -294,7 +294,14 @@ function Results({
     enabled: tab === 'all',
   })
 
-  const songs = useMemo(() => (local.data?.db ?? []).map(catalogToLibrary), [local.data])
+  // The in-memory library index trails a fresh download by a moment; the
+  // upstream query returns such tracks in `db`, so merge them in.
+  const hits = useMemo(() => {
+    const lib = local.data?.db ?? []
+    const seen = new Set(lib.map((h) => h.video_id))
+    return [...lib, ...(external.data?.db ?? []).filter((h) => !seen.has(h.video_id))]
+  }, [local.data, external.data])
+  const songs = useMemo(() => hits.map(catalogToLibrary), [hits])
   const ownedIds = useMemo(() => new Set(songs.map((s) => s.video_id)), [songs])
   const remote = useMemo(() => (external.data?.external ?? []).filter((e) => !ownedIds.has(e.video_id)), [external.data, ownedIds])
 
@@ -349,7 +356,7 @@ function Results({
           <Section title={t('search.inLibrary')}>
             <TrackList>
               {songs.map((s, i) => (
-                <TrackRow key={`${s.video_id}/${s.codec}/${s.bitrate}`} track={s} onPlay={() => playSong(i)} owned={!!local.data?.db[i]?.is_owned} />
+                <TrackRow key={`${s.video_id}/${s.codec}/${s.bitrate}`} track={s} onPlay={() => playSong(i)} owned={!!hits[i]?.is_owned} />
               ))}
             </TrackList>
           </Section>
@@ -418,7 +425,7 @@ function Results({
                   key={s.item.video_id}
                   track={s.item}
                   onPlay={() => playSong(s.i)}
-                  owned={!!local.data?.db[s.i]?.is_owned}
+                  owned={!!hits[s.i]?.is_owned}
                 />
               ) : (
                 <RemoteTrackRow key={s.item.video_id} item={s.item} />
