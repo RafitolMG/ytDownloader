@@ -73,7 +73,7 @@ export function useToggleLike() {
       )
       // The patched library is already right; only the views that show
       // owner counts or liked lists need fresh data.
-      for (const key of ['catalog', 'discover', 'playlists', 'radio', 'category', 'album', 'my-stats']) {
+      for (const key of ['catalog', 'discover', 'playlists', 'radio', 'explore', 'album', 'my-stats']) {
         void qc.invalidateQueries({ queryKey: [key] })
       }
     },

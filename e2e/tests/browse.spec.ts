@@ -61,7 +61,7 @@ test.describe('home', () => {
     await expect(section(page, 'Your artists').getByRole('link').first()).toContainText('Neon Drive 84')
     await expect(section(page, 'Your top this month').getByRole('button', { name: /^Chrome Horizon/ })).toBeVisible()
     await expect(section(page, SUGGESTIONS).getByRole('button', { name: 'Download to library' }).first()).toBeVisible()
-    await expect(section(page, 'Explore').getByRole('link', { name: 'Lo-Fi', exact: true })).toBeVisible()
+    await expect(section(page, 'Your genres').getByRole('link', { name: /lo-fi/i })).toBeVisible()
     // The crew's latest downloads, with who added them.
     await expect(trackRow(page, 'Supernova Summer')).toContainText('marta added')
   })
@@ -161,45 +161,87 @@ test.describe('daily mixes', () => {
   })
 })
 
-test.describe('categories', () => {
-  test('Explore lists every genre and a tile opens its page @mobile', async ({ page }) => {
-    await page.goto('/')
-    const explore = section(page, 'Explore')
-    for (const name of ['Lo-Fi', 'Reggaetón', 'Synthwave', 'Pop', 'Rock', 'Electrónica', 'Hip-Hop', 'Jazz', 'Indie', 'Latino', 'Chill', 'Workout']) {
-      await expect(explore.getByRole('link', { name, exact: true })).toBeVisible()
-    }
+const genre = (name: string) => world.tracks.filter((t) => t.genre === name)
+/** One item of an entity header's meta line, after its "·" separator. */
+const meta = (page: Page, text: string) => main(page).getByText(new RegExp(`^(?:·\\s*)?${text}$`))
+const owned = new Set(world.seed.liked)
 
-    await explore.getByRole('link', { name: 'Lo-Fi', exact: true }).click()
-    await expect(page).toHaveURL(/\/categories\/lofi$/)
+test.describe('explore', () => {
+  test('Search lists your genres, then the rest and the moods; a genre opens its page @mobile', async ({ page }) => {
+    await page.goto('/search')
+    // Three liked tracks in each of six genres: those are "yours", best first.
+    const yours = section(page, 'Your genres')
+    for (const name of [/lo-fi/i, /latin/i, /hip-hop/i]) await expect(yours.getByRole('link', { name })).toBeVisible()
+    const more = section(page, 'More genres')
+    for (const name of ['Rock', 'Dance & Electronic', 'Jazz']) await expect(more.getByRole('button', { name, exact: true })).toBeVisible()
+    await expect(more.getByRole('button', { name: 'Lo-Fi', exact: true })).toHaveCount(0)
+    for (const name of ['Chill', 'Workout', 'Party']) await expect(section(page, 'Moods').getByRole('button', { name, exact: true })).toBeVisible()
+
+    await yours.getByRole('link', { name: /lo-fi/i }).click()
+    await expect(page).toHaveURL(/\/explore\/lo-fi$/)
     await expect(page.getByRole('heading', { name: 'Lo-Fi', level: 1 })).toBeVisible()
-    // Downloaded tracks of the genre, then candidates still on YouTube Music.
-    await expect(catalogRow(page, 'Tea at 3am')).toBeVisible()
-    await expect(section(page, 'On YouTube Music').getByRole('button', { name: 'Listen without downloading: Paper Moon Beat' })).toBeVisible()
-    await expect(main(page).getByRole('button', { name: /^Download all \(\d+\)$/ })).toBeVisible()
+    await expect(meta(page, '3 of your songs')).toBeVisible()
+    // Your own tracks of the genre, then what is popular on YouTube Music.
+    const mine = genre('lofi').filter((t) => owned.has(t.id))
+    for (const t of mine) await expect(section(page, 'From your library').getByRole('button', { name: `Play: ${t.title}`, exact: true })).toBeVisible()
+    await expect(section(page, 'Popular right now').getByRole('button', { name: 'Listen without downloading: Paper Moon Beat' })).toBeVisible()
 
-    await catalogRow(page, 'Tea at 3am').click()
-    await expectNowPlaying(page, 'Tea at 3am')
+    await section(page, 'From your library').getByRole('button', { name: `Play: ${mine[0].title}`, exact: true }).click()
+    await expectNowPlaying(page, mine[0].title)
     await expectAudible(page)
 
     await page.getByRole('button', { name: 'Back', exact: true }).click()
-    await expect(page.getByRole('heading', { name: 'Explore' })).toBeVisible()
+    await expect(page).toHaveURL(/\/search$/)
   })
 
-  test('a genre with nothing downloaded still offers YouTube Music picks', async ({ page }) => {
-    const jazz = world.tracks.filter((t) => t.genre === 'jazz')
-    await page.goto('/categories/jazz')
+  test('a genre with nothing of yours still offers what is popular', async ({ page }) => {
+    await page.goto('/explore/jazz')
     await expect(page.getByRole('heading', { name: 'Jazz', level: 1 })).toBeVisible()
-    await expect(rowButtons(page)).toHaveCount(0)
-    await expect(main(page).getByRole('button', { name: 'Listen without downloading: Blue Lantern Waltz' })).toBeVisible()
+    await expect(section(page, 'From your library')).toHaveCount(0)
     // With nothing downloaded the header button previews instead of playing.
     await expect(main(page).getByRole('button', { name: 'Listen without downloading', exact: true })).toBeVisible()
 
-    await main(page).getByRole('button', { name: `Download all (${jazz.length})` }).click()
-    await expect(page.getByRole('status').filter({ hasText: `${jazz.length} queued` })).toBeVisible()
-    await expect(main(page).getByRole('button', { name: /^(Downloading \d+\/\d+|All downloaded)$/ })).toBeVisible()
-
+    const row = page.locator('li.track-row').filter({ hasText: 'Blue Lantern Waltz' })
+    await row.getByRole('button', { name: 'Download to library' }).click()
+    // Once downloaded it plays from the catalog, and the genre is now yours too.
+    await expect(section(page, 'Popular right now').getByRole('button', { name: 'Play: Blue Lantern Waltz', exact: true })).toBeVisible({ timeout: 20_000 })
+    await expect(section(page, 'From your library').getByRole('button', { name: 'Play: Blue Lantern Waltz', exact: true })).toBeVisible()
     await page.getByRole('link', { name: 'Downloads', exact: true }).click()
     await expect(page.getByTestId('job-row').filter({ hasText: 'Blue Lantern Waltz' })).toBeVisible()
+  })
+
+  test('a featured playlist shows what is already here and imports the rest', async ({ page }) => {
+    await page.goto('/explore/lo-fi')
+    await section(page, 'Featured playlists').getByRole('link', { name: /Lo-Fi Essentials/ }).click()
+    await expect(page).toHaveURL(/\/explore\/playlists\/RDCLAK5uy_e2elofi$/)
+    await expect(page.getByRole('heading', { name: 'Lo-Fi Essentials', level: 1 })).toBeVisible()
+    const tracks = genre('lofi')
+    const here = tracks.filter((t) => t.in_library)
+    await expect(meta(page, `${here.length} of ${tracks.length}`)).toBeVisible()
+    await expect(catalogRow(page, here[0].title)).toBeVisible()
+    await expect(main(page).getByRole('button', { name: 'Listen without downloading: Paper Moon Beat' })).toBeVisible()
+
+    await main(page).getByRole('button', { name: 'Import playlist' }).click()
+    await expect(page.getByRole('status').filter({ hasText: 'Importing “Lo-Fi Essentials”' })).toBeVisible()
+    await page.getByRole('button', { name: 'Downloads', exact: true }).click()
+    await expect(page.getByTestId('job-row').filter({ hasText: 'Lo-Fi Essentials' })).toBeVisible()
+  })
+
+  test('a genre lists its albums and a mood its playlist shelves', async ({ page }) => {
+    await page.goto('/explore/lo-fi')
+    await section(page, 'Albums').getByRole('link', { name: /Rainy Window Tapes/ }).click()
+    await expect(page.getByRole('heading', { name: 'Rainy Window Tapes', level: 1 })).toBeVisible()
+
+    await page.goto('/explore/workout')
+    await expect(page.getByRole('heading', { name: 'Workout', level: 1 })).toBeVisible()
+    await expect(section(page, 'From your library')).toHaveCount(0)
+    await expect(section(page, 'Gym power').getByRole('link', { name: /Hip-Hop Essentials/ })).toBeVisible()
+    await expect(section(page, 'Running').getByRole('link', { name: /Dance & Electronic Essentials/ })).toBeVisible()
+  })
+
+  test('an old genre link lands on Search', async ({ page }) => {
+    await page.goto('/categories/lofi')
+    await expect(page).toHaveURL(/\/search$/)
   })
 })
 

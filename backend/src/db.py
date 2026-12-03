@@ -341,6 +341,15 @@ def _migrate_engine_tables(conn: sqlite3.Connection) -> None:
     )
 
 
+def _migrate_ytm_cache(conn: sqlite3.Connection) -> None:
+    # YouTube Music's genre/mood pages, persisted so a restart doesn't refetch
+    # all of them before Explore can rank anything.
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS ytm_cache ("
+        " key TEXT PRIMARY KEY, fetched_at REAL NOT NULL, payload TEXT NOT NULL)"
+    )
+
+
 # (version, migration_fn) in apply order. Bump past `current` runs only the new ones.
 _MIGRATIONS: list[tuple[int, Any]] = [
     (1, _migrate_jobs_owner_id),
@@ -349,6 +358,7 @@ _MIGRATIONS: list[tuple[int, Any]] = [
     (4, _migrate_jobs_as_file),
     (5, _migrate_jobs_retry_inputs),
     (6, _migrate_engine_tables),
+    (7, _migrate_ytm_cache),
 ]
 
 
@@ -1779,6 +1789,23 @@ def related_cache_get(seed: str) -> tuple[float, str] | None:
         "SELECT fetched_at, payload FROM related_cache WHERE seed = ?", (seed,)
     ).fetchone()
     return (row[0], row[1]) if row else None
+
+
+def ytm_cache_get(key: str) -> tuple[float, str] | None:
+    row = _get_conn().execute(
+        "SELECT fetched_at, payload FROM ytm_cache WHERE key = ?", (key,)
+    ).fetchone()
+    return (row[0], row[1]) if row else None
+
+
+def ytm_cache_put(key: str, fetched_at: float, payload: str) -> None:
+    with _write() as conn:
+        conn.execute(
+            "INSERT INTO ytm_cache (key, fetched_at, payload) VALUES (?,?,?)"
+            " ON CONFLICT(key) DO UPDATE SET fetched_at=excluded.fetched_at,"
+            " payload=excluded.payload",
+            (key, fetched_at, payload),
+        )
 
 
 def related_cache_put(seed: str, fetched_at: float, payload: str) -> None:

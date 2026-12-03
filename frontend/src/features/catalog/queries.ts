@@ -1,6 +1,6 @@
 import { keepPreviousData, type QueryClient } from '@tanstack/react-query'
 import { api } from '@/shared/api/client'
-import type { DailyMix, DailyMixesResponse } from '@/shared/api/types'
+import type { DailyMix, DailyMixesResponse, ExploreOverview } from '@/shared/api/types'
 
 export const dailyMixesQuery = (roll: number) => ({
   queryKey: ['daily-mixes', roll] as const,
@@ -21,5 +21,11 @@ export function findCachedMix(qc: QueryClient, id: string): DailyMix | undefined
 
 export const recentQuery = { queryKey: ['recent'] as const, queryFn: () => api.recentPlays(20), staleTime: 30_000 }
 export const statsQuery = { queryKey: ['my-stats'] as const, queryFn: () => api.myStats(30), staleTime: 60_000 }
-export const categoriesQuery = { queryKey: ['categories'] as const, queryFn: () => api.categories(), staleTime: 60 * 60_000 }
+/** Polls while YouTube Music pages are still loading upstream. */
+export const exploreQuery = {
+  queryKey: ['explore'] as const,
+  queryFn: () => api.explore(),
+  staleTime: 10 * 60_000,
+  refetchInterval: (q: { state: { data?: ExploreOverview } }) => ((q.state.data?.pending ?? 0) > 0 ? 2500 : false),
+}
 export const activityQuery = { queryKey: ['activity'] as const, queryFn: () => api.activity(12), staleTime: 30_000 }

@@ -101,8 +101,8 @@ test('a preview never counts as a play', async ({ page }) => {
     if (r.url().endsWith('/api/track/play')) recorded++
   })
   // Harbor Lights is only on YouTube Music: the Indie genre offers it as a preview.
-  await page.goto('/categories/indie')
-  await expect(page.getByRole('heading', { name: 'Indie', level: 1 })).toBeVisible()
+  await page.goto('/explore/indie-alternative')
+  await expect(page.getByRole('heading', { name: 'Indie & Alternative', level: 1 })).toBeVisible()
   await main(page).getByRole('button', { name: 'Listen without downloading: Harbor Lights' }).click()
   await expectNowPlaying(page, 'Harbor Lights')
   await expectAudible(page)

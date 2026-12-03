@@ -139,8 +139,13 @@ YT_COOKIES_FILE: str = _env("YT_COOKIES_FILE", "")
 # gets blocked — the heuristic still applies.
 YTMUSIC_ENABLED: bool = _env_bool("YTMUSIC_ENABLED", True)
 
+# Explore shows YouTube Music's genre and mood pages as seen from this region,
+# in this language.
+EXPLORE_REGION: str = _env("YTDL_EXPLORE_REGION", "ES")
+EXPLORE_LANGUAGE: str = _env("YTDL_EXPLORE_LANGUAGE", "es")
+
 # Per-user rate limit on yt-dlp-bound endpoints (resolutions / search / discover
-# / album-search / category / radio). Generous enough that human browsing never
+# / album-search / explore / radio). Generous enough that human browsing never
 # trips it (~1/sec sustained) but a script or spam can't saturate the extraction
 # threadpool or hammer YouTube against the shared cookies. ADMINs are exempt.
 RATELIMIT_PER_MIN: int = int(_env("YTDL_RATELIMIT_PER_MIN", "40"))

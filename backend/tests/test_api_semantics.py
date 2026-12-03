@@ -48,7 +48,7 @@ def test_discover_surfaces_a_search_outage_instead_of_an_empty_feed(monkeypatch)
     monkeypatch.setattr(routes.search_mod, "search", boom)
 
     with pytest.raises(search.UpstreamUnavailable):
-        routes._external_search("u1", "nine inch nails", 12, music_only=False)
+        routes._external_search("u1", "nine inch nails", 12)
 
 
 def test_update_playlist_rejects_a_bad_visibility_instead_of_dropping_the_patch():

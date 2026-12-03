@@ -1,11 +1,11 @@
 import { useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { FileUp, RefreshCw, Search } from 'lucide-react'
 import { api } from '@/shared/api/client'
-import type { CatalogAccent, DailyMix } from '@/shared/api/types'
+import type { DailyMix } from '@/shared/api/types'
 import { useAuth } from '@/features/auth/AuthProvider'
-import { activityQuery, categoriesQuery, dailyMixesQuery, recentQuery, statsQuery } from '@/features/catalog/queries'
+import { activityQuery, dailyMixesQuery, exploreQuery, recentQuery, statsQuery } from '@/features/catalog/queries'
+import { YourGenres } from '@/features/explore/ExploreSections'
 import { toPreviewItem } from '@/features/catalog/lib'
 import { ArtistCard, MixCard, QuickTile, RemoteTrackCard, TrackCard } from '@/features/tracks/cards'
 import { TrackList, TrackRow } from '@/features/tracks/TrackRow'
@@ -21,12 +21,6 @@ function greetingKey() {
   return h >= 6 && h < 13 ? 'home.morning' : h >= 13 && h < 21 ? 'home.afternoon' : 'home.evening'
 }
 
-const GENRE_BG: Record<CatalogAccent, string> = {
-  hot: 'from-hot/80 via-[#a3165e] to-[#3d1654]',
-  cool: 'from-[#0aa5b8] via-[#16577a] to-[#2a1250]',
-  violet: 'from-violet/90 via-[#5b1d8f] to-[#25103f]',
-}
-
 export default function HomePage() {
   const t = useT()
   const { user } = useAuth()
@@ -37,7 +31,7 @@ export default function HomePage() {
   const recent = useQuery(recentQuery)
   const mixes = useQuery(dailyMixesQuery(mixRoll))
   const stats = useQuery(statsQuery)
-  const categories = useQuery(categoriesQuery)
+  const explore = useQuery(exploreQuery)
   const activity = useQuery(activityQuery)
   const playlists = useQuery({
     queryKey: ['playlists', 'mine'],
@@ -75,7 +69,7 @@ export default function HomePage() {
 
   const isNew =
     recent.isSuccess && recentItems.length === 0 && (stats.data?.total_plays ?? 0) === 0 && mine.length === 0
-  const someFailed = recent.isError || mixes.isError || categories.isError
+  const someFailed = recent.isError || mixes.isError
 
   return (
     <div>
@@ -192,21 +186,7 @@ export default function HomePage() {
         </Section>
       )}
 
-      {(categories.data?.categories.length ?? 0) > 0 && (
-        <Section title={t('home.explore')}>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
-            {categories.data!.categories.map((c) => (
-              <Link
-                key={c.slug}
-                to={`/categories/${encodeURIComponent(c.slug)}`}
-                className={`genre-tile focus-vis bg-gradient-to-br ${GENRE_BG[c.accent]}`}
-              >
-                <span>{c.title}</span>
-              </Link>
-            ))}
-          </div>
-        </Section>
-      )}
+      <YourGenres data={explore.data} to="/search" />
 
       {activityItems.length > 0 && (
         <Section title={t('home.activity')}>

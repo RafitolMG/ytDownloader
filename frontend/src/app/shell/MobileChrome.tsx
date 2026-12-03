@@ -82,7 +82,7 @@ export function BottomNav() {
   // library tab lit instead of none.
   const owner = pathname.startsWith('/playlists') || pathname.startsWith('/albums') || pathname === '/downloads'
     ? '/library'
-    : pathname.startsWith('/artists') || pathname.startsWith('/categories')
+    : pathname.startsWith('/artists') || pathname.startsWith('/explore')
       ? '/search'
       : null
   return (
