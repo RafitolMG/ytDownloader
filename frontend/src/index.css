@@ -696,11 +696,6 @@ body::after {
   flex-shrink: 0;
   scroll-snap-align: start;
 }
-/* The card's hover pad (-m-2 p-2) would otherwise make snapping stop 8px
-   short of the artwork. */
-.media-card.media-card-w {
-  scroll-margin-left: -0.5rem;
-}
 @media (min-width: 640px) {
   .media-card-w {
     width: 11rem;

@@ -81,6 +81,41 @@ test.describe('home', () => {
   })
 })
 
+test.describe('artwork', () => {
+  // Real thumbnails come square, 16:9, 4:3 or even portrait; a shelf card must
+  // not take its artwork's own size.
+  const SIZES = [[120, 120], [52, 52], [640, 360], [110, 230], [480, 360], [1280, 720]]
+
+  test('shelf cards keep one size and square covers whatever the artwork @mobile', async ({ page }) => {
+    let n = 0
+    await page.route(
+      (url) => /\.(jpe?g|png|webp)$|ytimg|googleusercontent/.test(url.href),
+      (route) => {
+        const [w, h] = SIZES[n++ % SIZES.length]
+        return route.fulfill({
+          contentType: 'image/svg+xml',
+          body: `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="100%" height="100%" fill="#b537f2"/></svg>`,
+        })
+      },
+    )
+    await page.goto('/')
+    await expect(section(page, SUGGESTIONS).locator('.cover img').first()).toBeVisible()
+    await page.waitForLoadState('networkidle')
+
+    const shelves = await page.locator('.shelf').evaluateAll((els) =>
+      els.map((el) => [...el.children].map((c) => Math.round(c.getBoundingClientRect().width))),
+    )
+    expect(shelves.length).toBeGreaterThan(0)
+    for (const widths of shelves) expect(new Set(widths).size, `item widths ${widths.join(',')}`).toBe(1)
+
+    const covers = await page.locator('main .cover:not(.aspect-video)').evaluateAll((els) =>
+      els.map((el) => el.getBoundingClientRect()).filter((r) => r.width > 0).map((r) => Math.abs(r.width - r.height)),
+    )
+    expect(covers.length).toBeGreaterThan(0)
+    for (const diff of covers) expect(diff).toBeLessThan(1.5)
+  })
+})
+
 test.describe('daily mixes', () => {
   test('a mix opens into a playable tracklist @mobile', async ({ page, request, apiURL }) => {
     const mix = (await dailyMixes(request, apiURL)).find((m) => m.tracks.length > 0)!
