@@ -30,7 +30,7 @@ export default function SettingsPage() {
           <Avatar name={user?.username ?? '?'} className="size-14 text-2xl" />
           <div className="min-w-0 flex-1">
             <div className="truncate text-lg font-bold text-ink-hi">{user?.username ?? '—'}</div>
-            <div className="text-sm text-ink-lo">{user?.role ?? '—'}</div>
+            {user?.role === 'ADMIN' && <div className="text-sm font-medium text-hot-ink">{t('account.role.admin')}</div>}
           </div>
           <Button variant="danger" icon={<LogOut className="size-4" />} onClick={() => void logout()}>
             {t('nav.logout')}
@@ -40,10 +40,16 @@ export default function SettingsPage() {
 
       <section className="settings-card">
         <h2 className="settings-heading">{t('settings.language')}</h2>
-        <div role="radiogroup" aria-label={t('settings.language')} className="flex flex-col gap-1">
+        <div role="radiogroup" aria-label={t('settings.language')} className="flex flex-wrap gap-2">
           {langs.map((l) => (
-            <label key={l.value} className="settings-option">
-              <input type="radio" name="lang" checked={pref === l.value} onChange={() => setLangPref(l.value)} className="accent-[var(--color-hot)] size-4" />
+            <label key={l.value} className="chip relative cursor-pointer">
+              <input
+                type="radio"
+                name="lang"
+                checked={pref === l.value}
+                onChange={() => setLangPref(l.value)}
+                className="absolute inset-0 cursor-pointer appearance-none"
+              />
               <span>{l.label}</span>
             </label>
           ))}

@@ -81,7 +81,7 @@ function ProfileMenu({ anchor, onClose }: { anchor: DOMRect; onClose: () => void
       <Avatar name={user.username} className="size-10 text-base" />
       <div className="min-w-0">
         <div className="truncate font-sans font-semibold text-ink-hi">{user.username}</div>
-        {user.role === 'ADMIN' && <div className="font-pixel text-sm uppercase tracking-widest text-hot-ink">admin</div>}
+        {user.role === 'ADMIN' && <div className="text-sm font-medium text-hot-ink">{t('account.role.admin')}</div>}
       </div>
     </div>
   )

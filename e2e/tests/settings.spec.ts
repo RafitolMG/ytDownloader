@@ -14,7 +14,7 @@ test('shows the account and app info', async ({ page }) => {
 
   const account = section(page, 'Account')
   await expect(account.getByText('dev', { exact: true })).toBeVisible()
-  await expect(account.getByText('ADMIN', { exact: true })).toBeVisible()
+  await expect(account.getByText('Administrator', { exact: true })).toBeVisible()
   await expect(account.getByRole('button', { name: 'Sign out' })).toBeVisible()
 
   await expect(row(page, 'Server')).toHaveText('same origin')

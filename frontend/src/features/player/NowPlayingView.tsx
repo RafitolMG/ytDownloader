@@ -70,7 +70,7 @@ export default function NowPlayingView({ onClose }: { onClose: () => void }) {
         <div className="min-w-0 flex-1 text-center">
           {ctx && (
             <>
-              <div className="font-pixel text-sm uppercase tracking-[0.25em] text-ink-lo">{t('player.playingFrom')}</div>
+              <div className="text-xs font-medium text-ink-lo">{t('player.playingFrom')}</div>
               {ctx.to ? (
                 <Link to={ctx.to} onClick={onClose} className="block truncate text-sm font-semibold text-ink-hi hover:underline">
                   {ctx.label}

@@ -74,24 +74,27 @@ function OverviewView() {
   if (q.isLoading) return <RowSkeletons count={4} />
   if (q.isError || !q.data) return <LoadError error={q.error} />
   const o = q.data
-  const stats: { key: MsgKey; value: string; tone: string }[] = [
-    { key: 'admin.stat.users', value: fmtNumber(o.users), tone: 'text-cool' },
-    { key: 'admin.stat.tracks', value: fmtNumber(o.tracks), tone: 'text-hot' },
-    { key: 'admin.stat.storage', value: fmtBytes(o.storage_bytes), tone: 'text-violet' },
-    { key: 'admin.stat.plays', value: fmtNumber(o.plays), tone: 'text-cool' },
-    { key: 'admin.stat.playlists', value: fmtNumber(o.playlists), tone: 'text-violet' },
-    { key: 'admin.stat.activeJobs', value: fmtNumber(o.active_jobs), tone: 'text-sun' },
+  // One readout panel, like a deck display; amber only when jobs are running.
+  const stats: { key: MsgKey; value: string; alert?: boolean }[] = [
+    { key: 'admin.stat.users', value: fmtNumber(o.users) },
+    { key: 'admin.stat.tracks', value: fmtNumber(o.tracks) },
+    { key: 'admin.stat.storage', value: fmtBytes(o.storage_bytes) },
+    { key: 'admin.stat.plays', value: fmtNumber(o.plays) },
+    { key: 'admin.stat.playlists', value: fmtNumber(o.playlists) },
+    { key: 'admin.stat.activeJobs', value: fmtNumber(o.active_jobs), alert: o.active_jobs > 0 },
   ]
   return (
     <>
-      <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3">
+      <dl className="settings-card mb-6 grid grid-cols-2 gap-x-6 gap-y-5 sm:grid-cols-3">
         {stats.map((s) => (
-          <div key={s.key} className="settings-card !p-4">
-            <div className="page-kicker !mb-1">{t(s.key)}</div>
-            <div className={`text-3xl font-extrabold tabular-nums sm:text-4xl ${s.tone}`}>{s.value}</div>
+          <div key={s.key} className="flex flex-col-reverse">
+            <dt className="mt-1 text-sm text-ink-mid">{t(s.key)}</dt>
+            <dd className={`font-pixel text-5xl leading-none tabular-nums ${s.alert ? 'text-sun' : 'text-cool'} [text-shadow:0_0_14px_currentColor]`}>
+              {s.value}
+            </dd>
           </div>
         ))}
-      </div>
+      </dl>
       <div className="settings-card">
         <InfoRow label={t('admin.schema')} value={String(o.schema_version)} />
         <InfoRow label="yt-dlp" value={o.yt_dlp_version} />

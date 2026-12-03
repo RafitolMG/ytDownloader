@@ -426,6 +426,7 @@ export const es = {
   'admin.schema': 'Versión del esquema',
   'admin.noUsers': 'Aún no ha entrado nadie',
   'admin.role.admin': 'Admin',
+  'account.role.admin': 'Administrador',
   'admin.userLibrary': { one: '{n} en biblioteca', other: '{n} en biblioteca' },
   'admin.lastSeen': 'visto {when}',
   'admin.noJobs': 'La cola está vacía',
