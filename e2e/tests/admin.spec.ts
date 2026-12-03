@@ -1,53 +1,99 @@
 import type { Page } from '@playwright/test'
-import { expect, library, test, world } from './fixtures'
+import { catalogRow, expect, library, openFullCatalog, test, world } from './fixtures'
 
-const OTHER_USERS = ['marta', 'javi', 'sofia']
+// world.json's seed also lists the crew; the shared World type leaves it out.
+const crew = (world.seed as unknown as { other_users: { id: string; username: string; owns: string[] }[] }).other_users
+const OTHER_USERS = crew.map((u) => u.username)
 // Each seeded crew member has four plays on top of the dev user's history.
 const totalPlays = world.seed.dev_plays.reduce((n, [, ago]) => n + ago.length, 0) + OTHER_USERS.length * 4
+const TABS = ['Overview', 'Users', 'Jobs', 'Storage', 'System'] as const
 
-async function openAdmin(page: Page, tab?: string) {
+const main = (page: Page) => page.getByRole('main')
+const tab = (page: Page, name: (typeof TABS)[number]) => page.getByRole('tab', { name, exact: true })
+
+/** Reach the console the way an admin does: Profile → Admin (a popover on
+ *  desktop, a bottom sheet on phones). */
+async function openAdmin(page: Page, name?: (typeof TABS)[number]) {
   await page.goto('/')
-  await page.getByRole('button', { name: 'open menu' }).click()
-  await page.getByRole('dialog', { name: 'menu' }).getByRole('link', { name: /admin/ }).click()
+  await page.getByRole('button', { name: 'Profile' }).click()
+  await page.getByRole('menuitem', { name: 'Admin' }).click()
   await expect(page).toHaveURL(/\/admin$/)
-  await expect(page.getByText('░▒▓ admin console ▓▒░')).toBeVisible()
-  if (tab) await page.getByRole('button', { name: tab, exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Admin', level: 1 })).toBeVisible()
+  if (name) {
+    await tab(page, name).click()
+    await expect(tab(page, name)).toHaveAttribute('aria-selected', 'true')
+  }
 }
 
-const statCard = (page: Page, label: string) =>
-  page.getByText(label, { exact: true }).locator('xpath=../following-sibling::div[1]')
-const listRow = (page: Page, text: string) => page.getByRole('listitem').filter({ hasText: text })
+/** The figure under one of the overview's labelled tiles. */
+const statValue = (page: Page, label: string) =>
+  main(page).locator(`xpath=.//div[normalize-space()="${label}"]/following-sibling::div[1]`)
+/** A key/value line of a settings-style card. */
+const infoValue = (page: Page, label: string) =>
+  main(page).locator(`xpath=.//span[normalize-space()="${label}"]/following-sibling::span[1]`)
+const listRow = (page: Page, text: string) => main(page).getByRole('listitem').filter({ hasText: text })
+const jobRow = (page: Page, text: string) => page.getByTestId('job-row').filter({ hasText: text })
 
-// "users" are people who have signed in (a session row). Under DEV_AUTH_BYPASS
+test('the tabs switch between every section of the console @mobile', async ({ page }) => {
+  await openAdmin(page)
+  await expect(tab(page, 'Overview')).toHaveAttribute('aria-selected', 'true')
+  const marker = {
+    Overview: statValue(page, 'Active jobs'),
+    Users: listRow(page, 'marta'),
+    Jobs: jobRow(page, 'Starlight Diary'),
+    Storage: main(page).getByRole('heading', { name: 'Maintenance' }),
+    System: main(page).getByRole('heading', { name: 'Library disk' }),
+  }
+  for (const name of [...TABS.slice(1), TABS[0]]) {
+    await tab(page, name).click()
+    await expect(tab(page, name)).toHaveAttribute('aria-selected', 'true')
+    await expect(marker[name]).toBeVisible()
+    for (const other of TABS.filter((t) => t !== name)) {
+      await expect(tab(page, other)).toHaveAttribute('aria-selected', 'false')
+    }
+  }
+})
+
+// "Users" are people who have signed in (a session row). Under DEV_AUTH_BYPASS
 // the dev user never does, so only the seeded crew count.
 test('overview counts what is in the system', async ({ page }) => {
   await openAdmin(page)
-  await expect(statCard(page, 'users')).toHaveText(String(OTHER_USERS.length))
-  await expect(statCard(page, 'tracks')).toHaveText(String(library.length))
-  await expect(statCard(page, 'plays')).toHaveText(String(totalPlays))
-  await expect(statCard(page, 'playlists')).toHaveText(String(world.seed.playlists.length))
-  await expect(statCard(page, 'active jobs')).toHaveText('0')
-  await expect(statCard(page, 'storage')).toHaveText(/\d+(\.\d+)? (KB|MB)/)
+  await expect(statValue(page, 'Users')).toHaveText(String(OTHER_USERS.length))
+  await expect(statValue(page, 'Songs')).toHaveText(String(library.length))
+  await expect(statValue(page, 'Plays')).toHaveText(String(totalPlays))
+  await expect(statValue(page, 'Playlists')).toHaveText(String(world.seed.playlists.length))
+  await expect(statValue(page, 'Active jobs')).toHaveText('0')
+  await expect(statValue(page, 'Storage')).toHaveText(/^\d+(\.\d+)? (KB|MB)$/)
+  await expect(infoValue(page, 'Schema version')).toHaveText(/^\d+$/)
+  await expect(infoValue(page, 'yt-dlp')).not.toBeEmpty()
 })
 
-test('users tab lists everyone with their role', async ({ page }) => {
-  await openAdmin(page, 'users')
-  await expect(listRow(page, 'u-marta')).toContainText('USER')
-  await expect(listRow(page, 'u-javi')).toContainText('USER')
-  await expect(listRow(page, 'u-sofia')).toContainText('ADMIN')
-  for (const u of OTHER_USERS) await expect(listRow(page, u).first()).toBeVisible()
+test('users tab lists everyone with their role and library', async ({ page }) => {
+  await openAdmin(page, 'Users')
+  for (const u of crew) {
+    await expect(listRow(page, u.username)).toContainText(`${u.owns.length} in library`)
+    await expect(listRow(page, u.username)).toContainText('4 plays')
+  }
+  // Only admins carry a badge.
+  await expect(listRow(page, 'sofia').getByText('Admin', { exact: true })).toBeVisible()
+  await expect(listRow(page, 'marta').getByText('Admin', { exact: true })).toHaveCount(0)
+  await expect(listRow(page, 'javi').getByText('Admin', { exact: true })).toHaveCount(0)
 })
 
 test('jobs tab retries and deletes any job', async ({ page }) => {
-  await openAdmin(page, 'jobs')
-  const failed = listRow(page, 'Starlight Diary')
-  await expect(failed).toContainText('error')
-  await failed.getByTitle('retry job').click()
-  await expect(listRow(page, 'Starlight Diary').filter({ hasText: 'done' })).toHaveCount(1)
+  await openAdmin(page, 'Jobs')
+  const failed = jobRow(page, 'Starlight Diary')
+  await expect(failed).toContainText('Error')
+  await expect(failed).toContainText('HTTP Error 403: Forbidden')
+  await failed.getByRole('button', { name: 'Retry' }).click()
+  // A retry is a new job with the same parameters; the failed one stays.
+  const done = jobRow(page, 'Starlight Diary').filter({ has: page.getByText('Done', { exact: true }) })
+  await expect(done).toHaveCount(1, { timeout: 20_000 })
+  await expect(failed.filter({ has: page.getByText('Error', { exact: true }) })).toHaveCount(1)
 
-  const cancelled = listRow(page, 'A Slow Morning in Lisbon')
-  await cancelled.getByRole('button', { name: '✕ del' }).click()
-  await cancelled.getByTitle('confirm').click()
+  const cancelled = jobRow(page, 'A Slow Morning in Lisbon')
+  await expect(cancelled).toContainText('Cancelled')
+  await cancelled.getByRole('button', { name: 'Delete' }).click()
   await expect(cancelled).toHaveCount(0)
 })
 
@@ -58,43 +104,83 @@ test('jobs tab cancels a running job', async ({ page, request, apiURL }) => {
   })
   expect(res.ok()).toBeTruthy()
 
-  await openAdmin(page, 'jobs')
-  const row = listRow(page, slow.title)
-  await expect(row).toContainText('downloading')
-  await row.getByTitle('cancel job').click()
-  await expect(row).toContainText('cancelled')
+  await openAdmin(page, 'Jobs')
+  const row = jobRow(page, slow.title)
+  await expect(row).toContainText('Downloading')
+  await row.getByRole('button', { name: 'Cancel' }).click()
+  await expect(row).toContainText('Cancelled')
+  await expect(row.getByRole('button', { name: 'Retry' })).toBeVisible()
 })
 
 test('storage tab sorts tracks and deletes one everywhere', async ({ page }) => {
-  await openAdmin(page, 'storage')
-  await page.getByRole('button', { name: 'popular', exact: true }).click()
-  await expect(page.getByRole('listitem').filter({ hasText: /\d:\d\d/ }).first()).toContainText('Fuego Lento')
+  await openAdmin(page, 'Storage')
+  const popular = page.getByRole('tab', { name: 'Most popular' })
+  await popular.click()
+  await expect(popular).toHaveAttribute('aria-selected', 'true')
+  // Fuego Lento is in four libraries in the seed, more than any other track.
+  await expect(main(page).getByRole('listitem').first()).toContainText('Fuego Lento')
 
+  // Someone owns Basement Show, so deleting it needs the forceful variant.
   const row = listRow(page, 'Basement Show')
-  await row.getByRole('button', { name: '✕ del' }).click()
-  await row.getByTitle('confirm').click()
+  await expect(row).toContainText('1 user')
+  await row.getByRole('button', { name: 'Delete everywhere' }).click()
+  await row.getByRole('button', { name: 'Delete anyway' }).click()
   await expect(row).toHaveCount(0)
 
-  await page.goto('/catalog')
-  await page.getByRole('textbox', { name: 'search the catalog and youtube music' }).fill('basement show')
-  await expect(page.getByRole('button', { name: 'play Basement Show', exact: true })).toHaveCount(0)
+  await openFullCatalog(page)
+  await page.getByRole('textbox', { name: 'Filter' }).fill('basement show')
+  await expect(page.getByText('Nothing matches "basement show"')).toBeVisible()
+  await expect(catalogRow(page, 'Basement Show')).toHaveCount(0)
 })
 
-test('storage maintenance actions report what they touched', async ({ page }) => {
-  await openAdmin(page, 'storage')
-  await page.getByRole('button', { name: '✦ tidy artists' }).click()
-  await expect(page.getByRole('button', { name: /^✓ cleaned \d+\/\d+$/ })).toBeVisible()
-  await page.getByRole('button', { name: '◈ backfill metadata' }).click()
-  await expect(page.getByRole('button', { name: /^✓ filled \d+\/\d+$/ })).toBeVisible()
-  await page.getByRole('button', { name: '◉ refetch artists' }).click()
-  await expect(page.getByRole('button', { name: new RegExp(`^✓ refetched \\d+/${library.length}$`) })).toBeVisible({ timeout: 20_000 })
+test('storage delete asks first and can be called off', async ({ page }) => {
+  await openAdmin(page, 'Storage')
+  // Nobody owns Weathervane or has it in a playlist: a plain delete.
+  const row = listRow(page, 'Weathervane')
+  await expect(row).toContainText('0 users')
+  await row.getByRole('button', { name: 'Delete', exact: true }).click()
+  await row.getByRole('button', { name: 'Cancel' }).click()
+  await expect(row.getByRole('button', { name: 'Delete', exact: true })).toBeVisible()
+  await expect(row).toHaveCount(1)
+
+  await row.getByRole('button', { name: 'Delete', exact: true }).click()
+  await row.getByRole('button', { name: 'Delete', exact: true }).click()
+  await expect(row).toHaveCount(0)
+})
+
+test('every maintenance action reports what it touched', async ({ page }) => {
+  await openAdmin(page, 'Storage')
+  const maintenance = main(page).getByRole('heading', { name: 'Maintenance' })
+  await expect(maintenance).toBeVisible()
+  const run = main(page).getByRole('button', { name: /^Run: / })
+  const reports = main(page).getByRole('status').filter({ hasText: /^\d+ of \d+ updated$/ })
+  await expect(run).toHaveCount(3)
+  for (let i = 0; i < 3; i++) {
+    await run.nth(i).click()
+    await expect(reports).toHaveCount(i + 1, { timeout: 20_000 })
+  }
+  // Refetching artists asks YouTube Music about every downloaded song.
+  await expect(reports.filter({ hasText: ` of ${library.length} updated` }).first()).toBeVisible()
+})
+
+test('each maintenance action names what it runs', async ({ page }) => {
+  await openAdmin(page, 'Storage')
+  for (const action of ['Backfill metadata', 'Tidy artists', 'Refetch artists']) {
+    const run = main(page).getByRole('button', { name: `Run: ${action}` })
+    await run.click()
+    await expect(run).toBeEnabled({ timeout: 20_000 })
+  }
 })
 
 test('system tab shows extraction, cookies, database and disk', async ({ page }) => {
-  await openAdmin(page, 'system')
-  for (const heading of ['extraction', 'cookies', 'database', 'library disk']) {
-    await expect(page.getByText(heading, { exact: true })).toBeVisible()
+  await openAdmin(page, 'System')
+  for (const heading of ['Extraction', 'Cookies', 'Database', 'Library disk']) {
+    await expect(main(page).getByRole('heading', { name: heading })).toBeVisible()
   }
-  await expect(page.getByText('yt-dlp', { exact: true })).toBeVisible()
-  await expect(page.getByText('free', { exact: true })).toBeVisible()
+  await expect(infoValue(page, 'yt-dlp')).not.toBeEmpty()
+  await expect(infoValue(page, 'Configured')).toHaveText('No')
+  for (const label of ['Size', 'Used', 'Free', 'Total']) {
+    await expect(infoValue(page, label)).toHaveText(/^\d+(\.\d+)? (B|KB|MB|GB|TB)$/)
+  }
+  await expect(main(page).getByRole('progressbar')).toBeVisible()
 })

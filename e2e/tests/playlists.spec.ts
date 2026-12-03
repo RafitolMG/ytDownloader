@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import {
   byId,
@@ -6,273 +6,425 @@ import {
   expect,
   expectAudible,
   expectNowPlaying,
+  library,
+  liked,
   openFullCatalog,
   openTrackMenu,
   seedPlaylist,
   test,
   toast,
+  trackMenu,
+  trackRow,
 } from './fixtures'
 
 const lateNight = seedPlaylist('late_night')
 const lateNightTitles = lateNight.track_ids.map((id) => byId(id).title)
-const rows = (page: Page) => page.getByRole('button', { name: /^play / })
-const expectOrder = (page: Page, titles: string[]) =>
-  expect.poll(() => rows(page).evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')))).toEqual(
-    titles.map((t) => `play ${t}`),
-  )
-const orderSaved = (page: Page) =>
-  page.waitForResponse((r) => r.url().endsWith('/api/playlists/pl-late_night/order') && r.ok())
+const sundayTitles = seedPlaylist('sunday').track_ids.map((id) => byId(id).title)
+
+const main = (page: Page) => page.getByRole('main')
+const sidebar = (page: Page) => page.getByRole('complementary', { name: 'Primary navigation' })
+const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+/** A playlist card in the library: named by its title (after the private badge) and track count. */
+const card = (page: Page, name: string) =>
+  main(page).getByRole('link', { name: new RegExp(`^(?:Private )?${esc(name)} \\d+ songs?$`) })
+const heading = (page: Page, name: string) => page.getByRole('heading', { name, level: 1 })
+/** One item of an entity header's kicker or meta line ("Album", "2023", "5 of 7"…), after its "·" separator. */
+const meta = (page: Page, text: string) => main(page).getByText(new RegExp(`^(?:·\\s*)?${esc(text)}$`))
+const rows = (page: Page) => main(page).getByRole('button', { name: /^Play: / })
+const rowTitles = (page: Page) =>
+  rows(page).evaluateAll((els) => els.map((e) => (e.getAttribute('aria-label') ?? '').replace(/^Play: /, '')))
+const expectOrder = (page: Page, titles: string[]) => expect.poll(() => rowTitles(page)).toEqual(titles)
+const orderSaved = (page: Page, id = 'pl-late_night') =>
+  page.waitForResponse((r) => r.url().endsWith(`/api/playlists/${id}/order`) && r.request().method() === 'PATCH' && r.ok())
 
 async function openPlaylist(page: Page, name: string) {
-  await page.goto('/playlists')
-  await page.getByRole('link', { name: new RegExp(name) }).click()
-  await expect(page.getByRole('heading', { name })).toBeVisible()
+  await page.goto('/library')
+  await card(page, name).click()
+  await expect(heading(page, name)).toBeVisible()
 }
 
-test('lists my playlists with liked songs first, and public ones from the crew @mobile', async ({ page }) => {
-  await page.goto('/playlists')
-  const mine = ['Late Night Drive', 'Gym Rotation', 'Sunday Chill']
-  for (const name of mine) await expect(page.getByRole('link', { name: new RegExp(name) })).toBeVisible()
-  await expect(page.getByRole('link', { name: /Liked Songs/ })).toBeVisible()
-  await expect(page.getByRole('link', { name: /Late Night Drive/ })).toContainText(`${lateNight.track_ids.length} tracks`)
-  await expect(page.getByRole('link', { name: /Marta's Picks/ })).toHaveCount(0)
+/** The header ⋯ menu: a popover on desktop, a sheet on phones; both named after the playlist. */
+async function openPlaylistMenu(page: Page, name: string): Promise<Locator> {
+  await main(page).getByRole('button', { name: 'More options', exact: true }).click()
+  const menu = page.getByRole('menu', { name }).or(page.getByRole('dialog', { name }))
+  await expect(menu).toBeVisible()
+  return menu
+}
 
-  await page.getByRole('button', { name: '◉ public' }).click()
-  await expect(page.getByRole('link', { name: /Marta's Picks/ })).toBeVisible()
-  await expect(page.getByRole('link', { name: /Gym Rotation/ })).toBeVisible()
-  await expect(page.getByRole('link', { name: /Liked Songs/ })).toHaveCount(0)
-})
+/** The visibility radios are visually hidden behind their labels: pick by clicking the label. */
+async function pickVisibility(dialog: Locator, which: 'Public' | 'Private') {
+  await dialog.getByText(which, { exact: true }).click()
+  await expect(dialog.getByRole('radio', { name: new RegExp(`^${which}`) })).toBeChecked()
+}
 
-test('the public tab lists only public playlists', async ({ page }) => {
-  await page.goto('/playlists')
-  await page.getByRole('button', { name: '◉ public' }).click()
-  await expect(page.getByRole('link', { name: /Marta's Picks/ })).toBeVisible()
-  await expect(page.getByRole('link', { name: /Late Night Drive/ })).toHaveCount(0, { timeout: 3_000 })
-})
+async function menuItems(menu: Locator) {
+  return menu.getByRole('menuitem').allInnerTexts()
+}
 
-test('create a playlist from the playlists page', async ({ page }) => {
-  await page.goto('/playlists')
-  await page.getByRole('button', { name: '+ new' }).click()
-  const dialog = page.getByRole('dialog', { name: 'new playlist' })
-  await expect(dialog.getByRole('button', { name: 'create' })).toBeDisabled()
-  await dialog.getByRole('textbox', { name: 'name' }).fill('Rainy Commute')
-  await dialog.getByRole('textbox', { name: /description/ }).fill('for the 8:15 bus')
-  await dialog.getByRole('button', { name: '◉ public' }).click()
-  await dialog.getByRole('button', { name: 'create' }).click()
-  await expect(toast(page, 'playlist created')).toBeVisible()
-  await expect(dialog).toBeHidden()
-
-  const card = page.getByRole('link', { name: /Rainy Commute/ })
-  await expect(card).toContainText('◉ public')
-  await expect(card).toContainText('0 tracks')
-  await card.click()
-  await expect(page.getByText('◉ public playlist')).toBeVisible()
-  await expect(page.getByText('for the 8:15 bus')).toBeVisible()
-  await expect(page.getByText('⊹ no tracks yet ⊹')).toBeVisible()
-})
-
-test('cancel discards the new-playlist dialog', async ({ page }) => {
-  await page.goto('/playlists')
-  await page.getByRole('button', { name: '+ new' }).click()
-  const dialog = page.getByRole('dialog', { name: 'new playlist' })
-  await dialog.getByRole('textbox', { name: 'name' }).fill('Never Saved')
-  await dialog.getByRole('button', { name: 'cancel' }).click()
-  await expect(dialog).toBeHidden()
-  await expect(page.getByRole('link', { name: /Never Saved/ })).toHaveCount(0)
-})
-
-test('add a catalog track to an existing playlist', async ({ page }) => {
+/** Library → filter the catalog to one track, so the virtualised list surely renders it. */
+async function catalogTrack(page: Page, title: string) {
   await openFullCatalog(page)
-  await openTrackMenu(catalogRow(page, 'Midnight Frequency'))
-  await page.getByRole('button', { name: /^Sunday Chill/ }).click()
-  await expect(toast(page, 'added to playlist')).toBeVisible()
-
-  await openPlaylist(page, 'Sunday Chill')
-  await expect(page.getByText(`${seedPlaylist('sunday').track_ids.length + 1} tracks`)).toBeVisible()
-  await expect(rows(page).last()).toHaveAccessibleName('play Midnight Frequency')
-})
-
-test('create a playlist straight from a track menu', async ({ page }) => {
-  await openFullCatalog(page)
-  await openTrackMenu(catalogRow(page, 'Basement Show'))
-  await page.getByRole('textbox', { name: 'new playlist name' }).fill('Garage Nights')
-  await page.getByRole('button', { name: '+ new' }).click()
-  await expect(toast(page, 'playlist created — track added')).toBeVisible()
-
-  await openPlaylist(page, 'Garage Nights')
-  await expect(page.getByText('◌ private playlist')).toBeVisible()
+  await page.getByRole('textbox', { name: 'Filter' }).fill(title)
+  // Wait for the filtered list: the unfiltered one may show the row too, then unmount it.
   await expect(rows(page)).toHaveCount(1)
-  await expect(catalogRow(page, 'Basement Show')).toBeVisible()
-})
-
-test('play all, and clicking a row plays from there', async ({ page }) => {
-  await openPlaylist(page, 'Late Night Drive')
-  await expect(page.getByText('neon, rain and empty highways')).toBeVisible()
-  await catalogRow(page, lateNightTitles[2]).click()
-  await expectNowPlaying(page, lateNightTitles[2])
-  await expectAudible(page)
-  await page.getByRole('button', { name: '▶ play all' }).click()
-  await expectNowPlaying(page, lateNightTitles[0])
-})
-
-test('rename, describe and publish a playlist', async ({ page }) => {
-  await openPlaylist(page, 'Sunday Chill')
-  await expect(page.getByText('◌ private playlist')).toBeVisible()
-  await expect(page.getByRole('button', { name: '◈ share' })).toHaveCount(0)
-
-  await page.getByRole('button', { name: '✎ edit' }).click()
-  const dialog = page.getByRole('dialog', { name: 'edit playlist' })
-  await expect(dialog.getByRole('textbox', { name: 'name' })).toHaveValue('Sunday Chill')
-  await dialog.getByRole('textbox', { name: 'name' }).fill('Sunday Reset')
-  await dialog.getByRole('textbox', { name: 'description' }).fill('coffee, plants, no notifications')
-  await dialog.getByRole('button', { name: '◉ public' }).click()
-  // Submitted from the keyboard: the save button itself is covered (see below).
-  await dialog.getByRole('textbox', { name: 'name' }).press('Enter')
-  await expect(toast(page, 'playlist updated')).toBeVisible()
-
-  await expect(page.getByRole('heading', { name: 'Sunday Reset' })).toBeVisible()
-  await expect(page.getByText('coffee, plants, no notifications')).toBeVisible()
-  await expect(page.getByText('◉ public playlist')).toBeVisible()
-  await expect(page.getByRole('button', { name: '◈ share' })).toBeVisible()
-
-  await page.goto('/playlists')
-  await page.getByRole('button', { name: '◉ public' }).click()
-  await expect(page.getByRole('link', { name: /Sunday Reset/ })).toBeVisible()
-})
-
-test('the edit-playlist dialog save button is clickable', async ({ page }) => {
-  await openPlaylist(page, 'Sunday Chill')
-  await page.getByRole('button', { name: '✎ edit' }).click()
-  const dialog = page.getByRole('dialog', { name: 'edit playlist' })
-  await dialog.getByRole('textbox', { name: 'name' }).fill('Sunday Reset')
-  await dialog.getByRole('button', { name: 'save' }).click({ timeout: 3_000 })
-  await expect(toast(page, 'playlist updated')).toBeVisible()
-})
-
-test('share copies a link to a public playlist', async ({ page, context, baseURL }) => {
-  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: baseURL })
-  await openPlaylist(page, 'Gym Rotation')
-  await page.getByRole('button', { name: '◈ share' }).click()
-  await expect(toast(page, 'share link copied')).toBeVisible()
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`${baseURL}/playlists/pl-gym`)
-})
-
-test('drag a track to reorder, and the order sticks', async ({ page }) => {
-  await openPlaylist(page, 'Late Night Drive')
-  const first = catalogRow(page, lateNightTitles[0])
-  const third = catalogRow(page, lateNightTitles[2])
-  const saved = orderSaved(page)
-  await first.dragTo(third)
-  await saved
-
-  const expected = [lateNightTitles[1], lateNightTitles[2], lateNightTitles[0], ...lateNightTitles.slice(3)]
-  await expectOrder(page, expected)
-  await page.reload()
-  await expectOrder(page, expected)
-})
-
-test('remove a track, then undo', async ({ page }) => {
-  await openPlaylist(page, 'Late Night Drive')
-  await catalogRow(page, 'Laser Grid').getByTitle('remove from playlist').click()
-  await expect(toast(page, 'removed from playlist')).toBeVisible()
-  await expect(catalogRow(page, 'Laser Grid')).toHaveCount(0)
-  await expect(page.getByText(`${lateNightTitles.length - 1} tracks`)).toBeVisible()
-
-  await toast(page, 'removed from playlist').getByRole('button', { name: /undo/ }).click()
-  await expect(catalogRow(page, 'Laser Grid')).toBeVisible()
-  await expect(page.getByText(`${lateNightTitles.length} tracks`)).toBeVisible()
-})
-
-test('delete asks for confirmation first', async ({ page }) => {
-  await openPlaylist(page, 'Gym Rotation')
-  await page.getByRole('button', { name: '✕ delete' }).click()
-  await page.getByTitle('cancel').click()
-  await expect(page.getByRole('heading', { name: 'Gym Rotation' })).toBeVisible()
-
-  await page.getByRole('button', { name: '✕ delete' }).click()
-  await page.getByTitle('confirm').click()
-  await expect(toast(page, 'playlist deleted')).toBeVisible()
-  await expect(page).toHaveURL(/\/playlists$/)
-  await expect(page.getByRole('link', { name: /Late Night Drive/ })).toBeVisible()
-  await expect(page.getByRole('link', { name: /Gym Rotation/ })).toHaveCount(0)
-})
-
-test("someone else's public playlist is read-only but playable", async ({ page }) => {
-  await page.goto('/playlists')
-  await page.getByRole('button', { name: '◉ public' }).click()
-  await page.getByRole('link', { name: /Marta's Picks/ }).click()
-  await expect(page.getByRole('heading', { name: "Marta's Picks" })).toBeVisible()
-  await expect(page.getByRole('button', { name: '✎ edit' })).toHaveCount(0)
-  await expect(page.getByRole('button', { name: '✕ delete' })).toHaveCount(0)
-  await expect(page.getByTitle('remove from playlist')).toHaveCount(0)
-  await page.getByRole('button', { name: '▶ play all' }).click()
-  await expectNowPlaying(page, 'Fuego Lento')
-})
-
-async function exportLateNight(page: Page, outPath: string) {
-  await openPlaylist(page, 'Late Night Drive')
-  const download = page.waitForEvent('download')
-  await page.getByRole('button', { name: '⬇ export' }).click()
-  const file = await download
-  expect(file.suggestedFilename()).toBe('Late_Night_Drive.json')
-  await file.saveAs(outPath)
-  return JSON.parse(readFileSync(outPath, 'utf8'))
+  const row = trackRow(page, title)
+  await expect(row).toBeVisible()
+  return row
 }
 
-async function importJson(page: Page, data: unknown) {
-  await page.goto('/playlists')
-  const chooser = page.waitForEvent('filechooser')
-  await page.getByRole('button', { name: '⬆ import' }).click()
-  await (await chooser).setFiles({
-    name: 'copy.json',
-    mimeType: 'application/json',
-    buffer: Buffer.from(JSON.stringify(data)),
+test.describe('the playlists tab', () => {
+  test('lists Liked Songs first, then my playlists, then public ones from others @mobile', async ({ page }) => {
+    await page.goto('/library')
+    const likedCard = main(page).getByRole('link', { name: /Liked Songs/ })
+    await expect(likedCard).toContainText(`${liked.length} songs`)
+    for (const name of ['Late Night Drive', 'Gym Rotation', 'Sunday Chill']) await expect(card(page, name)).toBeVisible()
+    await expect(card(page, 'Late Night Drive')).toContainText(`${lateNight.track_ids.length} songs`)
+    // Mine show a lock when private.
+    await expect(card(page, 'Late Night Drive').getByRole('img', { name: 'Private' })).toBeVisible()
+    await expect(card(page, 'Gym Rotation').getByRole('img', { name: 'Private' })).toHaveCount(0)
+
+    // Liked Songs, then mine (most recently changed first), then others' public ones under
+    // their own heading; my own public playlist isn't repeated there.
+    await expect(main(page).getByRole('heading', { name: 'Public playlists' })).toBeVisible()
+    const titles = (await main(page).getByRole('link').allInnerTexts()).map((t) => t.split('\n').filter(Boolean))
+    expect(titles[0]).toContain('Liked Songs')
+    expect(titles.slice(1).map((l) => l[0])).toEqual(['Late Night Drive', 'Gym Rotation', 'Sunday Chill', "Marta's Picks"])
   })
-}
 
-test('export to JSON and import it back as a new playlist', async ({ page }, testInfo) => {
-  const data = await exportLateNight(page, testInfo.outputPath('export.json'))
-  expect(data.name).toBe('Late Night Drive')
-  expect(data.description).toBe(lateNight.description)
-  expect(data.tracks.map((t: { title: string }) => t.title)).toEqual(lateNightTitles)
+  test('create a playlist from the library header', async ({ page }) => {
+    await page.goto('/library')
+    await main(page).getByRole('button', { name: 'New playlist' }).click()
+    const dialog = page.getByRole('dialog', { name: 'New playlist' })
+    await expect(dialog.getByRole('button', { name: 'Save' })).toBeDisabled()
+    await dialog.getByRole('textbox', { name: 'Name' }).fill('Rainy Commute')
+    await dialog.getByRole('textbox', { name: 'Description' }).fill('for the 8:15 bus')
+    await expect(dialog.getByRole('radio', { name: /^Private/ })).toBeChecked()
+    await pickVisibility(dialog, 'Public')
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    await expect(toast(page, 'Playlist created')).toBeVisible()
+    await expect(dialog).toBeHidden()
 
-  const unknown = { video_id: 'zzzzzzzzzzz', codec: 'mp3', bitrate: '320', title: 'Not Downloaded' }
-  await importJson(page, { ...data, name: 'Late Night Copy', tracks: [...data.tracks, unknown] })
-  await expect(
-    toast(page, `imported "Late Night Copy" — ${lateNightTitles.length} added, 1 not in catalog yet`),
-  ).toBeVisible()
-  await page.getByRole('link', { name: /Late Night Copy/ }).click()
-  await expect(page.getByRole('heading', { name: 'Late Night Copy' })).toBeVisible()
-  await expect(page.getByText('◌ private playlist')).toBeVisible()
-  await expect(page.getByText(`${lateNightTitles.length} tracks`)).toBeVisible()
-  for (const t of lateNightTitles) await expect(catalogRow(page, t)).toBeVisible()
+    // Straight into the new, empty playlist.
+    await expect(page).toHaveURL(/\/playlists\/[^/]+$/)
+    await expect(heading(page, 'Rainy Commute')).toBeVisible()
+    await expect(meta(page, 'Playlist · Public')).toBeVisible()
+    await expect(main(page).getByText('for the 8:15 bus')).toBeVisible()
+    await expect(main(page).getByText('This playlist is empty')).toBeVisible()
+
+    await page.goto('/library')
+    await expect(card(page, 'Rainy Commute')).toContainText('0 songs')
+  })
+
+  test('create a playlist from the sidebar', async ({ page }) => {
+    await page.goto('/')
+    await sidebar(page).getByRole('button', { name: 'New playlist' }).click()
+    const dialog = page.getByRole('dialog', { name: 'New playlist' })
+    await dialog.getByRole('textbox', { name: 'Name' }).fill('Garage Nights')
+    await dialog.getByRole('textbox', { name: 'Name' }).press('Enter')
+    await expect(toast(page, 'Playlist created')).toBeVisible()
+    await expect(heading(page, 'Garage Nights')).toBeVisible()
+    await expect(meta(page, 'Playlist · Private')).toBeVisible()
+
+    // It joins "Your playlists" in the sidebar, which now leads to it.
+    const link = sidebar(page).getByRole('link', { name: /^Garage Nights/ })
+    await expect(link).toContainText('0 songs')
+    await page.goto('/')
+    await link.click()
+    await expect(heading(page, 'Garage Nights')).toBeVisible()
+  })
+
+  test('cancel discards the new-playlist dialog', async ({ page }) => {
+    await page.goto('/library')
+    await sidebar(page).getByRole('button', { name: 'New playlist' }).click()
+    const dialog = page.getByRole('dialog', { name: 'New playlist' })
+    await dialog.getByRole('textbox', { name: 'Name' }).fill('Never Saved')
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await expect(dialog).toBeHidden()
+    await expect(page).toHaveURL(/\/library$/)
+    await expect(page.getByRole('link', { name: /Never Saved/ })).toHaveCount(0)
+  })
 })
 
-test('importing a playlist keeps its track order', async ({ page }, testInfo) => {
-  const data = await exportLateNight(page, testInfo.outputPath('export.json'))
-  let held: import('@playwright/test').Route | undefined
-  let settled = 0
-  await page.route('**/api/playlists/*/tracks', async (route) => {
-    if (route.request().method() !== 'POST') return route.fallback()
-    if (!held) {
-      held = route
-      return
-    }
-    await route.fulfill({ response: await route.fetch() })
-    if (++settled === data.tracks.length - 1) await held.continue()
+test.describe('adding tracks', () => {
+  test('add a catalog track to an existing playlist', async ({ page }) => {
+    await openTrackMenu(await catalogTrack(page, 'Midnight Frequency'))
+    await trackMenu(page).getByRole('menuitem', { name: 'Add to playlist' }).click()
+    const sheet = page.getByRole('dialog', { name: 'Add to playlist' })
+    await expect(sheet.getByRole('button', { name: /^Sunday Chill/ })).toContainText(`${sundayTitles.length} songs · Private`)
+    await sheet.getByRole('button', { name: /^Sunday Chill/ }).click()
+    await expect(toast(page, 'Added to Sunday Chill')).toBeVisible()
+    await expect(sheet).toBeHidden()
+
+    await openPlaylist(page, 'Sunday Chill')
+    await expect(meta(page, `${sundayTitles.length + 1} songs`)).toBeVisible()
+    await expectOrder(page, [...sundayTitles, 'Midnight Frequency'])
+
+    // Adding it again changes nothing.
+    await openTrackMenu(trackRow(page, 'Midnight Frequency'))
+    await trackMenu(page).getByRole('menuitem', { name: 'Add to playlist' }).click()
+    await sheet.getByRole('button', { name: /^Sunday Chill/ }).click()
+    await expect(toast(page, 'Already in Sunday Chill')).toBeVisible()
+    await expect(meta(page, `${sundayTitles.length + 1} songs`)).toBeVisible()
   })
-  await importJson(page, { ...data, name: 'Late Night Copy' })
-  await expect(toast(page, `imported "Late Night Copy" — ${lateNightTitles.length} added`)).toBeVisible()
-  await page.getByRole('link', { name: /Late Night Copy/ }).click()
-  await expect(page.getByRole('heading', { name: 'Late Night Copy' })).toBeVisible()
-  await expect(page.getByText(`${lateNightTitles.length} tracks`)).toBeVisible()
-  await expectOrder(page, lateNightTitles)
+
+  test('create a playlist straight from a track menu', async ({ page }) => {
+    await openTrackMenu(await catalogTrack(page, 'Basement Show'))
+    await trackMenu(page).getByRole('menuitem', { name: 'Add to playlist' }).click()
+    const sheet = page.getByRole('dialog', { name: 'Add to playlist' })
+    await sheet.getByRole('button', { name: 'New playlist…' }).click()
+    await sheet.getByRole('textbox', { name: 'Playlist name' }).fill('Garage Nights')
+    await sheet.getByRole('button', { name: 'Save' }).click()
+    await expect(toast(page, 'Added to Garage Nights')).toBeVisible()
+
+    await openPlaylist(page, 'Garage Nights')
+    await expect(meta(page, 'Playlist · Private')).toBeVisible()
+    await expectOrder(page, ['Basement Show'])
+  })
 })
 
-test('a broken playlist file is rejected', async ({ page }) => {
-  await page.goto('/playlists')
-  const chooser = page.waitForEvent('filechooser')
-  await page.getByRole('button', { name: '⬆ import' }).click()
-  await (await chooser).setFiles({ name: 'oops.json', mimeType: 'application/json', buffer: Buffer.from('{not json') })
-  await expect(toast(page, 'import failed — invalid playlist file')).toBeVisible()
+test.describe('a playlist page', () => {
+  test('play from the top, from a row, or shuffled @mobile', async ({ page }) => {
+    await openPlaylist(page, 'Late Night Drive')
+    await expect(main(page).getByText('neon, rain and empty highways')).toBeVisible()
+    await expect(meta(page, `${lateNightTitles.length} songs`)).toBeVisible()
+
+    await main(page).getByRole('button', { name: 'Play', exact: true }).click()
+    await expectNowPlaying(page, lateNightTitles[0])
+    await expectAudible(page)
+
+    await catalogRow(page, lateNightTitles[2]).click()
+    await expectNowPlaying(page, lateNightTitles[2])
+
+    await main(page).getByRole('button', { name: 'Shuffle', exact: true }).click()
+    await expect(page.getByTestId('player-bar').getByTestId('np-title')).toHaveText(new RegExp(lateNightTitles.map(esc).join('|')))
+    await expectAudible(page)
+  })
+
+  test('rename, describe and publish a playlist', async ({ page }) => {
+    await openPlaylist(page, 'Sunday Chill')
+    await expect(meta(page, 'Playlist · Private')).toBeVisible()
+    let menu = await openPlaylistMenu(page, 'Sunday Chill')
+    expect(await menuItems(menu)).toEqual(['Edit playlist', 'Drag to reorder', 'Export', 'Delete playlist'])
+
+    await menu.getByRole('menuitem', { name: 'Edit playlist' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Edit playlist' })
+    await expect(dialog.getByRole('textbox', { name: 'Name' })).toHaveValue('Sunday Chill')
+    await expect(dialog.getByRole('radio', { name: /^Private/ })).toBeChecked()
+    await dialog.getByRole('textbox', { name: 'Name' }).fill('Sunday Reset')
+    await dialog.getByRole('textbox', { name: 'Description' }).fill('coffee, plants, no notifications')
+    await pickVisibility(dialog, 'Public')
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    await expect(toast(page, 'Changes saved')).toBeVisible()
+    await expect(dialog).toBeHidden()
+
+    await expect(heading(page, 'Sunday Reset')).toBeVisible()
+    await expect(main(page).getByText('coffee, plants, no notifications')).toBeVisible()
+    await expect(meta(page, 'Playlist · Public')).toBeVisible()
+    await expect(sidebar(page).getByRole('link', { name: /^Sunday Reset/ })).toBeVisible()
+    // Public now: it can be shared.
+    menu = await openPlaylistMenu(page, 'Sunday Reset')
+    await expect(menu.getByRole('menuitem', { name: 'Copy link' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(menu).toBeHidden()
+
+    await page.goto('/library')
+    await expect(card(page, 'Sunday Reset')).toBeVisible()
+    await expect(card(page, 'Sunday Reset').getByRole('img', { name: 'Private' })).toHaveCount(0)
+    await expect(card(page, 'Sunday Chill')).toHaveCount(0)
+  })
+
+  test('Copy link puts a public playlist\'s address on the clipboard', async ({ page, context, baseURL }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: baseURL })
+    await openPlaylist(page, 'Gym Rotation')
+    const menu = await openPlaylistMenu(page, 'Gym Rotation')
+    await menu.getByRole('menuitem', { name: 'Copy link' }).click()
+    await expect(toast(page, 'Link copied')).toBeVisible()
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`${baseURL}/playlists/pl-gym`)
+  })
+
+  test('drag a track to reorder, and the order sticks', async ({ page }) => {
+    await openPlaylist(page, 'Late Night Drive')
+    await (await openPlaylistMenu(page, 'Late Night Drive')).getByRole('menuitem', { name: 'Drag to reorder' }).click()
+    const list = main(page).getByRole('list', { name: 'Drag to reorder' })
+    const item = (title: string) => list.getByRole('listitem').filter({ hasText: title })
+    const saved = orderSaved(page)
+    await item(lateNightTitles[0]).dragTo(item(lateNightTitles[2]))
+    await saved
+
+    const expected = [lateNightTitles[1], lateNightTitles[2], lateNightTitles[0], ...lateNightTitles.slice(3)]
+    await expect(list.getByRole('listitem')).toHaveText(expected.map((t) => new RegExp(esc(t))))
+    await main(page).getByRole('button', { name: 'Done' }).click()
+    await expectOrder(page, expected)
+    await page.reload()
+    await expectOrder(page, expected)
+  })
+
+  test('reorder with the up and down buttons @mobile', async ({ page }) => {
+    await openPlaylist(page, 'Late Night Drive')
+    await (await openPlaylistMenu(page, 'Late Night Drive')).getByRole('menuitem', { name: 'Drag to reorder' }).click()
+    const list = main(page).getByRole('list', { name: 'Drag to reorder' })
+    const item = (title: string) => list.getByRole('listitem').filter({ hasText: title })
+    // The play controls and the filter step aside while reordering.
+    await expect(main(page).getByRole('button', { name: 'Play', exact: true })).toHaveCount(0)
+    await expect(item(lateNightTitles[0]).getByRole('button', { name: 'Move up' })).toBeDisabled()
+    await expect(item(lateNightTitles.at(-1)!).getByRole('button', { name: 'Move down' })).toBeDisabled()
+
+    let saved = orderSaved(page)
+    await item('Laser Grid').getByRole('button', { name: 'Move up' }).click()
+    await saved
+    saved = orderSaved(page)
+    await item('Chrome Horizon').getByRole('button', { name: 'Move down' }).click()
+    await saved
+
+    const expected = ['Laser Grid', 'Chrome Horizon', 'Night Runner', ...lateNightTitles.slice(3)]
+    await expect(list.getByRole('listitem')).toHaveText(expected.map((t) => new RegExp(esc(t))))
+    await main(page).getByRole('button', { name: 'Done' }).click()
+    await expectOrder(page, expected)
+    await page.reload()
+    await expectOrder(page, expected)
+  })
+
+  test('remove a track, then undo @mobile', async ({ page }) => {
+    await openPlaylist(page, 'Late Night Drive')
+    await openTrackMenu(trackRow(page, 'Laser Grid'))
+    await trackMenu(page).getByRole('menuitem', { name: 'Remove from this playlist' }).click()
+    await expect(toast(page, 'Removed from playlist')).toBeVisible()
+    await expect(catalogRow(page, 'Laser Grid')).toHaveCount(0)
+    await expect(meta(page, `${lateNightTitles.length - 1} songs`)).toBeVisible()
+
+    await toast(page, 'Removed from playlist').getByRole('button', { name: 'Undo' }).click()
+    await expect(catalogRow(page, 'Laser Grid')).toBeVisible()
+    await expect(meta(page, `${lateNightTitles.length} songs`)).toBeVisible()
+  })
+
+  // Undo re-appends the track (POST /tracks) instead of restoring its position.
+  test('undo puts a removed track back where it was', async ({ page }) => {
+    await openPlaylist(page, 'Late Night Drive')
+    await openTrackMenu(trackRow(page, 'Laser Grid'))
+    await trackMenu(page).getByRole('menuitem', { name: 'Remove from this playlist' }).click()
+    await toast(page, 'Removed from playlist').getByRole('button', { name: 'Undo' }).click()
+    await expect(meta(page, `${lateNightTitles.length} songs`)).toBeVisible()
+    await expectOrder(page, lateNightTitles)
+  })
+
+  test('delete asks for confirmation first', async ({ page }) => {
+    await openPlaylist(page, 'Gym Rotation')
+    await (await openPlaylistMenu(page, 'Gym Rotation')).getByRole('menuitem', { name: 'Delete playlist' }).click()
+    const confirm = page.getByRole('dialog', { name: 'Delete playlist' })
+    await expect(confirm).toContainText('Delete "Gym Rotation"? This can\'t be undone.')
+    await confirm.getByRole('button', { name: 'Cancel' }).click()
+    await expect(confirm).toBeHidden()
+    await expect(heading(page, 'Gym Rotation')).toBeVisible()
+
+    await (await openPlaylistMenu(page, 'Gym Rotation')).getByRole('menuitem', { name: 'Delete playlist' }).click()
+    await confirm.getByRole('button', { name: 'Delete' }).click()
+    await expect(toast(page, 'Playlist deleted')).toBeVisible()
+    await expect(page).toHaveURL(/\/library$/)
+    await expect(card(page, 'Late Night Drive')).toBeVisible()
+    await expect(card(page, 'Gym Rotation')).toHaveCount(0)
+    await expect(sidebar(page).getByRole('link', { name: /^Gym Rotation/ })).toHaveCount(0)
+  })
+
+  test("someone else's public playlist is read-only but playable", async ({ page }) => {
+    await page.goto('/library')
+    await main(page).getByRole('link', { name: /^Marta's Picks/ }).click()
+    await expect(heading(page, "Marta's Picks")).toBeVisible()
+    await expect(meta(page, 'Playlist · Public')).toBeVisible()
+    const menu = await openPlaylistMenu(page, "Marta's Picks")
+    expect(await menuItems(menu)).toEqual(['Copy link', 'Export'])
+    await page.keyboard.press('Escape')
+    await expect(menu).toBeHidden()
+
+    await openTrackMenu(trackRow(page, 'Satellite Heart'))
+    await expect(trackMenu(page).getByRole('menuitem', { name: 'Add to queue' })).toBeVisible()
+    await expect(trackMenu(page).getByRole('menuitem', { name: 'Remove from this playlist' })).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await expect(trackMenu(page)).toBeHidden()
+
+    await main(page).getByRole('button', { name: 'Play', exact: true }).click()
+    await expectNowPlaying(page, 'Fuego Lento')
+  })
+
+  test('a long playlist can be filtered', async ({ page, request, apiURL }) => {
+    const { id } = await (await request.post(`${apiURL}/api/playlists`, { data: { name: 'Everything' } })).json()
+    const tracks = library.slice(0, 14)
+    const res = await request.post(`${apiURL}/api/playlists/${id}/tracks/bulk`, {
+      data: { tracks: tracks.map((t) => ({ video_id: t.id, codec: 'mp3', bitrate: '320' })) },
+    })
+    expect((await res.json()).added).toBe(tracks.length)
+
+    // Short playlists don't get one.
+    await openPlaylist(page, 'Late Night Drive')
+    await expect(page.getByRole('textbox', { name: 'Search in playlist' })).toHaveCount(0)
+
+    await openPlaylist(page, 'Everything')
+    const search = page.getByRole('textbox', { name: 'Search in playlist' })
+    await search.fill('glass harbor')
+    const glass = tracks.filter((t) => t.artist === 'Glass Harbor').map((t) => t.title)
+    await expectOrder(page, glass)
+    await search.fill('qwertyuiop')
+    await expect(main(page).getByText('Nothing matches "qwertyuiop"')).toBeVisible()
+    await page.getByRole('button', { name: 'Clear search' }).click()
+    await expect(rows(page).first()).toHaveAccessibleName(`Play: ${tracks[0].title}`)
+  })
+})
+
+test.describe('export and import', () => {
+  async function exportLateNight(page: Page, outPath: string) {
+    await openPlaylist(page, 'Late Night Drive')
+    const menu = await openPlaylistMenu(page, 'Late Night Drive')
+    const download = page.waitForEvent('download')
+    await menu.getByRole('menuitem', { name: 'Export' }).click()
+    const file = await download
+    expect(file.suggestedFilename()).toBe('Late_Night_Drive.json')
+    await file.saveAs(outPath)
+    return JSON.parse(readFileSync(outPath, 'utf8'))
+  }
+
+  async function importJson(page: Page, data: unknown, raw?: string) {
+    await page.goto('/library')
+    const chooser = page.waitForEvent('filechooser')
+    await main(page).getByRole('button', { name: 'Import JSON' }).click()
+    await (await chooser).setFiles({
+      name: 'copy.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(raw ?? JSON.stringify(data)),
+    })
+  }
+
+  test('export to JSON and import it back as a new playlist', async ({ page }, testInfo) => {
+    const data = await exportLateNight(page, testInfo.outputPath('export.json'))
+    expect(data.name).toBe('Late Night Drive')
+    expect(data.description).toBe(lateNight.description)
+    expect(data.tracks.map((t: { title: string }) => t.title)).toEqual(lateNightTitles)
+
+    const unknown = { video_id: 'zzzzzzzzzzz', codec: 'mp3', bitrate: '320', title: 'Not Downloaded' }
+    await importJson(page, { ...data, name: 'Late Night Copy', tracks: [...data.tracks, unknown] })
+    const done = toast(page, `Imported “Late Night Copy”: ${lateNightTitles.length} added, 1 not downloaded`)
+    await expect(done).toBeVisible()
+    await expect(card(page, 'Late Night Copy')).toBeVisible()
+    await done.getByRole('button', { name: 'Open' }).click()
+
+    await expect(heading(page, 'Late Night Copy')).toBeVisible()
+    await expect(main(page).getByText(lateNight.description!)).toBeVisible()
+    await expect(meta(page, 'Playlist · Private')).toBeVisible()
+    await expect(meta(page, `${lateNightTitles.length} songs`)).toBeVisible()
+    await expectOrder(page, lateNightTitles)
+  })
+
+  test('importing a playlist keeps the file\'s track order', async ({ page }, testInfo) => {
+    const data = await exportLateNight(page, testInfo.outputPath('export.json'))
+    const reversed = [...data.tracks].reverse()
+    await importJson(page, { ...data, name: 'Late Night Reversed', tracks: reversed })
+    await expect(toast(page, `Imported “Late Night Reversed”: ${lateNightTitles.length} added, 0 not downloaded`)).toBeVisible()
+    await card(page, 'Late Night Reversed').click()
+    await expect(heading(page, 'Late Night Reversed')).toBeVisible()
+    await expectOrder(page, [...lateNightTitles].reverse())
+  })
+
+  test('a broken playlist file is rejected', async ({ page }) => {
+    await importJson(page, null, '{not json')
+    await expect(toast(page, 'Invalid playlist file')).toBeVisible()
+    await expect(card(page, 'copy')).toHaveCount(0)
+  })
 })

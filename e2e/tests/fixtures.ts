@@ -102,23 +102,47 @@ export const test = base.extend<TestOptions & { resetBackend: void }>({
 export { expect }
 
 // ── page helpers ──────────────────────────────────────────────────────────────
+// Labels are the app's English strings (frontend/src/shared/i18n/en.ts); the
+// suite runs with locale en-US.
 
+/** The docked player: the full bar on desktop, the mini player on phones (which
+ *  only has play/pause, like and the thin scrubber — the rest lives in the
+ *  now-playing view, see nowPlaying()). */
 export function playerBar(page: Page) {
   const bar = page.getByTestId('player-bar')
   return {
     root: bar,
-    title: bar.getByRole('button', { name: 'open now playing' }),
-    play: bar.getByRole('button', { name: 'play', exact: true }),
-    pause: bar.getByRole('button', { name: 'pause', exact: true }),
-    next: bar.getByRole('button', { name: 'next', exact: true }),
-    prev: bar.getByRole('button', { name: 'prev', exact: true }),
-    seek: bar.getByRole('slider', { name: 'seek' }),
-    shuffle: bar.getByRole('button', { name: /^shuffle (on|off)$/ }),
-    repeat: bar.getByRole('button', { name: /^repeat: / }),
-    volume: bar.getByRole('slider', { name: 'volume' }),
-    mute: bar.getByRole('button', { name: /^(mute|unmute)$/ }),
-    queueButton: bar.getByRole('button', { name: 'play queue' }),
-    close: bar.getByRole('button', { name: 'close player' }),
+    title: bar.getByTestId('np-title'),
+    open: bar.getByRole('button', { name: 'Open now playing' }).first(),
+    play: bar.getByRole('button', { name: 'Play', exact: true }),
+    pause: bar.getByRole('button', { name: 'Pause', exact: true }),
+    next: bar.getByRole('button', { name: 'Next', exact: true }),
+    prev: bar.getByRole('button', { name: 'Previous', exact: true }),
+    seek: bar.getByRole('slider', { name: 'Seek' }),
+    shuffle: bar.getByRole('button', { name: /^Shuffle (on|off)$/ }),
+    repeat: bar.getByRole('button', { name: /^Repeat: / }),
+    volume: bar.getByRole('slider', { name: 'Volume' }),
+    mute: bar.getByRole('button', { name: /^(Mute|Unmute)$/ }),
+    like: bar.getByRole('button', { name: /Liked Songs$/ }),
+    queueButton: bar.getByRole('button', { name: 'Queue', exact: true }),
+    close: bar.getByRole('button', { name: 'Stop and close' }),
+  }
+}
+
+/** The full-screen now-playing view (a dialog). */
+export function nowPlaying(page: Page) {
+  const view = page.getByRole('dialog', { name: 'Now playing' })
+  return {
+    root: view,
+    close: view.getByRole('button', { name: 'Close now playing' }),
+    play: view.getByRole('button', { name: 'Play', exact: true }),
+    pause: view.getByRole('button', { name: 'Pause', exact: true }),
+    next: view.getByRole('button', { name: 'Next', exact: true }),
+    prev: view.getByRole('button', { name: 'Previous', exact: true }),
+    seek: view.getByRole('slider', { name: 'Seek' }),
+    shuffle: view.getByRole('button', { name: /^Shuffle (on|off)$/ }),
+    repeat: view.getByRole('button', { name: /^Repeat: / }),
+    queue: view.getByTestId('np-queue'),
   }
 }
 
@@ -154,21 +178,31 @@ export async function seekNearEnd(page: Page, secondsLeft = 0.6) {
 }
 
 export function toast(page: Page, text: string | RegExp): Locator {
-  return page.getByRole('status').filter({ hasText: text })
+  return page.getByRole('status').or(page.getByRole('alert')).filter({ hasText: text })
 }
 
+/** A track row's main (play) button. */
 export function catalogRow(page: Page, title: string): Locator {
-  return page.getByRole('button', { name: `play ${title}`, exact: true })
+  return page.getByRole('button', { name: `Play: ${title}`, exact: true })
 }
 
-/** Track menus close on any page scroll (they're fixed-positioned), so bring
- * the trigger into view first — otherwise the scroll Playwright does as part
- * of the click lands right after the menu opens and dismisses it. */
-export async function openTrackMenu(row: Locator, triggerTitle = 'add to playlist') {
-  const trigger = row.getByTitle(triggerTitle)
+/** The <li> of a track row, for reaching its ♥ / ⋯ / download buttons. */
+export function trackRow(page: Page, title: string): Locator {
+  return page.locator('li.track-row').filter({ has: page.getByRole('button', { name: `Play: ${title}`, exact: true }) })
+}
+
+/** Open a row's ⋯ menu (a popover on desktop, a bottom sheet on phones).
+ *  Menus close on scroll, so bring the trigger into view first. */
+export async function openTrackMenu(row: Locator) {
+  const trigger = row.getByRole('button', { name: /^Options for / })
   await trigger.scrollIntoViewIfNeeded()
   await expect(trigger).toBeInViewport()
   await trigger.click()
+}
+
+/** The open track menu: a popover (role=menu) on desktop, a sheet on phones. */
+export function trackMenu(page: Page) {
+  return page.getByRole('menu').or(page.getByRole('dialog', { name: /^Options for / }))
 }
 
 /** Let the page open its /ws/progress socket, but only connect it to the
@@ -188,10 +222,8 @@ export async function holdProgressSocketUntilFinished(page: Page, apiURL: string
   })
 }
 
-/** Catalog page with the full list expanded (it starts collapsed). */
+/** Library → Catalog tab: every downloaded track, virtualised. */
 export async function openFullCatalog(page: Page) {
-  await page.goto('/catalog')
-  const toggle = page.getByRole('button', { name: /the full catalog/ })
-  await toggle.click()
-  await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  await page.goto('/library?tab=catalog')
+  await expect(page.getByRole('tab', { name: 'Catalog' })).toHaveAttribute('aria-selected', 'true')
 }

@@ -1,55 +1,76 @@
 // Offline downloads live in the native (Capacitor) build only; on the web the
 // testable part is how the app behaves when the network goes away: the badge,
-// error states with a retry, and audio that is already buffered.
-import { catalogRow, expect, expectAudible, library, openFullCatalog, playerBar, test, toast } from './fixtures'
+// error states and how they recover, and audio that is already buffered.
+import type { Page } from '@playwright/test'
+import { catalogRow, expect, expectAudible, openFullCatalog, playerBar, test, trackRow } from './fixtures'
 
-const offlineBadge = (page: import('@playwright/test').Page) =>
-  page.getByRole('status').filter({ hasText: '◌ offline' })
+const HINT = "You're offline: downloaded music still plays"
+const main = (page: Page) => page.getByRole('main')
 
-test('the header shows an offline badge while the connection is down @mobile', async ({ page, context }) => {
-  await page.goto('/catalog')
-  await expect(page.getByText('░▒▓ shared catalog ▓▒░')).toBeVisible()
+/** The "Offline" badge: at the foot of the sidebar on desktop, in the top bar
+ *  on phones. Only one of the two is ever on screen on a root page. */
+const offlineBadge = (page: Page) => page.getByText('Offline', { exact: true }).filter({ visible: true })
+/** The same badge as assistive tech sees it: a live status. */
+const offlineStatus = (page: Page) => page.getByRole('status').filter({ hasText: /^Offline$/ })
+const loadError = (page: Page) => main(page).getByText("Couldn't load", { exact: true })
+
+test('an offline badge shows while the connection is down @mobile', async ({ page, context }) => {
+  await page.goto('/')
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
   await expect(offlineBadge(page)).toHaveCount(0)
   await context.setOffline(true)
   await expect(offlineBadge(page)).toBeVisible()
-  await expect(offlineBadge(page)).toHaveAttribute('title', "you're offline — downloaded music still plays")
+  await expect(page.getByTitle(HINT).filter({ visible: true })).toBeVisible()
   await context.setOffline(false)
   await expect(offlineBadge(page)).toHaveCount(0)
 })
 
-test('the catalog explains a failed load and recovers on retry', async ({ page }) => {
+test('the offline badge is announced as a status @mobile', async ({ page, context, isMobile }) => {
+  await page.goto('/')
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+  await context.setOffline(true)
+  await expect(offlineStatus(page)).toBeVisible()
+  await context.setOffline(false)
+  await expect(offlineStatus(page)).toHaveCount(0)
+})
+
+test('the catalog explains a failed load and recovers once the connection is back', async ({ page, context }) => {
   await page.route(/\/api\/catalog\/tracks\?/, (route) => route.abort('internetdisconnected'))
-  await page.goto('/catalog')
-  await expect(page.getByText(/^failed to load:/)).toBeVisible()
+  await openFullCatalog(page)
+  await expect(loadError(page)).toBeVisible()
 
   await page.unroute(/\/api\/catalog\/tracks\?/)
-  await page.getByRole('button', { name: '↻ retry' }).click()
-  await expect(page.getByText(/^failed to load:/)).toHaveCount(0)
-  const toggle = page.getByRole('button', { name: /the full catalog/ })
-  await expect(toggle).toContainText(`${library.length} tracks`)
+  await context.setOffline(true)
+  await expect(offlineBadge(page)).toBeVisible()
+  await context.setOffline(false)
+  // Coming back online refetches what failed.
+  await expect(loadError(page)).toHaveCount(0)
+  await expect(main(page).getByRole('button', { name: /^Play: / }).first()).toBeVisible()
 })
 
-test('playlists that cannot load offer a retry', async ({ page }) => {
+test('playlists that cannot load recover when the tab is opened again', async ({ page }) => {
   await page.route(/\/api\/playlists(\?|$)/, (route) => route.abort('internetdisconnected'))
-  await page.goto('/playlists')
-  await expect(page.getByText(/^failed to load playlists:/)).toBeVisible()
+  await page.goto('/library')
+  await expect(loadError(page)).toBeVisible()
 
   await page.unroute(/\/api\/playlists(\?|$)/)
-  await page.getByRole('button', { name: '↻ retry' }).click()
-  await expect(page.getByRole('link', { name: /Late Night Drive/ })).toBeVisible()
-  await expect(page.getByText(/^failed to load playlists:/)).toHaveCount(0)
+  await page.getByRole('tab', { name: 'Albums' }).click()
+  await page.getByRole('tab', { name: 'Playlists' }).click()
+  await expect(main(page).getByRole('link', { name: /Late Night Drive/ })).toBeVisible()
+  await expect(loadError(page)).toHaveCount(0)
 })
 
-test('a playlist that cannot load links back to the list', async ({ page }) => {
+test('a playlist that cannot load links back to the library', async ({ page }) => {
   await page.route(/\/api\/playlists\/pl-gym$/, (route) => route.abort('internetdisconnected'))
   await page.goto('/playlists/pl-gym')
-  await expect(page.getByText(/^could not load playlist —/)).toBeVisible()
-  await page.getByRole('link', { name: '◀ all playlists' }).click()
-  await expect(page).toHaveURL(/\/playlists$/)
+  await expect(loadError(page)).toBeVisible()
+  await main(page).getByRole('link', { name: 'Library', exact: true }).click()
+  await expect(page).toHaveURL(/\/library$/)
 })
 
-test('a track that is already buffered keeps playing offline', async ({ page, context }) => {
+test('a track that is already buffered keeps playing offline @mobile', async ({ page, context }) => {
   await openFullCatalog(page)
+  await page.getByRole('textbox', { name: 'Filter' }).fill('weathervane')
   await catalogRow(page, 'Weathervane').click()
   await expectAudible(page)
   await expect
@@ -64,11 +85,24 @@ test('a track that is already buffered keeps playing offline', async ({ page, co
   await expect(playerBar(page).pause).toBeVisible()
 })
 
-test('actions that need the server fail loudly while offline', async ({ page, context }) => {
+test('a like that cannot reach the server is undone and reported', async ({ page }) => {
   await openFullCatalog(page)
-  const row = catalogRow(page, 'Weathervane')
+  await page.getByRole('textbox', { name: 'Filter' }).fill('weathervane')
+  const like = trackRow(page, 'Weathervane').getByRole('button', { name: 'Save to Liked Songs' })
+  await expect(like).toHaveAttribute('aria-pressed', 'false')
+  await page.route(/\/api\/catalog\/tracks\/.+\/own$/, (route) => route.abort('internetdisconnected'))
+  await like.click()
+  await expect(page.getByRole('alert').filter({ hasText: "Couldn't update Liked Songs" })).toBeVisible()
+  await expect(like).toHaveAttribute('aria-pressed', 'false')
+})
+
+test('a like made while offline fails loudly instead of being held', async ({ page, context }) => {
+  await openFullCatalog(page)
+  await page.getByRole('textbox', { name: 'Filter' }).fill('weathervane')
+  const like = trackRow(page, 'Weathervane').getByRole('button', { name: /Liked Songs$/ })
+  await expect(like).toHaveAttribute('aria-pressed', 'false')
   await context.setOffline(true)
-  await row.getByTitle('save to your library — no re-download').click()
-  await expect(toast(page, /couldn't|failed|offline|network/i)).toBeVisible()
-  await expect(row.getByTitle('save to your library — no re-download')).toBeVisible()
+  await like.click()
+  await expect(page.getByRole('alert').filter({ hasText: "Couldn't update Liked Songs" })).toBeVisible()
+  await expect(like).toHaveAttribute('aria-pressed', 'false')
 })

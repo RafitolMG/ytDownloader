@@ -1,49 +1,171 @@
-import { expect, test } from './fixtures'
+import type { Page } from '@playwright/test'
+import { expect, seedPlaylist, test, toast } from './fixtures'
+
+const sidebar = (page: Page) => page.getByRole('complementary', { name: 'Primary navigation' })
+const profileMenu = (page: Page) => page.getByRole('menu', { name: 'Profile' })
+const homeHeading = (page: Page) => page.getByRole('heading', { level: 1, name: /^Good (morning|afternoon|evening)/ })
+const searchBox = (page: Page) => page.getByRole('textbox', { name: 'Search songs, artists, albums or paste a link' })
+const libraryTab = (page: Page, name: string) => page.getByRole('tab', { name, exact: true })
 
 test('unknown routes render the 404 page with a way home', async ({ page }) => {
   await page.goto('/definitely/not/a/page')
-  await expect(page.getByText('404')).toBeVisible()
-  await expect(page.getByText('░▒▓ lost in the void ▓▒░')).toBeVisible()
-  await page.getByRole('link', { name: '◀ back to base' }).click()
+  await expect(page.getByText('404', { exact: true })).toBeVisible()
+  await expect(page.getByText('Lost in the void')).toBeVisible()
+  await page.getByRole('link', { name: 'Back home' }).click()
   await expect(page).toHaveURL(/\/$/)
-  await expect(page.getByPlaceholder('search or paste URL...')).toBeVisible()
+  await expect(homeHeading(page)).toBeVisible()
 })
 
-test('/library is an alias for the catalog', async ({ page }) => {
+test('old URLs redirect to their new homes', async ({ page }) => {
+  await page.goto('/catalog')
+  await expect(page).toHaveURL(/\/library\?tab=catalog$/)
+  await expect(libraryTab(page, 'Catalog')).toHaveAttribute('aria-selected', 'true')
+
+  await page.goto('/queue')
+  await expect(page).toHaveURL(/\/downloads$/)
+  await expect(page.getByRole('heading', { level: 1, name: 'Downloads' })).toBeVisible()
+  await expect(page.getByTestId('job-row').first()).toBeVisible()
+
+  await page.goto('/playlists')
+  await expect(page).toHaveURL(/\/library$/)
+  await expect(libraryTab(page, 'Playlists')).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('main').getByRole('link', { name: new RegExp(seedPlaylist('late_night').name) })).toBeVisible()
+
+  await page.goto('/albums')
+  await expect(page).toHaveURL(/\/library\?tab=albums$/)
+  await expect(libraryTab(page, 'Albums')).toHaveAttribute('aria-selected', 'true')
+
+  await page.goto('/capture')
+  await expect(page).toHaveURL(/\/search$/)
+  await expect(searchBox(page)).toBeVisible()
+
+  await page.goto('/playlist/pl-late_night')
+  await expect(page).toHaveURL(/\/playlists\/pl-late_night$/)
+  await expect(page.getByRole('heading', { level: 1, name: seedPlaylist('late_night').name })).toBeVisible()
+})
+
+test('the sidebar moves between Home, Search, Library and Downloads', async ({ page }) => {
   await page.goto('/library')
-  await expect(page).toHaveURL(/\/catalog$/)
-  await expect(page.getByRole('textbox', { name: 'search the catalog and youtube music' })).toBeVisible()
-})
+  // The phone bottom nav is not rendered on desktop.
+  await expect(page.getByRole('navigation', { name: 'Primary navigation' })).toBeHidden()
 
-test('header tabs move between the main sections', async ({ page }) => {
-  await page.goto('/')
-  const tabs = [
-    { name: 'catalog', url: /\/catalog$/, marker: page.getByRole('textbox', { name: 'search the catalog and youtube music' }) },
-    { name: 'albums', url: /\/albums$/, marker: page.getByText('░▒▓ albums ▓▒░') },
-    { name: 'playlists', url: /\/playlists$/, marker: page.getByText('░▒▓ playlists ▓▒░') },
-    { name: 'capture', url: /\/$/, marker: page.getByPlaceholder('search or paste URL...') },
+  const stops = [
+    { name: 'Home', url: /\/$/, marker: homeHeading(page) },
+    { name: 'Search', url: /\/search$/, marker: searchBox(page) },
+    { name: 'Library', url: /\/library$/, marker: page.getByRole('heading', { level: 1, name: 'Your library' }) },
+    { name: 'Downloads', url: /\/downloads$/, marker: page.getByRole('heading', { level: 1, name: 'Downloads' }) },
   ]
-  for (const t of tabs) {
-    await page.getByRole('link', { name: t.name, exact: true }).click()
-    await expect(page).toHaveURL(t.url)
-    await expect(t.marker).toBeVisible()
+  for (const s of stops) {
+    const link = sidebar(page).getByRole('link', { name: s.name, exact: true })
+    await link.click()
+    await expect(page).toHaveURL(s.url)
+    await expect(s.marker).toBeVisible()
+    await expect(link).toHaveAttribute('aria-current', 'page')
   }
 })
 
-test('side menu opens secondary pages and closes again', async ({ page }) => {
+test('Your playlists lists Liked Songs and your own playlists, and New playlist adds one', async ({ page }) => {
   await page.goto('/')
-  await page.getByRole('button', { name: 'open menu' }).click()
-  const menu = page.getByRole('dialog', { name: 'menu' })
-  await expect(menu).not.toHaveAttribute('inert')
-  await expect(menu.getByText('dev')).toBeVisible()
-  await menu.getByRole('link', { name: /stats/ }).click()
-  await expect(page).toHaveURL(/\/stats$/)
-  await expect(page.getByText('★ your stats')).toBeVisible()
+  const side = sidebar(page)
+  await expect(side.getByText('Your playlists')).toBeVisible()
+  await expect(side.getByRole('link', { name: /^Liked Songs/ })).toBeVisible()
+  for (const key of ['late_night', 'gym', 'sunday']) {
+    await expect(side.getByRole('link', { name: new RegExp(`^${seedPlaylist(key).name}`) })).toBeVisible()
+  }
+  // Someone else's public playlist isn't yours.
+  await expect(side.getByRole('link', { name: new RegExp(seedPlaylist('marta_picks').name) })).toHaveCount(0)
 
-  await expect(menu).toHaveAttribute('inert', '')
-  await page.getByRole('button', { name: 'open menu' }).click()
-  await expect(menu).not.toHaveAttribute('inert')
-  await menu.getByRole('button', { name: 'close menu' }).click()
-  // The drawer stays mounted off-screen; closed means inert.
-  await expect(menu).toHaveAttribute('inert', '')
+  await side.getByRole('link', { name: /^Liked Songs/ }).click()
+  await expect(page).toHaveURL(/\/playlists\/liked$/)
+  await expect(page.getByRole('heading', { level: 1, name: 'Liked Songs' })).toBeVisible()
+
+  const gym = seedPlaylist('gym')
+  await side.getByRole('link', { name: new RegExp(`^${gym.name}`) }).click()
+  await expect(page).toHaveURL(/\/playlists\/pl-gym$/)
+  await expect(page.getByRole('heading', { level: 1, name: gym.name })).toBeVisible()
+
+  await side.getByRole('button', { name: 'New playlist' }).click()
+  const sheet = page.getByRole('dialog', { name: 'New playlist' })
+  await sheet.getByRole('textbox', { name: 'Name' }).fill('Rainy Commute')
+  await sheet.getByRole('button', { name: 'Save' }).click()
+  await expect(toast(page, 'Playlist created')).toBeVisible()
+  await expect(sheet).toBeHidden()
+  await expect(page).toHaveURL(/\/playlists\/(?!pl-)[\w-]+$/)
+  await expect(page.getByRole('heading', { level: 1, name: 'Rainy Commute' })).toBeVisible()
+  const created = side.getByRole('link', { name: /^Rainy Commute/ })
+  await expect(created).toBeVisible()
+  await expect(created).toHaveAttribute('aria-current', 'page')
+})
+
+test('the profile menu opens secondary pages, and sub-pages go Back', async ({ page }) => {
+  await page.goto('/library')
+  await sidebar(page).getByRole('button', { name: 'Profile' }).click()
+  const menu = profileMenu(page)
+  await expect(menu.getByText('dev', { exact: true })).toBeVisible()
+  for (const name of ['Downloads', 'Stats', 'Import', 'Settings', 'Admin', 'Keyboard shortcuts', 'Sign out']) {
+    await expect(menu.getByRole('menuitem', { name })).toBeVisible()
+  }
+  await page.keyboard.press('Escape')
+  await expect(menu).toBeHidden()
+
+  const stops = [
+    { item: 'Stats', url: /\/stats$/, heading: 'Stats' },
+    { item: 'Import', url: /\/import$/, heading: 'Import' },
+    { item: 'Settings', url: /\/settings$/, heading: 'Settings' },
+    { item: 'Admin', url: /\/admin$/, heading: 'Admin' },
+    { item: 'Downloads', url: /\/downloads$/, heading: 'Downloads' },
+  ]
+  for (const s of stops) {
+    await sidebar(page).getByRole('button', { name: 'Profile' }).click()
+    await menu.getByRole('menuitem', { name: s.item }).click()
+    await expect(menu).toBeHidden()
+    await expect(page).toHaveURL(s.url)
+    await expect(page.getByRole('heading', { level: 1, name: s.heading })).toBeVisible()
+  }
+
+  // Sub-pages carry a Back button; root tabs don't.
+  const back = page.getByRole('button', { name: 'Back', exact: true })
+  await back.click()
+  await expect(page).toHaveURL(/\/admin$/)
+  await back.click()
+  await expect(page).toHaveURL(/\/settings$/)
+  await sidebar(page).getByRole('link', { name: 'Library', exact: true }).click()
+  await expect(page).toHaveURL(/\/library$/)
+  await expect(back).toHaveCount(0)
+})
+
+test('global keys: "/" and Ctrl+K jump to search, "?" shows the shortcuts', async ({ page }) => {
+  await page.goto('/library')
+  await expect(page.getByRole('heading', { level: 1, name: 'Your library' })).toBeVisible()
+  await page.keyboard.press('/')
+  await expect(page).toHaveURL(/\/search$/)
+  await expect(searchBox(page)).toBeFocused()
+
+  await sidebar(page).getByRole('link', { name: 'Home', exact: true }).click()
+  await expect(homeHeading(page)).toBeVisible()
+  await page.keyboard.press('Control+k')
+  await expect(page).toHaveURL(/\/search$/)
+  await expect(searchBox(page)).toBeFocused()
+  // Typing a "/" or "?" in the box is just text.
+  await page.keyboard.type('a/b?')
+  await expect(searchBox(page)).toHaveValue('a/b?')
+  await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toHaveCount(0)
+
+  await sidebar(page).getByRole('link', { name: 'Library', exact: true }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Your library' })).toBeVisible()
+  await page.keyboard.press('?')
+  const help = page.getByRole('dialog', { name: 'Keyboard shortcuts' })
+  await expect(help).toBeVisible()
+  for (const label of ['Play / pause', 'Like the current song', 'Search', 'Show this help']) {
+    await expect(help.getByText(label, { exact: true })).toBeVisible()
+  }
+  await help.getByRole('button', { name: 'Close' }).click()
+  await expect(help).toBeHidden()
+
+  // Also reachable from the profile menu.
+  await sidebar(page).getByRole('button', { name: 'Profile' }).click()
+  await profileMenu(page).getByRole('menuitem', { name: 'Keyboard shortcuts' }).click()
+  await expect(help).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(help).toBeHidden()
 })
