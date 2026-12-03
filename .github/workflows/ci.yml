@@ -99,7 +99,7 @@ jobs:
   e2e:
     name: e2e · playwright (chromium)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
 
@@ -120,9 +120,32 @@ jobs:
           cache-dependency-path: backend/requirements*.txt
 
       # The fake yt-dlp makes real (silent) audio/video files and transcodes
-      # them, so the suite needs the ffmpeg binaries.
+      # them, so the suite needs the ffmpeg binaries. Ubuntu's mirrors are
+      # sometimes slow enough to eat the job's time, so the .debs are cached
+      # per runner image and apt is only hit when the image changes.
+      - name: runner image
+        id: image
+        run: echo "id=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
+
+      - name: ffmpeg cache
+        id: ffmpeg-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/ffmpeg-debs
+          key: ffmpeg-debs-${{ steps.image.outputs.id }}
+
       - name: ffmpeg
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+        run: |
+          if [ "${{ steps.ffmpeg-cache.outputs.cache-hit }}" != 'true' ]; then
+            sudo apt-get clean
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends --download-only ffmpeg
+            mkdir -p ~/ffmpeg-debs
+            cp /var/cache/apt/archives/*.deb ~/ffmpeg-debs/
+          fi
+          sudo dpkg -i ~/ffmpeg-debs/*.deb > /dev/null
+          ffmpeg -hide_banner -version | head -1
+          ffprobe -hide_banner -version | head -1
 
       - name: backend deps
         run: pip install -r backend/requirements-dev.txt
@@ -131,11 +154,27 @@ jobs:
         working-directory: frontend
         run: npm ci
 
-      - name: e2e deps + chromium
+      - name: e2e deps
+        id: e2e-deps
         working-directory: e2e
         run: |
           npm ci
-          npx playwright install --with-deps chromium
+          echo "playwright=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: chromium cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.e2e-deps.outputs.playwright }}
+
+      # The runner image ships Google Chrome and the libraries it needs, so
+      # --with-deps (apt again) is only the fallback if Chromium will not start.
+      - name: chromium
+        working-directory: e2e
+        run: |
+          npx playwright install chromium
+          node -e "require('playwright').chromium.launch().then((b) => b.close())" \
+            || npx playwright install --with-deps chromium
 
       - name: e2e typecheck
         working-directory: e2e
