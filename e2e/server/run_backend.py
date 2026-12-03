@@ -51,6 +51,13 @@ def _configure_env(mode: str, run_dir: str) -> None:
         os.environ["HOMEAUTH_PUBLIC_URL"] = f"http://{fakes.FAKE_HOMEAUTH_HOST}"
         os.environ["HOMEAUTH_APP_API_KEY"] = "e2e-homeauth-api-key"
     os.makedirs(os.environ["YTDL_DATA_DIR"], exist_ok=True)
+    # The backend sweeps every ytdl_* dir in the system temp on boot, so stacks
+    # sharing /tmp would delete each other's in-flight downloads. tempfile has
+    # already cached /tmp by now, hence the explicit override too.
+    tmp = os.path.join(run_dir, "tmp")
+    os.makedirs(tmp, exist_ok=True)
+    os.environ["TMPDIR"] = tmp
+    tempfile.tempdir = tmp
 
 
 def _clear_process_caches() -> None:
