@@ -115,14 +115,14 @@ export default function LoginPage() {
 function LangSwitch() {
   const lang = useLang()
   return (
-    <div className="mt-6 flex gap-1 text-sm">
+    <div className="mt-6 flex gap-2">
       {(['es', 'en'] as const).map((l) => (
         <button
           key={l}
           type="button"
           onClick={() => setLangPref(l)}
           aria-pressed={lang === l}
-          className={`rounded-full px-3 py-1 font-semibold ${lang === l ? 'bg-cool/15 text-cool' : 'text-ink-lo hover:text-ink-hi'}`}
+          className={`focus-vis chip ${lang === l ? 'chip-on' : ''}`}
         >
           {l.toUpperCase()}
         </button>

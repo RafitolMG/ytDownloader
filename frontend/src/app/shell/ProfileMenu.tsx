@@ -1,9 +1,10 @@
-import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useState, type ReactNode } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { ChartColumn, Download, FileUp, Keyboard, LogOut, Settings, Shield } from 'lucide-react'
 import { useAuth } from '@/features/auth/AuthProvider'
 import { useT } from '@/shared/i18n'
-import { MenuDivider, MenuItem, Popover, Sheet, useIsDesktop } from '@/shared/ui/Overlay'
+import { Button } from '@/shared/ui/Button'
+import { Popover, Sheet, useIsDesktop } from '@/shared/ui/Overlay'
 import { countActive, useJobs } from '@/shared/api/useJobs'
 import { openShortcuts } from './Shortcuts'
 
@@ -15,6 +16,27 @@ export function Avatar({ name, className = '' }: { name: string; className?: str
     >
       {name.slice(0, 1).toUpperCase()}
     </span>
+  )
+}
+
+/** Who is signed in, printed like the logo's "· 1989": the name in the cyan
+ *  readout, the role under it. */
+export function Identity({ large = false }: { large?: boolean }) {
+  const { user } = useAuth()
+  const t = useT()
+  if (!user) return null
+  return (
+    <div className="flex min-w-0 items-center gap-3">
+      <Avatar name={user.username} className={large ? 'size-14 text-2xl' : 'size-11 text-lg'} />
+      <div className="min-w-0">
+        <div className={`identity-name truncate ${large ? 'text-3xl' : 'text-2xl'}`}>{user.username}</div>
+        {user.role === 'ADMIN' && (
+          <div className="truncate font-pixel text-base uppercase leading-tight tracking-widest text-hot-ink">
+            {t('account.role.admin')}
+          </div>
+        )}
+      </div>
+    </div>
   )
 }
 
@@ -46,6 +68,35 @@ export function ProfileButton({ compact = false }: { compact?: boolean }) {
   )
 }
 
+/** A destination in the menu, drawn and lit like the sidebar's links. */
+function MenuLink({ icon, label, to, onGo, badge, keys }: {
+  icon: ReactNode
+  label: string
+  to?: string
+  onGo: () => void
+  badge?: number
+  keys?: string
+}) {
+  const { pathname } = useLocation()
+  const here = !!to && (pathname === to || pathname.startsWith(`${to}/`))
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      aria-current={here ? 'page' : undefined}
+      onClick={onGo}
+      className={`focus-vis side-link menu-link ${here ? 'is-active' : ''}`}
+    >
+      <span className="side-icon relative shrink-0">
+        {icon}
+        {badge ? <span className="side-badge">{badge}</span> : null}
+      </span>
+      <span className="min-w-0 flex-1 truncate text-left">{label}</span>
+      {keys && <kbd className="kbd !min-w-0">{keys}</kbd>}
+    </button>
+  )
+}
+
 function ProfileMenu({ anchor, onClose }: { anchor: DOMRect; onClose: () => void }) {
   const { user, logout } = useAuth()
   const t = useT()
@@ -56,46 +107,46 @@ function ProfileMenu({ anchor, onClose }: { anchor: DOMRect; onClose: () => void
     onClose()
     navigate(to)
   }
-  const items = (
+  const icon = 'size-[22px]'
+  const body = (
     <>
-      <MenuItem icon={<Download />} onClick={go('/downloads')} hint={active > 0 ? String(active) : undefined}>
-        {t('nav.downloads')}
-      </MenuItem>
-      <MenuItem icon={<ChartColumn />} onClick={go('/stats')}>{t('nav.stats')}</MenuItem>
-      <MenuItem icon={<FileUp />} onClick={go('/import')}>{t('nav.import')}</MenuItem>
-      <MenuItem icon={<Settings />} onClick={go('/settings')}>{t('nav.settings')}</MenuItem>
-      {user?.role === 'ADMIN' && <MenuItem icon={<Shield />} onClick={go('/admin')}>{t('nav.admin')}</MenuItem>}
-      {desktop && (
-        <MenuItem icon={<Keyboard />} onClick={() => { onClose(); openShortcuts() }} hint="?">
-          {t('keys.title')}
-        </MenuItem>
-      )}
-      <MenuDivider />
-      <MenuItem icon={<LogOut />} danger onClick={() => { onClose(); void logout() }}>
-        {t('nav.logout')}
-      </MenuItem>
-    </>
-  )
-  const header = user && (
-    <div className="flex items-center gap-3">
-      <Avatar name={user.username} className="size-10 text-base" />
-      <div className="min-w-0">
-        <div className="truncate font-sans font-semibold text-ink-hi">{user.username}</div>
-        {user.role === 'ADMIN' && <div className="text-sm font-medium text-hot-ink">{t('account.role.admin')}</div>}
+      <div className="flex flex-col gap-0.5 p-2">
+        {/* The sidebar already lists Downloads on desktop. */}
+        {!desktop && (
+          <MenuLink icon={<Download className={icon} />} label={t('nav.downloads')} to="/downloads" onGo={go('/downloads')} badge={active} />
+        )}
+        <MenuLink icon={<ChartColumn className={icon} />} label={t('nav.stats')} to="/stats" onGo={go('/stats')} />
+        <MenuLink icon={<FileUp className={icon} />} label={t('nav.import')} to="/import" onGo={go('/import')} />
+        <MenuLink icon={<Settings className={icon} />} label={t('nav.settings')} to="/settings" onGo={go('/settings')} />
+        {user?.role === 'ADMIN' && <MenuLink icon={<Shield className={icon} />} label={t('nav.admin')} to="/admin" onGo={go('/admin')} />}
+        {desktop && (
+          <MenuLink icon={<Keyboard className={icon} />} label={t('keys.title')} keys="?" onGo={() => { onClose(); openShortcuts() }} />
+        )}
       </div>
-    </div>
+      <div className="border-t border-border/60 p-3">
+        <Button
+          variant="danger"
+          role="menuitem"
+          className="w-full"
+          icon={<LogOut className="size-4" />}
+          onClick={() => { onClose(); void logout() }}
+        >
+          {t('nav.logout')}
+        </Button>
+      </div>
+    </>
   )
   if (desktop) {
     return (
-      <Popover anchor={anchor} onClose={onClose} label={t('nav.profile')} width={240}>
-        <div className="px-3 pb-2 pt-1 border-b border-border/60 mb-1.5">{header}</div>
-        {items}
+      <Popover anchor={anchor} onClose={onClose} label={t('nav.profile')} width={260} bare>
+        <div className="border-b border-border/60 px-4 pb-3 pt-4"><Identity /></div>
+        {body}
       </Popover>
     )
   }
   return (
-    <Sheet title={header} label={t('nav.profile')} onClose={onClose}>
-      <div className="py-1">{items}</div>
+    <Sheet title={<Identity />} label={t('nav.profile')} onClose={onClose}>
+      {body}
     </Sheet>
   )
 }

@@ -102,9 +102,11 @@ test('the profile menu opens secondary pages, and sub-pages go Back', async ({ p
   await sidebar(page).getByRole('button', { name: 'Profile' }).click()
   const menu = profileMenu(page)
   await expect(menu.getByText('dev', { exact: true })).toBeVisible()
-  for (const name of ['Downloads', 'Stats', 'Import', 'Settings', 'Admin', 'Keyboard shortcuts', 'Sign out']) {
+  for (const name of ['Stats', 'Import', 'Settings', 'Admin', 'Keyboard shortcuts', 'Sign out']) {
     await expect(menu.getByRole('menuitem', { name })).toBeVisible()
   }
+  // The sidebar already has Downloads.
+  await expect(menu.getByRole('menuitem', { name: 'Downloads' })).toHaveCount(0)
   await page.keyboard.press('Escape')
   await expect(menu).toBeHidden()
 
@@ -113,7 +115,6 @@ test('the profile menu opens secondary pages, and sub-pages go Back', async ({ p
     { item: 'Import', url: /\/import$/, heading: 'Import' },
     { item: 'Settings', url: /\/settings$/, heading: 'Settings' },
     { item: 'Admin', url: /\/admin$/, heading: 'Admin' },
-    { item: 'Downloads', url: /\/downloads$/, heading: 'Downloads' },
   ]
   for (const s of stops) {
     await sidebar(page).getByRole('button', { name: 'Profile' }).click()
@@ -126,9 +127,9 @@ test('the profile menu opens secondary pages, and sub-pages go Back', async ({ p
   // Sub-pages carry a Back button; root tabs don't.
   const back = page.getByRole('button', { name: 'Back', exact: true })
   await back.click()
-  await expect(page).toHaveURL(/\/admin$/)
-  await back.click()
   await expect(page).toHaveURL(/\/settings$/)
+  await back.click()
+  await expect(page).toHaveURL(/\/import$/)
   await sidebar(page).getByRole('link', { name: 'Library', exact: true }).click()
   await expect(page).toHaveURL(/\/library$/)
   await expect(back).toHaveCount(0)

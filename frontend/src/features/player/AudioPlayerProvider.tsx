@@ -947,19 +947,19 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
           // It never played: not a skip, so it must not count against it.
           prevTrackRef.current = null
           consecutiveFailuresRef.current += 1
-          const title = cur.title || 'this track'
+          const title = cur.title || tr('player.thisTrack')
           if (consecutiveFailuresRef.current >= MAX_CONSECUTIVE_LOAD_FAILURES) {
             // Whole queue looks unplayable (expired media token, offline, missing
             // files) — stop instead of skipping through every remaining track.
             consecutiveFailuresRef.current = 0
             setIsPlaying(false)
             showToast({
-              message: `Playback stopped — couldn't load "${title}"`,
+              message: tr('player.stoppedLoad', { title }),
               variant: 'err',
             })
             return
           }
-          showToast({ message: `Couldn't play "${title}" — skipping`, variant: 'err' })
+          showToast({ message: tr('player.skipFailed', { title }), variant: 'err' })
           // Advance like a natural end-of-track (radio continues at the tail).
           advanceOrReshuffle()
         }}

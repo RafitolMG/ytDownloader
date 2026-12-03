@@ -145,7 +145,7 @@ function Loaded({ playlist }: { playlist: PlaylistDetail }) {
         art={cover}
         kicker={`${t('entity.playlist')} · ${playlist.visibility === 'public' ? t('common.public') : t('common.private')}`}
         title={playlist.name}
-        description={playlist.description}
+        description={playlist.description ? <PlaylistNote text={playlist.description} /> : undefined}
         meta={[t('common.tracks', { n: order.length }), duration(order.map((x) => x.duration_sec))]}
         actions={
           <>
@@ -342,7 +342,7 @@ function EditSheet({ playlist, onClose }: { playlist: PlaylistDetail; onClose: (
   return (
     <Sheet title={t('playlist.edit')} onClose={onClose}>
       <form
-        className="flex flex-col gap-4 py-2"
+        className="flex flex-col gap-4 p-4"
         onSubmit={(e) => {
           e.preventDefault()
           if (name.trim() && !save.isPending) save.mutate()
@@ -357,10 +357,8 @@ function EditSheet({ playlist, onClose }: { playlist: PlaylistDetail; onClose: (
           <textarea className="input !h-24 py-2 resize-none" value={description} onChange={(e) => setDescription(e.target.value)} maxLength={500} />
         </label>
         <VisibilityPicker value={visibility} onChange={setVisibility} />
-        <div className="flex justify-end gap-2 pt-1">
-          <Button type="button" variant="ghost" onClick={onClose}>
-            {t('common.cancel')}
-          </Button>
+        <div className="flex justify-end gap-2">
+          <Button onClick={onClose}>{t('common.cancel')}</Button>
           <Button type="submit" variant="primary" busy={save.isPending} disabled={!name.trim()}>
             {t('common.save')}
           </Button>
@@ -386,14 +384,14 @@ function DeleteSheet({ playlist, onClose }: { playlist: PlaylistDetail; onClose:
   })
   return (
     <Sheet title={t('playlist.delete')} onClose={onClose}>
-      <p className="py-2 text-ink-mid">{t('playlist.deleteConfirm', { name: playlist.name })}</p>
-      <div className="flex justify-end gap-2 pt-3">
-        <Button variant="ghost" onClick={onClose}>
-          {t('common.cancel')}
-        </Button>
-        <Button variant="danger" icon={<Trash2 className="size-4" />} busy={del.isPending} onClick={() => del.mutate()}>
-          {t('common.delete')}
-        </Button>
+      <div className="flex flex-col gap-4 p-4">
+        <p className="text-ink-mid">{t('playlist.deleteConfirm', { name: playlist.name })}</p>
+        <div className="flex justify-end gap-2">
+          <Button onClick={onClose}>{t('common.cancel')}</Button>
+          <Button variant="danger" icon={<Trash2 className="size-4" />} busy={del.isPending} onClick={() => del.mutate()}>
+            {t('common.delete')}
+          </Button>
+        </div>
       </div>
     </Sheet>
   )
@@ -436,5 +434,34 @@ function OfflinePlaylist({ name, tracks }: { name: string; tracks: PlaylistTrack
       />
       <VirtualTrackList items={items} onPlay={(i) => playFrom(items, i, { ...ctx, to: pb.here })} />
     </div>
+  )
+}
+
+const SOURCES: [RegExp, string][] = [
+  [/^music\.youtube\.com$/, 'YouTube Music'],
+  [/(^|\.)youtube\.com$|^youtu\.be$/, 'YouTube'],
+  [/(^|\.)spotify\.com$/, 'Spotify'],
+]
+
+/** A playlist's description. Imports store "Imported from <url>": that one
+ *  reads as where it came from, linked. */
+function PlaylistNote({ text }: { text: string | null | undefined }) {
+  const t = useT()
+  const m = text?.match(/^Imported from (https?:\/\/\S+)$/)
+  if (!m) return text || null
+  let host = ''
+  try {
+    host = new URL(m[1]).hostname.replace(/^www\./, '')
+  } catch {
+    return text
+  }
+  const source = SOURCES.find(([re]) => re.test(host))?.[1] ?? host
+  return (
+    <>
+      {t('playlist.importedFrom')}{' '}
+      <a href={m[1]} target="_blank" rel="noreferrer" className="focus-vis rounded-xs text-cool hover:underline">
+        {source}
+      </a>
+    </>
   )
 }

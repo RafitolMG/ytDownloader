@@ -69,6 +69,11 @@ export default function DownloadsPage() {
         <RowSkeletons count={6} />
       ) : jobs.isError && list.length === 0 ? (
         <Notice tone="error" title={t('common.loadError')} />
+      ) : shown.length === 0 && list.length > 0 && filter !== 'all' ? (
+        <Notice
+          icon={<CloudDownload className="size-6" />}
+          title={t(filter === 'active' ? 'downloads.noneActive' : filter === 'done' ? 'downloads.noneDone' : 'downloads.noneFailed')}
+        />
       ) : shown.length === 0 ? (
         <Notice icon={<CloudDownload className="size-6" />} title={t('downloads.empty')} hint={t('downloads.emptyHint')}>
           <ButtonLink to="/search" variant="primary" icon={<Search className="size-4" />}>

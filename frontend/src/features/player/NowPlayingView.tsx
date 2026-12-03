@@ -93,7 +93,7 @@ export default function NowPlayingView({ onClose }: { onClose: () => void }) {
         </button>
       </header>
 
-      <div className="relative mx-auto grid w-full max-w-6xl flex-1 gap-8 px-5 pb-[calc(env(safe-area-inset-bottom)+1.5rem)] sm:px-8 lg:grid-cols-[minmax(0,1fr)_24rem] lg:items-start lg:pt-6">
+      <div className="relative mx-auto grid w-full max-w-6xl flex-1 grid-cols-[minmax(0,1fr)] gap-8 px-5 pb-[calc(env(safe-area-inset-bottom)+1.5rem)] sm:px-8 lg:grid-cols-[minmax(0,1fr)_24rem] lg:items-start lg:pt-6">
         <div className="mx-auto flex w-full max-w-[30rem] flex-col">
           <div
             className="now-playing-art mt-2 mb-7 select-none"

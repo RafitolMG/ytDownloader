@@ -71,7 +71,7 @@ export default function StatsPage() {
           <div className="stats-hero mb-9">
             <div>
               <div className="page-kicker">{t('stats.plays')}</div>
-              <div className="font-display text-5xl text-chromatic sm:text-6xl">{fmtNumber(total)}</div>
+              <div className="mt-1 font-pixel text-6xl leading-none tabular-nums text-cool [text-shadow:0_0_14px_currentColor] sm:text-7xl">{fmtNumber(total)}</div>
             </div>
             {artists[0] && (
               <div className="min-w-0">

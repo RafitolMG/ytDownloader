@@ -75,7 +75,7 @@ export function VisibilityPicker({
           <label
             key={v}
             className={`cursor-pointer rounded-sm border p-3 transition ${
-              value === v ? 'border-cool bg-cool/10' : 'border-border hover:border-cool/60'
+              value === v ? 'border-hot bg-hot/10 shadow-[var(--shadow-glow-hot)]' : 'border-border hover:border-cool/60'
             }`}
           >
             <input type="radio" name="visibility" className="sr-only" checked={value === v} onChange={() => onChange(v)} />

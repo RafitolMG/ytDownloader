@@ -131,12 +131,15 @@ export function Popover({
   children,
   label,
   width = 264,
+  bare = false,
 }: {
   anchor: Anchor
   onClose: () => void
   children: ReactNode
   label?: string
   width?: number
+  /** No inner padding: the content lays out its own sections. */
+  bare?: boolean
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null)
@@ -183,7 +186,7 @@ export function Popover({
         aria-label={label}
         onClick={(e) => e.stopPropagation()}
         style={{ width, left: pos?.left ?? -9999, top: pos?.top ?? -9999 }}
-        className="fixed max-h-[70vh] overflow-y-auto bg-page-mid border border-violet/40 rounded-md shadow-[0_12px_40px_rgba(0,0,0,0.6),var(--shadow-glow-violet)] py-1.5 animate-pop-in"
+        className={`fixed max-h-[70vh] overflow-y-auto bg-page-mid border border-violet/40 rounded-md shadow-[0_12px_40px_rgba(0,0,0,0.6),var(--shadow-glow-violet)] animate-pop-in ${bare ? '' : 'py-1.5'}`}
       >
         {children}
       </div>
