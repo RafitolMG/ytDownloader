@@ -1173,6 +1173,20 @@ svg.lucide {
   overscroll-behavior: contain;
   background: linear-gradient(180deg, #1d0b33 0%, #0d0420 70%);
 }
+/* The app draws under the phone's status bar: once the header scrolls away,
+   back the bar like .mobile-top does so the clock and the scrubber don't overlap. */
+.now-playing-status {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  flex: none;
+  height: env(safe-area-inset-top);
+  margin-bottom: calc(-1 * env(safe-area-inset-top));
+  transition: background-color 0.2s;
+}
+.now-playing-status.is-scrolled {
+  background: rgba(13, 4, 32, 0.94);
+}
 .now-playing-bg {
   position: fixed;
   inset: -10%;
