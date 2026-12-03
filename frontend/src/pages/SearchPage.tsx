@@ -76,6 +76,9 @@ export default function SearchPage() {
   }, [urlQ])
   useEffect(() => {
     if ((q || '') === urlQ) return
+    // The user left while the debounce was pending: writing now would resolve
+    // against /search and pull them back.
+    if (window.location.pathname !== location.pathname) return
     const next = new URLSearchParams(params)
     if (q) next.set('q', q)
     else next.delete('q')
