@@ -45,15 +45,17 @@ export const MediaCard = memo(function MediaCard({
       </div>
     </>
   )
-  const cls = `media-card focus-vis block rounded-md p-2 -m-2 transition hover:bg-violet/10 ${inGrid ? '' : 'media-card-w'}`
+  const cls = 'media-card focus-vis block rounded-md p-2 -m-2 transition hover:bg-violet/10'
+  // The fixed shelf width goes on the wrapper: on the inner element a width
+  // utility would beat it and the card would take the artwork's own size.
   return (
-    <div className={`group/card relative ${inGrid ? '' : 'shrink-0 snap-start'}`} onContextMenu={onContextMenu}>
+    <div className={`group/card relative ${inGrid ? '' : 'media-card-w'}`} onContextMenu={onContextMenu}>
       {to ? (
         <Link to={to} className={cls} draggable={false}>
           {body}
         </Link>
       ) : (
-        <button type="button" onClick={onOpen} className={`${cls} text-left w-full`}>
+        <button type="button" onClick={onOpen} className={`${cls} w-[calc(100%+1rem)] text-left`}>
           {body}
         </button>
       )}

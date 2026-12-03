@@ -414,6 +414,7 @@ export const en: Dict = {
   'admin.schema': 'Schema version',
   'admin.noUsers': 'Nobody has signed in yet',
   'admin.role.admin': 'Admin',
+  'account.role.admin': 'Administrator',
   'admin.userLibrary': { one: '{n} in library', other: '{n} in library' },
   'admin.lastSeen': 'seen {when}',
   'admin.noJobs': 'The queue is empty',

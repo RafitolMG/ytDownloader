@@ -27,7 +27,7 @@ async function openAdmin(page: Page, name?: (typeof TABS)[number]) {
 
 /** The figure under one of the overview's labelled tiles. */
 const statValue = (page: Page, label: string) =>
-  main(page).locator(`xpath=.//div[normalize-space()="${label}"]/following-sibling::div[1]`)
+  main(page).locator(`xpath=.//dt[normalize-space()="${label}"]/following-sibling::dd[1]`)
 /** A key/value line of a settings-style card. */
 const infoValue = (page: Page, label: string) =>
   main(page).locator(`xpath=.//span[normalize-space()="${label}"]/following-sibling::span[1]`)

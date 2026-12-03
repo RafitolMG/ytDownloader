@@ -141,7 +141,7 @@ test('signing out from settings', async ({ page }) => {
   await page.goto('/settings')
   const account = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Account' }) })
   await expect(account.getByText('rafa', { exact: true })).toBeVisible()
-  await expect(account.getByText('ADMIN', { exact: true })).toBeVisible()
+  await expect(account.getByText('Administrator', { exact: true })).toBeVisible()
   await account.getByRole('button', { name: 'Sign out' }).click()
   await expect(page).toHaveURL(/\/login$/)
   await page.goto('/settings')
@@ -159,7 +159,7 @@ test('a session that disappears server-side sends the user to login', async ({ p
 test('an admin sees the admin console', async ({ page }) => {
   await login(page, 'rafa')
   const menu = await openProfileMenu(page)
-  await expect(menu.getByText('admin', { exact: true })).toBeVisible()
+  await expect(menu.getByText('Administrator', { exact: true })).toBeVisible()
   await menu.getByRole('menuitem', { name: 'Admin' }).click()
   await expect(page).toHaveURL(/\/admin$/)
   await expect(page.getByRole('heading', { name: 'Admin', level: 1 })).toBeVisible()
@@ -183,7 +183,8 @@ test('a regular user has no admin console', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Admin', level: 1 })).toHaveCount(0)
 
   await page.goto('/settings')
-  await expect(main(page).getByText('USER', { exact: true })).toBeVisible()
+  await expect(main(page).getByText('lola', { exact: true })).toBeVisible()
+  await expect(main(page).getByText('Administrator', { exact: true })).toHaveCount(0)
 })
 
 test('a new user starts with an empty library and no stats', async ({ page }) => {

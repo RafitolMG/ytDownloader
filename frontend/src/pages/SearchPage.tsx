@@ -76,6 +76,9 @@ export default function SearchPage() {
   }, [urlQ])
   useEffect(() => {
     if ((q || '') === urlQ) return
+    // The user left while the debounce was pending: writing now would resolve
+    // against /search and pull them back.
+    if (window.location.pathname !== location.pathname) return
     const next = new URLSearchParams(params)
     if (q) next.set('q', q)
     else next.delete('q')
@@ -119,7 +122,7 @@ export default function SearchPage() {
           input.current?.blur()
         }}
       >
-        <Search className="size-5 shrink-0 text-ink-mid" aria-hidden />
+        <span aria-hidden className="font-pixel text-2xl leading-none text-hot">&gt;</span>
         <input
           ref={input}
           value={text}
@@ -131,7 +134,7 @@ export default function SearchPage() {
           autoComplete="off"
           autoCorrect="off"
           spellCheck={false}
-          className="min-w-0 flex-1 bg-transparent text-base text-ink-hi placeholder:text-ink-lo outline-none"
+          className="min-w-0 flex-1 bg-transparent font-pixel text-2xl text-ink-hi placeholder:text-ink-lo caret-[var(--color-cool)] outline-none"
         />
         {text && (
           <button
@@ -210,7 +213,7 @@ function Idle({
         <Section
           title={t('search.recent')}
           action={
-            <button type="button" onClick={onClear} className="text-sm font-semibold text-ink-lo hover:text-ink-hi">
+            <button type="button" onClick={onClear} className="focus-vis shrink-0 font-pixel text-sm uppercase tracking-widest text-ink-lo transition hover:text-cool">
               {t('search.clearRecent')}
             </button>
           }
@@ -294,7 +297,14 @@ function Results({
     enabled: tab === 'all',
   })
 
-  const songs = useMemo(() => (local.data?.db ?? []).map(catalogToLibrary), [local.data])
+  // The in-memory library index trails a fresh download by a moment; the
+  // upstream query returns such tracks in `db`, so merge them in.
+  const hits = useMemo(() => {
+    const lib = local.data?.db ?? []
+    const seen = new Set(lib.map((h) => h.video_id))
+    return [...lib, ...(external.data?.db ?? []).filter((h) => !seen.has(h.video_id))]
+  }, [local.data, external.data])
+  const songs = useMemo(() => hits.map(catalogToLibrary), [hits])
   const ownedIds = useMemo(() => new Set(songs.map((s) => s.video_id)), [songs])
   const remote = useMemo(() => (external.data?.external ?? []).filter((e) => !ownedIds.has(e.video_id)), [external.data, ownedIds])
 
@@ -349,7 +359,7 @@ function Results({
           <Section title={t('search.inLibrary')}>
             <TrackList>
               {songs.map((s, i) => (
-                <TrackRow key={`${s.video_id}/${s.codec}/${s.bitrate}`} track={s} onPlay={() => playSong(i)} owned={!!local.data?.db[i]?.is_owned} />
+                <TrackRow key={`${s.video_id}/${s.codec}/${s.bitrate}`} track={s} onPlay={() => playSong(i)} owned={!!hits[i]?.is_owned} />
               ))}
             </TrackList>
           </Section>
@@ -407,7 +417,7 @@ function Results({
         <section className="min-w-0">
           <div className="mb-3 flex items-baseline justify-between gap-3">
             <h2 className="section-title">{t('search.songs')}</h2>
-            <button type="button" onClick={() => goTab('songs')} className="text-sm font-semibold text-ink-lo hover:text-ink-hi">
+            <button type="button" onClick={() => goTab('songs')} className="focus-vis shrink-0 font-pixel text-sm uppercase tracking-widest text-ink-lo transition hover:text-cool">
               {t('common.seeAll')}
             </button>
           </div>
@@ -418,7 +428,7 @@ function Results({
                   key={s.item.video_id}
                   track={s.item}
                   onPlay={() => playSong(s.i)}
-                  owned={!!local.data?.db[s.i]?.is_owned}
+                  owned={!!hits[s.i]?.is_owned}
                 />
               ) : (
                 <RemoteTrackRow key={s.item.video_id} item={s.item} />
@@ -461,7 +471,7 @@ function Results({
       <RemoteSection items={remote.slice(topSongs.filter((s) => s.kind === 'remote').length)} loading={external.isLoading} failed={external.isError} limit={8} />
 
       <Section title={t('search.videos')} note={t('search.videosNote')}>
-        <button type="button" onClick={() => goTab('videos')} className="chip">
+        <button type="button" onClick={() => goTab('videos')} className="chip chip-text">
           <Search className="size-4" /> {t('search.searchVideos', { q })}
         </button>
       </Section>
@@ -474,7 +484,7 @@ function Results({
 function SeeAll({ onClick }: { onClick: () => void }) {
   const t = useT()
   return (
-    <button type="button" onClick={onClick} className="text-sm font-semibold text-ink-lo hover:text-ink-hi">
+    <button type="button" onClick={onClick} className="focus-vis shrink-0 font-pixel text-sm uppercase tracking-widest text-ink-lo transition hover:text-cool">
       {t('common.seeAll')}
     </button>
   )
@@ -487,7 +497,7 @@ function Suggestions({ items, onPick }: { items: string[]; onPick: (s: string) =
     <Section title={t('search.suggestions')}>
       <div className="flex flex-wrap gap-2">
         {items.map((s) => (
-          <button key={s} type="button" className="chip" onClick={() => onPick(s)}>
+          <button key={s} type="button" className="chip chip-text" onClick={() => onPick(s)}>
             <Search className="size-3.5" /> {s}
           </button>
         ))}
@@ -538,7 +548,7 @@ function TopResult({
       <Link to={artistPath(artist.name)} className="top-result group/card focus-vis">
         {artist.art ? <Cover src={artist.art} size="md" shape="round" className="size-24" /> : <div className="size-24 rounded-full cover-placeholder" />}
         <div className="mt-4 truncate text-2xl font-extrabold text-ink-hi">{artist.name}</div>
-        <span className="mt-1 inline-block rounded-full bg-page/60 px-2.5 py-0.5 text-[13px] font-semibold text-ink-mid">{t('search.artistLabel')}</span>
+        <span className="deck-tag mt-1">{t('search.artistLabel')}</span>
       </Link>
     )
 
@@ -551,7 +561,7 @@ function TopResult({
       <Cover src={item.thumbnail_url} size="md" className="size-24" />
       <div className="mt-4 line-clamp-2 text-2xl font-extrabold leading-tight text-ink-hi">{item.title ?? item.video_id}</div>
       <div className="mt-1 flex items-center gap-2 text-sm text-ink-mid">
-        <span className="rounded-full bg-page/60 px-2.5 py-0.5 text-[13px] font-semibold">{song ? t('search.songs') : t('track.preview')}</span>
+        <span className="deck-tag">{song ? t('search.songs') : t('track.preview')}</span>
         <span className="truncate">{item.artist ?? t('common.unknownArtist')}</span>
       </div>
       <PlayFab

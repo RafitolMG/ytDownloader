@@ -105,7 +105,7 @@ export default function ArtistPage() {
             ))}
           </TrackList>
           {tracks.length > 10 && (
-            <button type="button" onClick={() => setExpanded((v) => !v)} className="mt-2 px-2 text-sm font-semibold text-ink-lo hover:text-ink-hi">
+            <button type="button" onClick={() => setExpanded((v) => !v)} className="focus-vis mt-2 px-2 font-pixel text-sm uppercase tracking-widest text-ink-lo transition hover:text-cool">
               {expanded ? t('common.showLess') : `${t('common.seeAll')} (${tracks.length})`}
             </button>
           )}

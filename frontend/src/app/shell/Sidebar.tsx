@@ -71,7 +71,7 @@ export function Sidebar() {
       <div className="mt-5 mx-2 lg:mx-3 border-t border-border/60" />
 
       <div className="hidden lg:flex items-center justify-between px-5 pt-4 pb-2">
-        <span className="font-pixel text-base uppercase tracking-[0.2em] text-ink-lo">{t('nav.yourPlaylists')}</span>
+        <span className="text-xs font-semibold text-ink-lo">{t('nav.yourPlaylists')}</span>
         <button
           type="button"
           onClick={() => setCreating(true)}

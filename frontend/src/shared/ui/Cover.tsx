@@ -1,7 +1,12 @@
-import { memo } from 'react'
+import { memo, type SyntheticEvent } from 'react'
 import { listThumbnail } from '@/shared/lib/thumbnail'
 
 const YT = /i\.ytimg\.com\/vi\/([^/]+)\//
+
+// A dead thumbnail leaves the cover's own background instead of a broken-image icon.
+const hideBroken = (e: SyntheticEvent<HTMLImageElement>) => {
+  e.currentTarget.style.visibility = 'hidden'
+}
 
 /** Square artwork from whatever thumbnail a track carries. YouTube frames are
  *  16:9: small slots take the bar-free 320×180 frame, big ones the 480×360 one
@@ -37,6 +42,7 @@ export const Cover = memo(function Cover({
     <div className={`cover relative ${aspect} overflow-hidden ${radius} bg-page-mid ${className}`}>
       {url ? (
         <img
+          key={url}
           src={url}
           alt={alt}
           className={`absolute inset-0 size-full object-cover ${zoom ? 'cover-zoom' : ''}`}
@@ -44,6 +50,7 @@ export const Cover = memo(function Cover({
           decoding="async"
           referrerPolicy="no-referrer"
           draggable={false}
+          onError={hideBroken}
         />
       ) : (
         <div className="absolute inset-0 cover-placeholder" />
@@ -68,7 +75,7 @@ export function CoverCollage({
     <div className={`relative aspect-square overflow-hidden rounded-sm grid grid-cols-2 grid-rows-2 bg-page-mid ${className}`}>
       {list.slice(0, 4).map((u, i) => (
         <img
-          key={i}
+          key={`${i}-${u}`}
           src={listThumbnail(u)}
           alt=""
           className="size-full object-cover"
@@ -76,6 +83,7 @@ export function CoverCollage({
           decoding="async"
           referrerPolicy="no-referrer"
           draggable={false}
+          onError={hideBroken}
         />
       ))}
     </div>
