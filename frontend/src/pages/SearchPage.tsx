@@ -3,9 +3,10 @@ import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { History, Search, SlidersHorizontal, X } from 'lucide-react'
 import { api } from '@/shared/api/client'
-import type { CatalogAccent, ExternalCatalogItem, LibraryItem, SearchResultItem } from '@/shared/api/types'
+import type { ExternalCatalogItem, LibraryItem, SearchResultItem } from '@/shared/api/types'
 import { LinkPanel, isLink } from '@/features/capture/LinkPanel'
-import { categoriesQuery } from '@/features/catalog/queries'
+import { exploreQuery } from '@/features/catalog/queries'
+import { ExploreBrowse } from '@/features/explore/ExploreSections'
 import { usePlayerActions } from '@/features/player/AudioPlayerProvider'
 import { usePreviewPlayback, useTrackPlayback } from '@/features/player/nowPlayingStore'
 import { toPreviewItem } from '@/features/catalog/lib'
@@ -47,12 +48,6 @@ const norm = (s: string) =>
     .normalize('NFD')
     .replace(/\p{Diacritic}/gu, '')
     .trim()
-
-const GENRE_BG: Record<CatalogAccent, string> = {
-  hot: 'from-hot/80 via-[#a3165e] to-[#3d1654]',
-  cool: 'from-[#0aa5b8] via-[#16577a] to-[#2a1250]',
-  violet: 'from-violet/90 via-[#5b1d8f] to-[#25103f]',
-}
 
 export default function SearchPage() {
   const t = useT()
@@ -206,7 +201,7 @@ function Idle({
   onRemove: (s: string) => void
 }) {
   const t = useT()
-  const categories = useQuery(categoriesQuery)
+  const explore = useQuery(exploreQuery)
   return (
     <div className="mt-6">
       {recent.length > 0 && (
@@ -233,17 +228,7 @@ function Idle({
           </ul>
         </Section>
       )}
-      {(categories.data?.categories.length ?? 0) > 0 && (
-        <Section title={t('search.browse')}>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-            {categories.data!.categories.map((c) => (
-              <Link key={c.slug} to={`/categories/${encodeURIComponent(c.slug)}`} className={`genre-tile focus-vis bg-gradient-to-br ${GENRE_BG[c.accent]}`}>
-                <span>{c.title}</span>
-              </Link>
-            ))}
-          </div>
-        </Section>
-      )}
+      <ExploreBrowse data={explore.data} loading={explore.isLoading} />
     </div>
   )
 }

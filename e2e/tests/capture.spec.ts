@@ -200,7 +200,7 @@ test.describe('single video', () => {
     await expect(targets(page)).toHaveCount(0)
     await expect(searchBox(page)).toHaveValue('')
     await expect(page).not.toHaveURL(/[?&]q=/)
-    await expect(page.getByRole('heading', { name: 'Browse by genre' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Your genres' })).toBeVisible()
   })
 
   // SearchPage's setText(urlQ) effect undoes a close/clear made between the

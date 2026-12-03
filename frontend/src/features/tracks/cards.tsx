@@ -1,10 +1,11 @@
 import { memo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Check, CloudDownload, Heart, ListMusic, LoaderCircle } from 'lucide-react'
-import type { CatalogAccent, DailyMix, ExternalCatalogItem, LibraryItem } from '@/shared/api/types'
+import type { CatalogAccent, DailyMix, ExploreCard, ExternalCatalogItem, LibraryItem } from '@/shared/api/types'
 import { usePlayerActions } from '@/features/player/AudioPlayerProvider'
 import { usePreviewPlayback, useTrackPlayback } from '@/features/player/nowPlayingStore'
 import { toPreviewItem } from '@/features/catalog/lib'
+import { explorePath, exploreTitle } from '@/features/explore/lib'
 import { useExternalDownload } from '@/features/catalog/useExternalDownload'
 import { useT } from '@/shared/i18n'
 import { Cover, CoverCollage } from '@/shared/ui/Cover'
@@ -99,6 +100,32 @@ export const MixCard = memo(function MixCard({ mix, onPlay, inGrid }: { mix: Dai
   )
 })
 
+const ACCENTS: CatalogAccent[] = ['hot', 'cool', 'violet']
+
+/** One of the user's genres: their own covers, the mix card's accent bar and
+ *  readout, and who they listen to in it. */
+export function GenreCard({ card, index, inGrid }: { card: ExploreCard; index: number; inGrid?: boolean }) {
+  const t = useT()
+  const title = exploreTitle(card)
+  return (
+    <MediaCard
+      art={
+        <div className="relative">
+          <CoverCollage urls={card.covers} size="md" />
+          <div className={`absolute inset-x-0 bottom-0 h-1 ${ACCENT_BAR[ACCENTS[index % ACCENTS.length]]}`} />
+          <span className="absolute inset-x-2 bottom-2.5 truncate font-pixel text-lg uppercase tracking-widest text-ink-hi [text-shadow:0_1px_6px_rgba(0,0,0,0.9)]">
+            {title}
+          </span>
+        </div>
+      }
+      title={card.artists.join(', ') || title}
+      subtitle={t('explore.mine', { n: card.mine })}
+      to={explorePath(card.slug)}
+      inGrid={inGrid}
+    />
+  )
+}
+
 const ACCENT_BAR: Record<CatalogAccent, string> = {
   hot: 'bg-hot shadow-[var(--shadow-glow-hot)]',
   cool: 'bg-cool shadow-[var(--shadow-glow-cool)]',
@@ -157,7 +184,7 @@ export function QuickTile({
             <ListMusic className="size-5" />
           </span>
         )}
-        <span className="min-w-0 flex-1 truncate pr-2 text-[13px] sm:text-sm font-bold text-ink-hi">{label}</span>
+        <span className="min-w-0 flex-1 line-clamp-2 break-words pr-2 text-[13px] leading-tight sm:text-sm font-bold text-ink-hi">{label}</span>
       </button>
       {onPlay && (
         <button

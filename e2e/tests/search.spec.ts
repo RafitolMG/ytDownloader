@@ -49,12 +49,12 @@ test.describe('results', () => {
     await expect(section(page, 'Albums').getByRole('link', { name: /Low Tide Letters/ })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Search YouTube videos for “glass harbor”' })).toBeVisible()
     // The idle page (genres) is replaced while searching.
-    await expect(page.getByRole('heading', { name: 'Browse by genre' })).toHaveCount(0)
+    await expect(page.getByRole('heading', { name: 'Your genres' })).toHaveCount(0)
 
     await page.getByRole('button', { name: 'Clear search' }).click()
     await expect(searchBox(page)).toHaveValue('')
     await expect(page).not.toHaveURL(/[?&]q=/)
-    await expect(page.getByRole('heading', { name: 'Browse by genre' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Your genres' })).toBeVisible()
   })
 
   test('the tabs split the results by kind and live in the URL', async ({ page }) => {
@@ -192,7 +192,7 @@ test.describe('recent searches', () => {
     await recent(page).getByRole('button', { name: 'Clear history' }).click()
     await expect(recent(page)).toHaveCount(0)
     await page.reload()
-    await expect(page.getByRole('heading', { name: 'Browse by genre' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Your genres' })).toBeVisible()
     await expect(recent(page)).toHaveCount(0)
   })
 })

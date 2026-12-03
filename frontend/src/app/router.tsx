@@ -18,7 +18,8 @@ const pages = {
   artist: () => import('@/pages/ArtistPage'),
   mix: () => import('@/pages/MixPage'),
   radio: () => import('@/pages/RadioPage'),
-  category: () => import('@/pages/CategoryPage'),
+  explore: () => import('@/pages/ExplorePage'),
+  explorePlaylist: () => import('@/pages/ExplorePlaylistPage'),
   stats: () => import('@/pages/StatsPage'),
   import: () => import('@/pages/ImportPage'),
   settings: () => import('@/pages/SettingsPage'),
@@ -35,7 +36,8 @@ const AlbumPage = lazy(pages.album)
 const ArtistPage = lazy(pages.artist)
 const MixPage = lazy(pages.mix)
 const RadioPage = lazy(pages.radio)
-const CategoryPage = lazy(pages.category)
+const ExplorePage = lazy(pages.explore)
+const ExplorePlaylistPage = lazy(pages.explorePlaylist)
 const StatsPage = lazy(pages.stats)
 const ImportPage = lazy(pages.import)
 const SettingsPage = lazy(pages.settings)
@@ -92,7 +94,8 @@ export function AppRouter() {
           <Route path="artists/:name" element={<ArtistPage />} />
           <Route path="mixes/:id" element={<MixPage />} />
           <Route path="radio/:videoId" element={<RadioPage />} />
-          <Route path="categories/:slug" element={<CategoryPage />} />
+          <Route path="explore/playlists/:id" element={<ExplorePlaylistPage />} />
+          <Route path="explore/:slug" element={<ExplorePage />} />
           <Route path="stats" element={<StatsPage />} />
           <Route path="import" element={<ImportPage />} />
           <Route path="settings" element={<SettingsPage />} />
@@ -110,6 +113,7 @@ export function AppRouter() {
           <Route path="albums" element={<Navigate to="/library?tab=albums" replace />} />
           <Route path="playlists" element={<Navigate to="/library" replace />} />
           <Route path="queue" element={<Navigate to="/downloads" replace />} />
+          <Route path="categories/*" element={<Navigate to="/search" replace />} />
           <Route path="playlist/:id" element={<LegacyPlaylistAlias />} />
           <Route path="*" element={<NotFound />} />
         </Route>

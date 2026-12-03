@@ -193,22 +193,54 @@ export type RecentResponse = {
 
 export type CatalogAccent = 'hot' | 'cool' | 'violet'
 
-/** A curated Browse category card. */
-export type Category = {
+/** A YouTube Music genre or mood. `mine`/`affinity`/`artists` are the
+ *  viewer's: how much of their library falls in it, and who. */
+export type ExploreCard = {
   slug: string
+  kind: 'genre' | 'mood'
   title: string
-  accent: CatalogAccent
+  title_en: string
+  mine: number
+  affinity: number
+  artists: string[]
+  covers: string[]
 }
 
-export type CategoriesResponse = {
-  categories: Category[]
+export type ExploreOverview = {
+  genres: ExploreCard[]
+  moods: ExploreCard[]
+  /** Slugs of the viewer's own genres, best first. */
+  yours: string[]
+  /** Pages still loading upstream: ask again shortly. */
+  pending: number
 }
 
-/** A category feed: catalog matches you can play + YouTube candidates to grab. */
-export type CategoryFeed = {
-  category: Category
-  db: CatalogItem[]
-  external: ExternalCatalogItem[]
+/** A YouTube Music track, with its catalog row when it is already here. */
+export type ExploreTrack = ExternalCatalogItem & { catalog: CatalogItem | null }
+
+export type YtmPlaylistCard = { id: string; title: string; subtitle: string; thumbnail_url: string | null }
+
+export type YtmAlbumCard = { id: string; title: string; artist: string | null; thumbnail_url: string | null }
+
+export type ExploreDetail = {
+  category: Pick<ExploreCard, 'slug' | 'kind' | 'title' | 'title_en'>
+  library: CatalogItem[]
+  library_total: number
+  songs: ExploreTrack[]
+  shelves: { title: string; playlists: YtmPlaylistCard[] }[]
+  albums: YtmAlbumCard[]
+}
+
+export type YtmPlaylistDetail = {
+  playlist: {
+    id: string
+    title: string
+    author: string | null
+    description: string | null
+    thumbnail_url: string | null
+    url: string
+  }
+  tracks: ExploreTrack[]
 }
 
 /** "More like this" radio for a track: what you already have (playable) plus

@@ -194,6 +194,11 @@ def resolve_url(url: str, params: dict) -> dict:
     if host == "youtu.be":
         video_id = u.path.lstrip("/")
 
+    genre = next((g for g, _ in GENRES if featured_id(g) == list_id), None)
+    if genre is not None:
+        title, tracks = _featured(genre)
+        return _playlist_info(list_id, title, _slice([_flat_entry(t) for t in tracks], params), channel="YouTube Music")
+
     if list_id.startswith("RD"):
         seed = video_id or list_id[2:]
         seed_item = W.TRACK_BY_ID.get(seed) or W.VIDEO_BY_ID.get(seed)
@@ -447,9 +452,102 @@ def _ytm_album_card(a: dict) -> dict:
     }
 
 
+# Moods & genres: one genre per world genre, three moods built from them.
+GENRES = [("reggaeton", "Latin"), ("indie", "Indie & Alternative"), ("synthwave", "Synthwave"),
+          ("lofi", "Lo-Fi"), ("hiphop", "Hip-Hop"), ("rock", "Rock"), ("pop", "Pop"),
+          ("electronic", "Dance & Electronic"), ("jazz", "Jazz")]
+MOODS = [("Chill", [("Chill out", ["lofi", "jazz"])]),
+         ("Workout", [("Gym power", ["hiphop", "electronic"]), ("Running", ["electronic"])]),
+         ("Party", [("Party now", ["reggaeton", "pop"])])]
+_GENRE_TITLE = dict(GENRES)
+
+
+def featured_id(genre: str) -> str:
+    return f"RDCLAK5uy_e2e{genre}"
+
+
+def _featured(genre: str) -> tuple[str, list[dict]]:
+    return f"{_GENRE_TITLE[genre]} Essentials", [t for t in W.TRACKS if t["genre"] == genre]
+
+
+def _runs(*runs) -> dict:
+    return {"runs": [r if isinstance(r, dict) else {"text": r} for r in runs]}
+
+
+def _link(text: str, browse_id: str) -> dict:
+    return {"text": text, "navigationEndpoint": {"browseEndpoint": {"browseId": browse_id}}}
+
+
+def _thumb_holder(video_id: str, size: int) -> dict:
+    url = f"https://lh3.googleusercontent.com/e2e-{video_id}=w{size}-h{size}-l90-rj"
+    return {"musicThumbnailRenderer": {"thumbnail": {"thumbnails": [{"url": url, "width": size, "height": size}]}}}
+
+
+def _raw_song(t: dict) -> dict:
+    col = lambda runs: {"musicResponsiveListItemFlexColumnRenderer": {"text": runs}}  # noqa: E731
+    return {"musicResponsiveListItemRenderer": {
+        "thumbnail": _thumb_holder(t["id"], 120),
+        "flexColumns": [
+            col(_runs({"text": t["title"], "navigationEndpoint": {"watchEndpoint": {"videoId": t["id"]}}})),
+            col(_runs(_link(t["artist"], "UC" + t["id"] * 2), " • ", "1.2M plays")),
+            col(_runs(_link(t["album"], t["album_id"]))) if t.get("album_id") else col(_runs()),
+        ],
+        "playlistItemData": {"videoId": t["id"]},
+    }}
+
+
+def _raw_card(browse_id: str, title: str, subtitle: dict, cover_of: str) -> dict:
+    return {"musicTwoRowItemRenderer": {
+        "thumbnailRenderer": _thumb_holder(cover_of, 544), "title": _runs(title), "subtitle": subtitle,
+        "navigationEndpoint": {"browseEndpoint": {"browseId": browse_id}},
+    }}
+
+
+def _raw_playlist(genre: str, *, with_artists: bool) -> dict:
+    title, tracks = _featured(genre)
+    artists = list(dict.fromkeys(t["artist"] for t in tracks))
+    sub = _runs(", ".join(artists)) if with_artists else _runs("Playlist", " • ", "YouTube Music")
+    return _raw_card("VL" + featured_id(genre), title, sub, tracks[0]["id"])
+
+
+def _shelf(title: str, items: list[dict]) -> dict:
+    return {"musicCarouselShelfRenderer": {
+        "header": {"musicCarouselShelfBasicHeaderRenderer": {"title": _runs(title)}}, "contents": items}}
+
+
+def _category_page(params: str) -> dict:
+    kind, _, name = params.partition(":")
+    if kind == "genre":
+        tracks = [t for t in W.TRACKS if t["genre"] == name]
+        albums = [a for a in W.ALBUMS if any(t["album_id"] == a["id"] for t in tracks)]
+        shelves = [
+            _shelf("Songs", [_raw_song(t) for t in tracks]),
+            _shelf("Featured playlists", [_raw_playlist(name, with_artists=True)]),
+            _shelf("Community playlists", [_raw_card("VLPLe2ecommunity" + name, "Fan mix", _runs("Someone"), tracks[0]["id"])]),
+            _shelf("Albums", [_raw_card(a["id"], a["title"], _runs("Album", " • ", _link(a["artist"], "UCe2e")),
+                                        W.album_tracks(a["id"])[0]["id"]) for a in albums]),
+        ]
+    else:
+        mood = next(m for m in MOODS if m[0] == name)
+        shelves = [_shelf(t, [_raw_playlist(g, with_artists=False) for g in gs]) for t, gs in mood[1]]
+    return {"contents": {"singleColumnBrowseResultsRenderer": {"tabs": [{"tabRenderer": {"content": {
+        "sectionListRenderer": {"contents": shelves}}}}]}}}
+
+
 class FakeYTMusic:
     def __init__(self, *args, **kwargs):
         pass
+
+    def get_mood_categories(self):
+        return {
+            "Moods & moments": [{"title": m, "params": f"mood:{m}"} for m, _ in MOODS],
+            "Genres": [{"title": title, "params": f"genre:{g}"} for g, title in GENRES],
+        }
+
+    def _send_request(self, endpoint, body, additionalParams=""):
+        if endpoint == "browse" and body.get("browseId") == "FEmusic_moods_and_genres_category":
+            return _category_page(body["params"])
+        raise NotImplementedError(f"FakeYTMusic._send_request({endpoint}, {body.get('browseId')})")
 
     def search(self, query, filter=None, scope=None, limit=20, ignore_spelling=False):
         if filter == "albums":
@@ -515,6 +613,12 @@ class FakeYTMusic:
         return next((a["id"] for a in W.ALBUMS if "OLAK5uy_" + a["id"][6:] == audioPlaylistId), None)
 
     def get_playlist(self, playlistId, limit=100, related=False, suggestions_limit=0):
+        genre = next((g for g, _ in GENRES if featured_id(g) == playlistId), None)
+        if genre is not None:
+            title, tracks = _featured(genre)
+            return {"id": playlistId, "title": title, "author": {"name": "YouTube Music"},
+                    "trackCount": len(tracks), "thumbnails": _ytm_thumbs(tracks[0]["id"]),
+                    "tracks": [_ytm_song(t) for t in tracks][:limit]}
         pl = W.PLAYLIST_BY_ID.get(playlistId)
         if pl is None:
             raise Exception(f"Server returned HTTP 404: Not Found ({playlistId})")

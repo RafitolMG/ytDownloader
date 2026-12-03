@@ -170,6 +170,12 @@ def related_many(seeds: list[str], *, timeout: float = 4.0) -> dict[str, list[di
     return out
 
 
+def peek(seed: str) -> list[dict] | None:
+    """The cached list for a seed, without going to the network."""
+    hit = _cached(seed)
+    return hit[1] if hit else None
+
+
 def prime(seeds: list[str]) -> None:
     """Warm the cache for seeds likely to be asked for soon."""
     for s in seeds:

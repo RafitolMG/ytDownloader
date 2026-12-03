@@ -50,7 +50,7 @@ export function useDownloadSummary(videoIds: string[]): { running: number; done:
   return { running, done, failed }
 }
 
-const REFRESH_AFTER_DOWNLOAD = ['discover', 'catalog', 'daily-mixes', 'library', 'activity', 'album', 'radio', 'category', 'artist']
+const REFRESH_AFTER_DOWNLOAD = ['discover', 'catalog', 'daily-mixes', 'library', 'activity', 'album', 'radio', 'explore', 'artist']
 
 // A "download all" finishes a dozen jobs within seconds; refetch once for the
 // lot instead of pulling the whole library after each.

@@ -26,9 +26,9 @@ from pydantic import BaseModel, Field, field_validator
 from starlette.concurrency import run_in_threadpool
 
 from src import (
-    catalog_categories as categories_mod,
     config,
     db,
+    explore,
     media_token as media_token_mod,
     rate_limit,
     search as search_mod,
@@ -1685,7 +1685,7 @@ def _external_item(entry: dict) -> dict:
     }
 
 
-def _external_search(user_id: str, q: str, limit: int, *, music_only: bool) -> tuple[list[dict], list[dict]]:
+def _external_search(user_id: str, q: str, limit: int) -> tuple[list[dict], list[dict]]:
     """YouTube Music songs for `q` (plain YouTube as fallback) split into
     (catalog rows already on the server, ranked downloadable candidates)."""
     raw = ytmusic.search_songs(q, limit=min(40, limit * 2 + 10))
@@ -1707,9 +1707,6 @@ def _external_search(user_id: str, q: str, limit: int, *, music_only: bool) -> t
             if vid not in seen:
                 seen.add(vid)
                 known.append(snap.tracks[vid].row(user_id))
-            continue
-        dur = item.get("duration_sec")
-        if music_only and not (item["artist"] or "").endswith(" - Topic") and not (dur and 60 <= dur <= 900):
             continue
         candidates.append(item)
     return known, engine_search.rerank_external(user_id, candidates, snap=snap)[:limit]
@@ -1741,7 +1738,7 @@ async def catalog_discover(
     _enforce_extraction_budget(user)
     try:
         known, external = await run_extraction(
-            lambda: _external_search(user.user_id, q_norm, external_limit, music_only=False),
+            lambda: _external_search(user.user_id, q_norm, external_limit),
             timeout=config.EXTRACTION_TIMEOUT_SEC,
         )
     except asyncio.TimeoutError:
@@ -1900,48 +1897,61 @@ def activity(limit: int = 30, user: CurrentUser = Depends(current_user)):
     return {"items": db.list_recent_additions(limit=limit)}
 
 
-# ── Browse: categories + daily mixes ────────────────────────────────────────────
+# ── Browse: explore + daily mixes ─────────────────────────────────────────────────
 
-@app.get("/api/catalog/categories")
-def catalog_categories():
-    """The curated Browse grid. Static config — no auth needed beyond the SPA."""
-    return {
-        "categories": [
-            {k: c[k] for k in ("slug", "title", "accent")}
-            for c in categories_mod.CATEGORIES
-        ]
-    }
+_PLAYLIST_ID_RE = re.compile(r"^[A-Za-z0-9_-]{10,80}$")
 
 
-@app.get("/api/catalog/category/{slug}")
-async def catalog_category(
-    slug: str,
-    limit: int = 12,
-    external_limit: int = 18,
+@app.get("/api/explore")
+async def explore_overview(user: CurrentUser = Depends(current_user)):
+    """YouTube Music's genres and moods, the user's own genres first. `pending`
+    counts pages still being fetched: the client asks again shortly."""
+    try:
+        return await run_extraction(lambda: explore.overview(user.user_id), timeout=config.EXTRACTION_TIMEOUT_SEC)
+    except asyncio.TimeoutError:
+        raise HTTPException(status_code=504, detail="explore timed out")
+    except explore.Unavailable as e:
+        raise HTTPException(status_code=502, detail=f"youtube music unavailable: {safe_error(e)}")
+
+
+@app.get("/api/explore/playlists/{playlist_id}")
+async def explore_playlist(
+    playlist_id: str,
     user: CurrentUser = Depends(current_user),
     _rl: CurrentUser = Depends(rate_limit_extraction),
 ):
-    """A category feed: the curated seed search, split into catalog tracks you
-    can play and song-length YouTube Music candidates to download."""
-    cat = categories_mod.CATEGORY_BY_SLUG.get(slug)
-    if cat is None:
-        raise HTTPException(status_code=404, detail="unknown category")
-    limit = max(1, min(limit, 50))
-    external_limit = max(0, min(external_limit, 30))
+    """A YouTube Music playlist, each track matched to the catalog when it is
+    already there."""
+    if not _PLAYLIST_ID_RE.match(playlist_id):
+        raise HTTPException(status_code=400, detail="invalid playlist id")
     try:
-        known, external = await run_extraction(
-            lambda: _external_search(user.user_id, cat["query"], external_limit, music_only=True),
-            timeout=config.EXTRACTION_TIMEOUT_SEC,
-        )
+        result = await run_extraction(lambda: explore.playlist(user.user_id, playlist_id), timeout=config.EXTRACTION_TIMEOUT_SEC)
     except asyncio.TimeoutError:
-        raise HTTPException(status_code=504, detail="category timed out")
-    except search_mod.UpstreamUnavailable as e:
-        raise HTTPException(status_code=502, detail=f"youtube search unavailable: {safe_error(e)}")
-    return {
-        "category": {k: cat[k] for k in ("slug", "title", "accent")},
-        "db": known[:limit],
-        "external": external,
-    }
+        raise HTTPException(status_code=504, detail="playlist load timed out")
+    except explore.Unavailable as e:
+        raise HTTPException(status_code=502, detail=f"youtube music unavailable: {safe_error(e)}")
+    if result is None:
+        raise HTTPException(status_code=404, detail="playlist not found")
+    return result
+
+
+@app.get("/api/explore/{slug}")
+async def explore_category(
+    slug: str,
+    user: CurrentUser = Depends(current_user),
+    _rl: CurrentUser = Depends(rate_limit_extraction),
+):
+    """A genre or mood: the user's tracks in it (genres only), what is playing
+    in the region now, YT Music's playlists and recent albums."""
+    try:
+        result = await run_extraction(lambda: explore.detail(user.user_id, slug), timeout=config.EXTRACTION_TIMEOUT_SEC)
+    except asyncio.TimeoutError:
+        raise HTTPException(status_code=504, detail="explore timed out")
+    except explore.Unavailable as e:
+        raise HTTPException(status_code=502, detail=f"youtube music unavailable: {safe_error(e)}")
+    if result is None:
+        raise HTTPException(status_code=404, detail="unknown category")
+    return result
 
 
 @app.get("/api/catalog/radio/{video_id}")

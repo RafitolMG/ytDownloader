@@ -1191,45 +1191,6 @@ svg.lucide {
 .quick-tile:hover {
   background: rgba(91, 55, 142, 0.6);
 }
-.genre-tile {
-  position: relative;
-  display: flex;
-  align-items: flex-start;
-  height: 6.25rem;
-  padding: 0.875rem;
-  overflow: hidden;
-  border-radius: var(--radius-md);
-  color: var(--color-ink-hi);
-  font-weight: 800;
-  font-size: 1.0625rem;
-  letter-spacing: -0.01em;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
-  transition: transform 0.15s, filter 0.15s;
-}
-.genre-tile::after {
-  content: "";
-  position: absolute;
-  right: -1.5rem;
-  bottom: -1.5rem;
-  width: 5.5rem;
-  height: 5.5rem;
-  border-radius: 999px;
-  background: radial-gradient(circle, rgba(255, 177, 61, 0.55), transparent 65%);
-  filter: blur(2px);
-}
-.genre-tile::before {
-  content: "";
-  position: absolute;
-  inset: auto 0 0 0;
-  height: 45%;
-  background-image: repeating-linear-gradient(to top, rgba(0, 240, 255, 0.35) 0 1px, transparent 1px 10px);
-  mask-image: linear-gradient(to top, black, transparent);
-  -webkit-mask-image: linear-gradient(to top, black, transparent);
-}
-.genre-tile:hover {
-  transform: translateY(-2px);
-  filter: brightness(1.12);
-}
 
 /* ============================================================
    Search / library

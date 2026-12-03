@@ -19,9 +19,9 @@ import type {
   ActivityResponse,
   AlbumsSearchResponse,
   AlbumDetailResponse,
-  CategoriesResponse,
-  CategoryFeed,
   DailyMixesResponse,
+  ExploreDetail,
+  ExploreOverview,
   RadioFeed,
   QueueNextResponse,
   ListenOutcome,
@@ -31,6 +31,7 @@ import type {
   SearchResponse,
   SuggestionsResponse,
   SuggestResponse,
+  YtmPlaylistDetail,
 } from './types'
 import { mediaTokenSchema, whoamiSchema, type Validator } from './schemas'
 
@@ -422,7 +423,7 @@ export const api = {
     )
   },
 
-  // ── browse: play history, categories, daily mixes ──
+  // ── browse: play history, explore, daily mixes ──
   recordPlay: (key: { video_id: string; codec: string; bitrate: string }) =>
     json<{ ok: true }>('/api/track/play', {
       method: 'POST',
@@ -461,21 +462,11 @@ export const api = {
   activity: (limit = 30) =>
     json<ActivityResponse>(`/api/activity?limit=${limit}`),
 
-  categories: () => json<CategoriesResponse>('/api/catalog/categories'),
+  explore: () => json<ExploreOverview>('/api/explore'),
 
-  category: (
-    slug: string,
-    opts: { limit?: number; external_limit?: number } = {},
-  ) => {
-    const qs = new URLSearchParams()
-    if (opts.limit != null) qs.set('limit', String(opts.limit))
-    if (opts.external_limit != null)
-      qs.set('external_limit', String(opts.external_limit))
-    const tail = qs.toString()
-    return json<CategoryFeed>(
-      `/api/catalog/category/${encodeURIComponent(slug)}${tail ? `?${tail}` : ''}`,
-    )
-  },
+  exploreCategory: (slug: string) => json<ExploreDetail>(`/api/explore/${encodeURIComponent(slug)}`),
+
+  explorePlaylist: (id: string) => json<YtmPlaylistDetail>(`/api/explore/playlists/${encodeURIComponent(id)}`),
 
   radio: (
     videoId: string,
