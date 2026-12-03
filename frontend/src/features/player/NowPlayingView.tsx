@@ -28,6 +28,7 @@ export default function NowPlayingView({ onClose }: { onClose: () => void }) {
   const [sleepAnchor, setSleepAnchor] = useState<Anchor | null>(null)
   const swipe = useRef<{ x: number; y: number } | null>(null)
   const root = useRef<HTMLDivElement>(null)
+  const [scrolled, setScrolled] = useState(false)
   useModalDismiss(onClose)
 
   const cur = p.current
@@ -60,8 +61,10 @@ export default function NowPlayingView({ onClose }: { onClose: () => void }) {
       className="now-playing animate-sheet-in"
       onTouchStart={onTouchStart}
       onTouchEnd={(e) => onTouchEnd(e, false)}
+      onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 8)}
     >
       {art && <div className="now-playing-bg" style={{ backgroundImage: `url("${art}")` }} aria-hidden />}
+      <div className={`now-playing-status ${scrolled ? 'is-scrolled' : ''}`} aria-hidden />
 
       <header className="relative flex items-center gap-2 px-3 sm:px-6 pt-[calc(env(safe-area-inset-top)+0.5rem)] pb-2">
         <button type="button" onClick={onClose} aria-label={t('player.closeNowPlaying')} title={t('player.closeNowPlaying')} className="focus-vis transport-btn">
