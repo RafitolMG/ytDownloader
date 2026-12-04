@@ -181,7 +181,7 @@ export default function ImportPage() {
           rows={7}
           spellCheck={false}
           placeholder={t('import.placeholder')}
-          className="input !h-auto min-h-[9rem] w-full resize-y !rounded-md py-3 font-mono text-sm leading-relaxed disabled:opacity-60"
+          className="input !h-auto min-h-[9rem] w-full resize-y !rounded-md py-3 font-pixel text-lg leading-snug disabled:opacity-60"
         />
         <p className="mt-2 text-sm text-ink-lo">{t('import.limits')}</p>
         <div className="mt-4 flex flex-wrap items-center justify-end gap-2">

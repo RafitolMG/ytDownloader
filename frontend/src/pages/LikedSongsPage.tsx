@@ -11,6 +11,7 @@ import { useDebounced } from '@/shared/lib/useDebounced'
 import { useT } from '@/shared/i18n'
 import { ButtonLink } from '@/shared/ui/Button'
 import { EntityHeader } from '@/shared/ui/EntityHeader'
+import { withGlyphs } from '@/shared/ui/InlineGlyphs'
 import { Chips, Notice, RowSkeletons } from '@/shared/ui/Section'
 
 type Sort = 'recent' | 'title' | 'artist'
@@ -57,7 +58,7 @@ export default function LikedSongsPage() {
         }
         kicker={t('entity.playlist')}
         title={t('playlist.liked')}
-        description={t('playlist.likedSub')}
+        description={withGlyphs(t('playlist.likedSub'))}
         meta={[t('common.tracks', { n: items.length }), duration(items.map((x) => x.duration_sec))]}
         actions={
           items.length > 0 ? (
@@ -104,7 +105,7 @@ export default function LikedSongsPage() {
           <OfflineFallback />
         </>
       ) : items.length === 0 ? (
-        <Notice icon={<Heart className="size-6" />} title={t('playlist.likedEmpty')} hint={t('playlist.emptyHint')}>
+        <Notice icon={<Heart className="size-6" />} title={t('playlist.likedEmpty')} hint={withGlyphs(t('playlist.emptyHint'))}>
           <ButtonLink to="/search" variant="primary" icon={<Search className="size-4" />}>
             {t('nav.search')}
           </ButtonLink>
