@@ -51,6 +51,14 @@ def _configure_env(mode: str, run_dir: str) -> None:
         os.environ["HOMEAUTH_PUBLIC_URL"] = f"http://{fakes.FAKE_HOMEAUTH_HOST}"
         os.environ["HOMEAUTH_APP_API_KEY"] = "e2e-homeauth-api-key"
     os.makedirs(os.environ["YTDL_DATA_DIR"], exist_ok=True)
+    # The history sync reads its own cookies file, so the yt-dlp cookies stay
+    # unconfigured (the admin System tab asserts that). No background loop: the
+    # specs drive every pass.
+    jar = os.path.join(run_dir, "ytm-cookies.txt")
+    with open(jar, "w") as f:
+        f.write("# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tSAPISID\te2e\n")
+    os.environ["YTDL_YTM_SYNC_COOKIES_FILE"] = jar
+    os.environ["YTDL_YTM_SYNC_INTERVAL_SEC"] = "0"
     # The backend sweeps every ytdl_* dir in the system temp on boot, so stacks
     # sharing /tmp would delete each other's in-flight downloads. tempfile has
     # already cached /tmp by now, hence the explicit override too.

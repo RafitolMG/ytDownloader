@@ -34,11 +34,12 @@ from src import (
     search as search_mod,
     spotify,
     ytDownloaderFunctions,
+    ytm_sync,
     ytmusic,
 )
 from src.api.admin_routes import router as admin_router
 from src.api.auth_routes import router as auth_router
-from src.auth import CurrentUser, current_user, media_user, media_user_for
+from src.auth import CurrentUser, current_user, media_user, media_user_for, require_admin
 from src.extraction_pool import run_extraction
 from src.discovery import record_roll, roll_exclusions
 from src.engine import model as engine_model
@@ -99,10 +100,12 @@ async def lifespan(app: FastAPI):
     _startup_init()
     await asyncio.to_thread(_reap_startup_tmpdirs)
     reaper = asyncio.create_task(_reaper_loop())
+    ytm = asyncio.create_task(ytm_sync.loop(_enqueue_ytm_play))
     try:
         yield
     finally:
         reaper.cancel()
+        ytm.cancel()
 
 
 # `/api/file` serves a completed job's own bytes, so it takes the narrow,
@@ -2945,6 +2948,61 @@ def _run_extraction_probe() -> dict:
         return dict(_health_probe)
     finally:
         _health_probe_lock.release()
+
+
+# ── YouTube Music history sync ─────────────────────────────────────────────────
+# Admin-only: it reads the history of whatever account the server's YouTube
+# cookies belong to.
+
+def _enqueue_ytm_play(user_id: str, username: str, video_id: str) -> str:
+    owner = CurrentUser(session_id="ytm-sync", user_id=user_id, username=username, role=db.ROLE_USER)
+    return start_download(
+        DownloadRequest(url=f"https://music.youtube.com/watch?v={video_id}", format_code="mp3-320"),
+        user=owner,
+    )["job_id"]
+
+
+class YtmSyncUpdate(BaseModel):
+    enabled: bool
+
+
+def _ytm_sync_view(user: CurrentUser) -> dict:
+    s = db.get_ytm_sync()
+    mine = s is not None and s["user_id"] == user.user_id
+    return {
+        "available": ytm_sync.available(),
+        "enabled": bool(mine and s["enabled"]),
+        "interval_sec": max(0, config.YTM_SYNC_INTERVAL_SEC),
+        "last_run_at": s["last_run_at"] if mine else None,
+        "last_error": s["last_error"] if mine else None,
+        "last_added": s["last_added"] if mine else 0,
+        "total_added": s["total_added"] if mine else 0,
+    }
+
+
+@app.get("/api/ytm-sync")
+def get_ytm_sync(user: CurrentUser = Depends(require_admin)):
+    return _ytm_sync_view(user)
+
+
+@app.put("/api/ytm-sync")
+def update_ytm_sync(body: YtmSyncUpdate, user: CurrentUser = Depends(require_admin)):
+    """Turning it on runs a first pass straight away, so the answer already
+    says what was queued."""
+    if body.enabled and not ytm_sync.available():
+        raise HTTPException(status_code=409, detail="no YouTube cookies configured on the server")
+    db.set_ytm_sync(user_id=user.user_id, username=user.username, enabled=body.enabled)
+    if body.enabled:
+        ytm_sync.run(_enqueue_ytm_play)
+    return _ytm_sync_view(user)
+
+
+@app.post("/api/ytm-sync/run")
+def run_ytm_sync(user: CurrentUser = Depends(require_admin)):
+    if not _ytm_sync_view(user)["enabled"]:
+        raise HTTPException(status_code=409, detail="the sync is off")
+    ytm_sync.run(_enqueue_ytm_play)
+    return _ytm_sync_view(user)
 
 
 @app.get("/api/health")

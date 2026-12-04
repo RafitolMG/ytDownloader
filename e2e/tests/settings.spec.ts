@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { expect, test } from './fixtures'
+import { catalogRow, expect, test, track } from './fixtures'
 
 const section = (page: Page, heading: string) =>
   page.getByRole('main').locator('section').filter({ has: page.getByRole('heading', { name: heading, exact: true }) })
@@ -80,4 +80,46 @@ test('picking the language the UI already shows still selects it', async ({ page
   await auto.click()
   await expect(auto).toBeChecked()
   await expect(english).not.toBeChecked()
+})
+
+test('the YouTube Music sync downloads what you played, once @mobile', async ({ page, request, apiURL }) => {
+  const played = [track('Calle Ocho'), track('Última Llamada')]
+  await page.goto('/settings')
+  const ytm = section(page, 'YouTube Music')
+  await expect(ytm).toContainText('when you press “Sync now”')
+  const sync = ytm.getByRole('radiogroup', { name: 'Sync with YouTube Music' })
+  await expect(sync.getByRole('radio', { name: 'Off' })).toBeChecked()
+  await expect(ytm.getByRole('button', { name: 'Sync now' })).toHaveCount(0)
+
+  await sync.getByRole('radio', { name: 'On' }).check()
+  await expect(page.getByText('2 new songs queued')).toBeVisible()
+  await expect(row(page, 'Songs added')).toHaveText('2')
+  await expect(row(page, 'Last check')).not.toHaveText('—')
+
+  await ytm.getByRole('button', { name: 'Sync now' }).click()
+  await expect(page.getByText('Nothing new in your history')).toBeVisible()
+  await expect(row(page, 'Songs added')).toHaveText('2')
+
+  // Only the songs it hadn't got: not the one already liked, not the user upload.
+  type Job = { url: string; status: string }
+  const synced = async (): Promise<Job[]> => {
+    const { jobs } = await (await request.get(`${apiURL}/api/jobs`)).json()
+    return jobs.filter((j: Job) => j.url.startsWith('https://music.youtube.com/'))
+  }
+  expect((await synced()).map((j) => j.url).sort()).toEqual(
+    played.map((t) => `https://music.youtube.com/watch?v=${t.id}`).sort(),
+  )
+  await expect.poll(async () => (await synced()).map((j) => j.status)).toEqual(['done', 'done'])
+
+  await page.goto('/playlists/liked')
+  const box = page.getByRole('textbox', { name: 'Search in playlist' })
+  for (const t of played) {
+    await box.fill(t.title)
+    await expect(catalogRow(page, t.title)).toBeVisible()
+  }
+
+  await page.goto('/settings')
+  await expect(sync.getByRole('radio', { name: 'On' })).toBeChecked()
+  await sync.getByRole('radio', { name: 'Off' }).check()
+  await expect(ytm.getByRole('button', { name: 'Sync now' })).toHaveCount(0)
 })

@@ -11,7 +11,8 @@ import world as W
 
 CODEC, BITRATE = "mp3", "320"
 _TABLES = ("playlist_tracks", "playlists", "listen_events", "plays", "track_owners",
-           "tracks", "jobs", "sessions", "related_cache", "ytm_cache")
+           "tracks", "jobs", "sessions", "related_cache", "ytm_cache", "ytm_sync",
+           "ytm_sync_seen")
 
 
 def _ff(*args: str) -> None:

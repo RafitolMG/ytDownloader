@@ -1,16 +1,20 @@
-import { Keyboard, LogOut } from 'lucide-react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
+import { Keyboard, LogOut, RefreshCw } from 'lucide-react'
 import { useAuth } from '@/features/auth/AuthProvider'
 import { useOffline } from '@/features/offline/OfflineProvider'
-import { API_BASE } from '@/shared/api/client'
-import { setLangPref, useLangPref, useT, type LangPref } from '@/shared/i18n'
+import { API_BASE, api } from '@/shared/api/client'
+import type { YtmSync } from '@/shared/api/types'
+import { fmtNumber, fmtRelative, setLangPref, useLangPref, useT, type LangPref } from '@/shared/i18n'
 import { openShortcuts } from '@/app/shell/Shortcuts'
 import { Identity } from '@/app/shell/ProfileMenu'
 import { Button } from '@/shared/ui/Button'
+import { useToast } from '@/shared/ui/ToastProvider'
 import { useIsDesktop } from '@/shared/ui/Overlay'
 
 export default function SettingsPage() {
   const t = useT()
-  const { logout } = useAuth()
+  const { user, logout } = useAuth()
   const off = useOffline()
   const desktop = useIsDesktop()
   const pref = useLangPref()
@@ -62,6 +66,8 @@ export default function SettingsPage() {
         )}
       </section>
 
+      {user?.role === 'ADMIN' && <YtmSyncSection />}
+
       {off.supported && (
         <section className="settings-card">
           <h2 className="settings-heading">{t('settings.storage')}</h2>
@@ -75,6 +81,88 @@ export default function SettingsPage() {
         <Row label={t('settings.version')} value={__APP_VERSION__} />
       </section>
     </div>
+  )
+}
+
+const YTM_KEY = ['ytm-sync']
+
+function YtmSyncSection() {
+  const t = useT()
+  const toast = useToast()
+  const qc = useQueryClient()
+  const q = useQuery({ queryKey: YTM_KEY, queryFn: () => api.ytmSync() })
+  const failed = () => toast({ message: t('common.error'), variant: 'err' })
+  const report = (s: YtmSync) => {
+    qc.setQueryData(YTM_KEY, s)
+    if (s.last_error) toast({ message: t('settings.ytmFailed', { error: s.last_error }), variant: 'err' })
+    else if (s.last_added) toast({ message: t('settings.ytmQueued', { n: s.last_added }), variant: 'success' })
+    else toast({ message: t('settings.ytmNothingNew') })
+  }
+  // Held until the server answers: a controlled radio whose value only changes
+  // once the mutation reports pending snaps back for a frame after the click.
+  const [wanted, setWanted] = useState<boolean | null>(null)
+  const toggle = useMutation({
+    mutationFn: (on: boolean) => api.setYtmSync(on),
+    onSuccess: (s, on) => (on ? report(s) : qc.setQueryData(YTM_KEY, s)),
+    onError: failed,
+    onSettled: () => setWanted(null),
+  })
+  const run = useMutation({ mutationFn: () => api.runYtmSync(), onSuccess: report, onError: failed })
+
+  const s = q.data
+  if (!s) return null
+  const enabled = wanted ?? s.enabled
+  const busy = wanted !== null || toggle.isPending || run.isPending
+  const locked = !s.available || busy
+  const hint = !s.available
+    ? t('settings.ytmNoCookies')
+    : s.interval_sec > 0
+      ? t('settings.ytmHint', { n: Math.round(s.interval_sec / 60) })
+      : t('settings.ytmHintManual')
+
+  return (
+    <section className="settings-card">
+      <h2 className="settings-heading">{t('settings.ytm')}</h2>
+      <p className="text-sm leading-relaxed text-ink-mid">{hint}</p>
+      <div role="radiogroup" aria-label={t('settings.ytmSync')} className="mt-4 flex flex-wrap gap-2">
+        {[false, true].map((on) => (
+          <label key={String(on)} className={`chip relative ${s.available ? 'cursor-pointer' : 'opacity-40'}`}>
+            <input
+              type="radio"
+              name="ytm-sync"
+              checked={enabled === on}
+              disabled={locked}
+              onChange={() => {
+                setWanted(on)
+                toggle.mutate(on)
+              }}
+              className="absolute inset-0 cursor-pointer appearance-none disabled:cursor-not-allowed"
+            />
+            <span>{on ? t('settings.on') : t('settings.off')}</span>
+          </label>
+        ))}
+      </div>
+      {enabled && (
+        <>
+          <div className="mt-4">
+            <Row label={t('settings.ytmLastRun')} value={s.last_run_at ? fmtRelative(s.last_run_at) : '—'} />
+            <Row label={t('settings.ytmAdded')} value={fmtNumber(s.total_added)} />
+          </div>
+          {s.last_error && (
+            <p className="mt-2 break-words text-sm text-crit">{t('settings.ytmFailed', { error: s.last_error })}</p>
+          )}
+          <Button
+            className="mt-4"
+            icon={<RefreshCw className="size-4" />}
+            busy={run.isPending}
+            disabled={busy}
+            onClick={() => run.mutate()}
+          >
+            {t('settings.ytmRunNow')}
+          </Button>
+        </>
+      )}
+    </section>
   )
 }
 

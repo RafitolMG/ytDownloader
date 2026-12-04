@@ -130,6 +130,14 @@ YTDLP_CACHE_DIR: str = _env("YTDLP_CACHE_DIR", os.path.join(os.path.dirname(LIBR
 YT_COOKIES_DATA: str = _env("YT_COOKIES_DATA", "")
 YT_COOKIES_FILE: str = _env("YT_COOKIES_FILE", "")
 
+# YouTube Music history sync (ytm_sync.py). The history page only keeps the
+# latest 200 songs, so the poll must come round well inside a heavy day of
+# listening. 0 disables the background loop; "sync now" still works. The
+# history is read with the yt-dlp cookies unless a separate file is given (to
+# keep yt-dlp on a throwaway account while reading your own history).
+YTM_SYNC_INTERVAL_SEC: int = int(_env("YTDL_YTM_SYNC_INTERVAL_SEC", "1800"))
+YTM_SYNC_COOKIES_FILE: str = _env("YTDL_YTM_SYNC_COOKIES_FILE", "")
+
 # YouTube Music metadata enrichment. yt-dlp's scraped artist list mixes
 # performers with songwriters/producers (under legal names) and no field
 # separates them; the YT Music internal API (ytmusicapi) returns just the

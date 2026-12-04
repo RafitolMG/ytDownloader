@@ -32,6 +32,7 @@ import type {
   SuggestionsResponse,
   SuggestResponse,
   YtmPlaylistDetail,
+  YtmSync,
 } from './types'
 import { mediaTokenSchema, whoamiSchema, type Validator } from './schemas'
 
@@ -628,4 +629,9 @@ export const api = {
   },
 
   adminSystem: () => json<AdminSystem>('/api/admin/system'),
+
+  ytmSync: () => json<YtmSync>('/api/ytm-sync'),
+  setYtmSync: (enabled: boolean) =>
+    jobsChanged(json<YtmSync>('/api/ytm-sync', { method: 'PUT', body: JSON.stringify({ enabled }) })),
+  runYtmSync: () => jobsChanged(json<YtmSync>('/api/ytm-sync/run', { method: 'POST' })),
 }
