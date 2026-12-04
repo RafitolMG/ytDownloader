@@ -52,3 +52,16 @@ def test_tampered_signature_rejected():
     token, _ = media_token.mint("u1", "sid-x")
     body, _sig = token.split(".", 1)
     assert media_token.verify(f"{body}.deadbeef") is None
+
+
+def test_secret_without_env_survives_a_restart(monkeypatch, tmp_path):
+    from src import config, db, media_token
+
+    monkeypatch.setattr(config, "MEDIA_TOKEN_SECRET", "")
+    monkeypatch.setattr(db, "_DATA_DIR", str(tmp_path))
+    first = media_token._load_secret()
+    assert first and first == media_token._load_secret()
+    assert oct((tmp_path / "media-token.secret").stat().st_mode & 0o777) == "0o600"
+
+    monkeypatch.setattr(config, "MEDIA_TOKEN_SECRET", "pinned")
+    assert media_token._load_secret() == b"pinned"

@@ -25,15 +25,34 @@ import base64
 import hashlib
 import hmac
 import json
+import os
 import secrets
 import time
 
-from src import config
+from src import config, db
 
-# Pin the secret via env in production (and across replicas) so tokens survive a
-# restart and verify on every worker. Otherwise a fresh per-process secret just
-# invalidates outstanding tokens on restart — the client re-fetches transparently.
-_SECRET = (config.MEDIA_TOKEN_SECRET or secrets.token_urlsafe(32)).encode()
+
+def _load_secret() -> bytes:
+    """MEDIA_TOKEN_SECRET when pinned; otherwise one generated once and kept
+    beside the database. A per-process secret voided every client's token on
+    each deploy, and the player only re-fetches on its hourly schedule, so it
+    skipped through the queue on 401s until then."""
+    if config.MEDIA_TOKEN_SECRET:
+        return config.MEDIA_TOKEN_SECRET.encode()
+    path = os.path.join(db._DATA_DIR, "media-token.secret")
+    os.makedirs(db._DATA_DIR, exist_ok=True)
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        with open(path, "rb") as f:
+            return f.read().strip()
+    secret = secrets.token_urlsafe(32).encode()
+    with os.fdopen(fd, "wb") as f:
+        f.write(secret)
+    return secret
+
+
+_SECRET = _load_secret()
 
 
 def _b64e(raw: bytes) -> str:
