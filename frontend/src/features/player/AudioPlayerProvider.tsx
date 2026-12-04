@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { api } from '@/shared/api/client'
+import { API_BASE, IS_REMOTE, api, ensureMediaToken } from '@/shared/api/client'
 import type { LibraryItem } from '@/shared/api/types'
 import { useAuth } from '@/features/auth/AuthProvider'
 import {
@@ -174,6 +174,8 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
   // Counts back-to-back track load failures; reset once any track loads. Bounds
   // the auto-skip so a systemic failure stops rather than skip-storming.
   const consecutiveFailuresRef = useRef(0)
+  // The track (key) already reloaded once with a fresh media token.
+  const tokenRetryRef = useRef<string | null>(null)
   const [coverUrl, setCoverUrl] = useState<string | null>(null)
 
   const index = pos >= 0 && pos < order.length ? order[pos] : -1
@@ -233,6 +235,7 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
       }
     }
     prevTrackRef.current = current
+    tokenRetryRef.current = null
     endedNaturallyRef.current = false
     playRecordedRef.current = false
     listenedMsRef.current = 0
@@ -944,6 +947,24 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
           // Ignore spurious errors when nothing is genuinely loaded (e.g. the
           // src being cleared on stop() fires an error in some browsers).
           if (!cur || !el || !el.error || !el.currentSrc) return
+          // An expired or voided media token (a deploy, a long pause) fails
+          // like a missing file. Fetch a new one and retry the same track once
+          // before counting it as unplayable.
+          const failedSrc = el.currentSrc
+          if (IS_REMOTE && failedSrc.startsWith(API_BASE) && tokenRetryRef.current !== trackKey(cur)) {
+            tokenRetryRef.current = trackKey(cur)
+            const at = el.currentTime
+            void ensureMediaToken(true).then((token) => {
+              if (!token || el.currentSrc !== failedSrc) return
+              el.src =
+                cur.codec === 'preview'
+                  ? api.previewUrl(cur.video_id)
+                  : api.trackStreamUrl(cur.video_id, cur.codec, cur.bitrate)
+              el.currentTime = at
+              void el.play().catch(() => setIsPlaying(false))
+            })
+            return
+          }
           // It never played: not a skip, so it must not count against it.
           prevTrackRef.current = null
           consecutiveFailuresRef.current += 1
