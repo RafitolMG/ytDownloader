@@ -20,6 +20,7 @@ import { Cover, CoverCollage } from '@/shared/ui/Cover'
 import { EntityHeader } from '@/shared/ui/EntityHeader'
 import { MenuDivider, MenuItem, Popover, Sheet, useIsDesktop, type Anchor } from '@/shared/ui/Overlay'
 import { Notice, RowSkeletons } from '@/shared/ui/Section'
+import { withGlyphs } from '@/shared/ui/InlineGlyphs'
 import { useToast } from '@/shared/ui/ToastProvider'
 
 const keyOf = (t: { video_id: string; codec: string; bitrate: string }) => `${t.video_id}/${t.codec}/${t.bitrate}`
@@ -235,7 +236,7 @@ function Loaded({ playlist }: { playlist: PlaylistDetail }) {
       )}
 
       {order.length === 0 ? (
-        <Notice icon={<ListMusic className="size-6" />} title={t('playlist.empty')} hint={playlist.is_owner ? t('playlist.emptyHint') : undefined}>
+        <Notice icon={<ListMusic className="size-6" />} title={t('playlist.empty')} hint={playlist.is_owner ? withGlyphs(t('playlist.emptyHint')) : undefined}>
           {playlist.is_owner && (
             <ButtonLink to="/search" variant="primary" icon={<Search className="size-4" />}>
               {t('nav.search')}

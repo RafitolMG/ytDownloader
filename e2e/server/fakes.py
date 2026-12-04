@@ -626,6 +626,17 @@ class FakeYTMusic:
         return {"id": playlistId, "title": pl["title"], "trackCount": len(tracks),
                 "tracks": [_ytm_song(t) for t in tracks][:limit]}
 
+    def get_history(self):
+        out = []
+        for h in W.DATA["ytm_history"]:
+            item = W.TRACK_BY_ID.get(h["id"]) or W.VIDEO_BY_ID[h["id"]]
+            out.append({
+                "videoId": h["id"], "title": item["title"], "videoType": h["type"],
+                "artists": [{"name": item.get("artist") or item["channel"], "id": None}],
+                "played": "Today",
+            })
+        return out
+
     def __getattr__(self, name):
         log.warning("FakeYTMusic.%s is not implemented — add it to e2e/server/fakes.py", name)
         raise NotImplementedError(f"FakeYTMusic.{name}")

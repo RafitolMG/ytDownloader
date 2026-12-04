@@ -22,6 +22,7 @@ import { fmtNumber, getLang, useT } from '@/shared/i18n'
 import { PlayFab } from '@/shared/ui/Button'
 import { Cover } from '@/shared/ui/Cover'
 import { CardGrid, MediaCard } from '@/shared/ui/MediaCard'
+import { NowPlayingTick } from '@/shared/ui/NowPlayingTick'
 import { CardSkeletons, Chips, Notice, RowSkeletons, Section, Shelf } from '@/shared/ui/Section'
 
 type Tab = 'all' | 'songs' | 'albums' | 'artists' | 'videos'
@@ -609,7 +610,7 @@ function VideoRow({ v, onOptions }: { v: SearchResultItem; onOptions: () => void
           {v.duration_seconds ? (
             <span className="absolute bottom-1 right-1 rounded-xs bg-page/85 px-1 font-pixel text-sm text-ink-hi">{fmtDuration(v.duration_seconds)}</span>
           ) : null}
-          {isCurrent && isPlaying && <span className="absolute inset-0 grid place-items-center bg-page/40 text-hot">▶</span>}
+          {isCurrent && isPlaying && <span className="absolute inset-0 grid place-items-center bg-page/40 text-hot"><NowPlayingTick playing /></span>}
         </span>
         <span className="min-w-0 flex-1 pt-0.5">
           <span className="track-title line-clamp-2">{v.title}</span>

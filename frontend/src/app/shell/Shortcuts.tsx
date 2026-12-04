@@ -1,7 +1,19 @@
-import { useEffect, useSyncExternalStore } from 'react'
+import { useEffect, useSyncExternalStore, type ReactNode } from 'react'
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, type LucideIcon } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { useT, type MsgKey } from '@/shared/i18n'
 import { Sheet } from '@/shared/ui/Overlay'
+
+// VT323 has no arrow glyphs; a text arrow fell back to the system monospace.
+const arrow = (Icon: LucideIcon, name: string) => (
+  <span role="img" aria-label={name}>
+    <Icon className="inline-icon" strokeWidth={2.5} strokeLinecap="square" strokeLinejoin="miter" aria-hidden />
+  </span>
+)
+const LEFT = arrow(ArrowLeft, '←')
+const RIGHT = arrow(ArrowRight, '→')
+const UP = arrow(ArrowUp, '↑')
+const DOWN = arrow(ArrowDown, '↓')
 
 let open = false
 const listeners = new Set<() => void>()
@@ -51,12 +63,12 @@ export function ShortcutsHost() {
   }, [navigate])
 
   if (!isOpen) return null
-  const rows: [string, MsgKey][] = [
+  const rows: [ReactNode, MsgKey][] = [
     ['Space', 'keys.playPause'],
-    ['Shift →', 'keys.next'],
-    ['Shift ←', 'keys.prev'],
-    ['← →', 'keys.seek'],
-    ['↑ ↓', 'keys.volume'],
+    [<>Shift {RIGHT}</>, 'keys.next'],
+    [<>Shift {LEFT}</>, 'keys.prev'],
+    [<>{LEFT} {RIGHT}</>, 'keys.seek'],
+    [<>{UP} {DOWN}</>, 'keys.volume'],
     ['M', 'keys.mute'],
     ['S', 'keys.shuffle'],
     ['R', 'keys.repeat'],

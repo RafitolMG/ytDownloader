@@ -517,3 +517,13 @@ export type WsEvent =
     }
   | { type: 'error'; message: string }
   | { type: 'cancelled' }
+
+export type YtmSync = {
+  available: boolean
+  enabled: boolean
+  interval_sec: number
+  last_run_at: string | null
+  last_error: string | null
+  last_added: number
+  total_added: number
+}

@@ -399,7 +399,7 @@ function InfoRow({ label, value }: { label: string; value: ReactNode }) {
   return (
     <div className="flex items-center justify-between gap-3 py-1">
       <span className="text-sm text-ink-lo">{label}</span>
-      <span className="truncate text-sm text-ink-hi tabular-nums">{value}</span>
+      <span className="truncate font-pixel text-lg text-ink-hi">{value}</span>
     </div>
   )
 }

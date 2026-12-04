@@ -350,6 +350,36 @@ def _migrate_ytm_cache(conn: sqlite3.Connection) -> None:
     )
 
 
+def _migrate_ytm_sync(conn: sqlite3.Connection) -> None:
+    # The cookies belong to one Google account, so a single row says whose
+    # library its history feeds. ytm_sync_seen remembers every song the sync has
+    # looked at — including ones already owned — so a track the user removes
+    # later is not brought back on the next pass.
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS ytm_sync (
+            id          INTEGER PRIMARY KEY CHECK (id = 1),
+            user_id     TEXT NOT NULL,
+            username    TEXT NOT NULL,
+            enabled     INTEGER NOT NULL DEFAULT 0,
+            last_run_at TEXT,
+            last_ok_at  TEXT,
+            last_error  TEXT,
+            last_added  INTEGER NOT NULL DEFAULT 0,
+            total_added INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE TABLE IF NOT EXISTS ytm_sync_seen (
+            user_id       TEXT NOT NULL,
+            video_id      TEXT NOT NULL,
+            job_id        TEXT,
+            attempts      INTEGER NOT NULL DEFAULT 0,
+            first_seen_at TEXT NOT NULL,
+            PRIMARY KEY (user_id, video_id)
+        );
+        """
+    )
+
+
 # (version, migration_fn) in apply order. Bump past `current` runs only the new ones.
 _MIGRATIONS: list[tuple[int, Any]] = [
     (1, _migrate_jobs_owner_id),
@@ -359,6 +389,7 @@ _MIGRATIONS: list[tuple[int, Any]] = [
     (5, _migrate_jobs_retry_inputs),
     (6, _migrate_engine_tables),
     (7, _migrate_ytm_cache),
+    (8, _migrate_ytm_sync),
 ]
 
 
@@ -1815,4 +1846,73 @@ def related_cache_put(seed: str, fetched_at: float, payload: str) -> None:
             " ON CONFLICT(seed) DO UPDATE SET fetched_at=excluded.fetched_at,"
             " payload=excluded.payload",
             (seed, fetched_at, payload),
+        )
+
+
+# ── YouTube Music history sync ─────────────────────────────────────────────────
+
+def get_ytm_sync() -> dict[str, Any] | None:
+    return _row_to_dict(_get_conn().execute("SELECT * FROM ytm_sync WHERE id = 1").fetchone())
+
+
+def set_ytm_sync(*, user_id: str, username: str, enabled: bool) -> None:
+    """Turn the sync on or off for `user_id`. Turning it on from another account
+    hands the sync over and starts its counters afresh."""
+    with _write() as conn:
+        row = conn.execute("SELECT user_id FROM ytm_sync WHERE id = 1").fetchone()
+        if row is None or row["user_id"] != user_id:
+            conn.execute("DELETE FROM ytm_sync")
+            conn.execute(
+                "INSERT INTO ytm_sync (id, user_id, username, enabled) VALUES (1, ?, ?, ?)",
+                (user_id, username, int(enabled)),
+            )
+        else:
+            conn.execute(
+                "UPDATE ytm_sync SET enabled = ?, username = ? WHERE id = 1",
+                (int(enabled), username),
+            )
+
+
+def record_ytm_sync_run(*, error: str | None, added: int) -> None:
+    now = _now()
+    with _write() as conn:
+        conn.execute(
+            "UPDATE ytm_sync SET last_run_at = ?, last_error = ?, last_added = ?,"
+            " total_added = total_added + ?,"
+            " last_ok_at = CASE WHEN ? IS NULL THEN ? ELSE last_ok_at END"
+            " WHERE id = 1",
+            (now, error, added, added, error, now),
+        )
+
+
+def owned_video_ids(owner_id: str) -> set[str]:
+    rows = _get_conn().execute(
+        "SELECT DISTINCT video_id FROM track_owners WHERE owner_id = ?", (owner_id,)
+    ).fetchall()
+    return {r[0] for r in rows}
+
+
+def ytm_sync_seen(user_id: str) -> dict[str, dict[str, Any]]:
+    """Every song the sync has looked at for `user_id`, with the status of the
+    last job it queued for it (None when it queued none, or the job is gone)."""
+    rows = _get_conn().execute(
+        "SELECT s.video_id, s.job_id, s.attempts, j.status AS job_status"
+        " FROM ytm_sync_seen s LEFT JOIN jobs j ON j.id = s.job_id"
+        " WHERE s.user_id = ?",
+        (user_id,),
+    ).fetchall()
+    return {r["video_id"]: dict(r) for r in rows}
+
+
+def mark_ytm_seen(*, user_id: str, video_id: str, job_id: str | None) -> None:
+    """Remember a song; with a job id, also count it as a download attempt."""
+    attempt = 1 if job_id else 0
+    with _write() as conn:
+        conn.execute(
+            "INSERT INTO ytm_sync_seen (user_id, video_id, job_id, attempts, first_seen_at)"
+            " VALUES (?, ?, ?, ?, ?)"
+            " ON CONFLICT(user_id, video_id) DO UPDATE SET"
+            " job_id = COALESCE(excluded.job_id, job_id),"
+            " attempts = attempts + excluded.attempts",
+            (user_id, video_id, job_id, attempt, _now()),
         )

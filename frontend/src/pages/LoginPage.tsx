@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Navigate, useLocation, useNavigate, type Location } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
+import { ArrowUpRight } from 'lucide-react'
 import { useAuth } from '@/features/auth/AuthProvider'
 import { Logo } from '@/app/shell/Sidebar'
 import { Button } from '@/shared/ui/Button'
@@ -101,7 +102,7 @@ export default function LoginPage() {
             rel="noopener noreferrer"
             className="mt-4 block text-center text-sm font-semibold text-cool hover:underline"
           >
-            {t('login.register')} ↗
+            {t('login.register')} <ArrowUpRight className="inline-icon" aria-hidden />
           </a>
         )}
       </form>

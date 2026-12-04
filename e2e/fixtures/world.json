@@ -1052,6 +1052,24 @@
    ]
   }
  ],
+ "ytm_history": [
+  {
+   "id": "RwNRqZ1Bjr3",
+   "type": "MUSIC_VIDEO_TYPE_OMV"
+  },
+  {
+   "id": "p5ox0geGc4j",
+   "type": "MUSIC_VIDEO_TYPE_UGC"
+  },
+  {
+   "id": "J5uMW0Nmv-W",
+   "type": "MUSIC_VIDEO_TYPE_ATV"
+  },
+  {
+   "id": "Xnj3yvVmgEF",
+   "type": "MUSIC_VIDEO_TYPE_ATV"
+  }
+ ],
  "seed": {
   "dev_user": "dev-user",
   "liked": [
