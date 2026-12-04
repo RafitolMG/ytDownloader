@@ -11,6 +11,7 @@ import { useT } from '@/shared/i18n'
 import { Cover, CoverCollage } from '@/shared/ui/Cover'
 import { MediaCard } from '@/shared/ui/MediaCard'
 import { openTrackMenu } from './TrackMenu'
+import { useArtistImage } from './artistImages'
 import { artistPath } from './links'
 
 /** A downloaded song as a shelf card: tapping plays it within `onPlay`'s list. */
@@ -132,8 +133,9 @@ const ACCENT_BAR: Record<CatalogAccent, string> = {
   violet: 'bg-violet shadow-[var(--shadow-glow-violet)]',
 }
 
-export function ArtistCard({ name, art, subtitle, inGrid }: { name: string; art: string | null | undefined; subtitle?: string; inGrid?: boolean }) {
+export function ArtistCard({ name, subtitle, inGrid }: { name: string; subtitle?: string; inGrid?: boolean }) {
   const t = useT()
+  const art = useArtistImage(name)
   return (
     <MediaCard
       round

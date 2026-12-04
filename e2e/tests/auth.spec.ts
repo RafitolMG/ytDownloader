@@ -150,6 +150,9 @@ test('signing out from settings', async ({ page }) => {
 
 test('a session that disappears server-side sends the user to login', async ({ page, context }) => {
   await login(page, 'rafa')
+  // Artist photos still being looked up are asked again in the background, and
+  // that request would find the session gone first. Keep it to Stats.
+  await page.route('**/api/artists/images**', (route) => route.abort())
   await context.clearCookies()
   // Stats asks the server for something not cached yet.
   await (await openProfileMenu(page)).getByRole('menuitem', { name: 'Stats' }).click()

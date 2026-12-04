@@ -8,6 +8,7 @@ display history and re-trigger a download.
 """
 from __future__ import annotations
 
+import json
 import os
 import sqlite3
 import threading
@@ -380,6 +381,33 @@ def _migrate_ytm_sync(conn: sqlite3.Connection) -> None:
     )
 
 
+def _migrate_artists(conn: sqlite3.Connection) -> None:
+    # Artists by YouTube Music channel id, so a stage name, its legal name and
+    # its spelling variants collapse into one. artist_names maps any spelling
+    # seen (folded) to an id, or to NULL once a search found nothing.
+    # artist_credits remembers which tracks were already resolved.
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS artists (
+            id         TEXT PRIMARY KEY,
+            name       TEXT NOT NULL,
+            image_url  TEXT,
+            fetched_at REAL NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS artist_names (
+            name_key   TEXT PRIMARY KEY,
+            artist_id  TEXT,
+            checked_at REAL NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS artist_credits (
+            video_id   TEXT PRIMARY KEY,
+            names      TEXT NOT NULL,
+            checked_at REAL NOT NULL
+        );
+        """
+    )
+
+
 # (version, migration_fn) in apply order. Bump past `current` runs only the new ones.
 _MIGRATIONS: list[tuple[int, Any]] = [
     (1, _migrate_jobs_owner_id),
@@ -390,6 +418,7 @@ _MIGRATIONS: list[tuple[int, Any]] = [
     (6, _migrate_engine_tables),
     (7, _migrate_ytm_cache),
     (8, _migrate_ytm_sync),
+    (9, _migrate_artists),
 ]
 
 
@@ -1916,3 +1945,76 @@ def mark_ytm_seen(*, user_id: str, video_id: str, job_id: str | None) -> None:
             " attempts = attempts + excluded.attempts",
             (user_id, video_id, job_id, attempt, _now()),
         )
+
+# ── Artists (YouTube Music identity) ──────────────────────────────────────────
+
+def fold(value: str) -> str:
+    return _fold(value) or ""
+
+
+def get_artist(artist_id: str) -> dict[str, Any] | None:
+    return _row_to_dict(_get_conn().execute("SELECT * FROM artists WHERE id = ?", (artist_id,)).fetchone())
+
+
+def upsert_artist(*, artist_id: str, name: str, image_url: str | None, fetched_at: float) -> None:
+    with _write() as conn:
+        conn.execute(
+            "INSERT INTO artists (id, name, image_url, fetched_at) VALUES (?, ?, ?, ?)"
+            " ON CONFLICT(id) DO UPDATE SET name = excluded.name,"
+            " image_url = COALESCE(excluded.image_url, image_url), fetched_at = excluded.fetched_at",
+            (artist_id, name, image_url, fetched_at),
+        )
+
+
+def artist_name(name_key: str) -> dict[str, Any] | None:
+    return _row_to_dict(
+        _get_conn().execute("SELECT * FROM artist_names WHERE name_key = ?", (name_key,)).fetchone()
+    )
+
+
+def map_artist_name(name_key: str, artist_id: str | None, checked_at: float) -> None:
+    """Point a spelling at an artist. A known id is never overwritten by a miss."""
+    if not name_key:
+        return
+    with _write() as conn:
+        conn.execute(
+            "INSERT INTO artist_names (name_key, artist_id, checked_at) VALUES (?, ?, ?)"
+            " ON CONFLICT(name_key) DO UPDATE SET"
+            " artist_id = COALESCE(excluded.artist_id, artist_id), checked_at = excluded.checked_at",
+            (name_key, artist_id, checked_at),
+        )
+
+
+def get_artist_credits(video_id: str) -> list[str] | None:
+    row = _get_conn().execute("SELECT names FROM artist_credits WHERE video_id = ?", (video_id,)).fetchone()
+    return json.loads(row[0]) if row else None
+
+
+def put_artist_credits(video_id: str, names: list[str], checked_at: float) -> None:
+    with _write() as conn:
+        conn.execute(
+            "INSERT INTO artist_credits (video_id, names, checked_at) VALUES (?, ?, ?)"
+            " ON CONFLICT(video_id) DO UPDATE SET names = excluded.names, checked_at = excluded.checked_at",
+            (video_id, json.dumps(names, ensure_ascii=False), checked_at),
+        )
+
+
+def tracks_without_credits(limit: int) -> list[str]:
+    rows = _get_conn().execute(
+        "SELECT DISTINCT t.video_id FROM tracks t"
+        " LEFT JOIN artist_credits c ON c.video_id = t.video_id"
+        " WHERE c.video_id IS NULL ORDER BY t.downloaded_at DESC LIMIT ?",
+        (limit,),
+    ).fetchall()
+    return [r[0] for r in rows]
+
+
+def set_track_artist(video_id: str, artist: str) -> int:
+    """Rewrite the credit string on every stored variant of a track."""
+    with _write() as conn:
+        cur = conn.execute(
+            "UPDATE tracks SET artist = ? WHERE video_id = ? AND COALESCE(artist, '') != ?",
+            (artist, video_id, artist),
+        )
+        return cur.rowcount
+

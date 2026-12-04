@@ -52,16 +52,6 @@ export default function HomePage() {
     .filter((p) => p.is_owner)
     .sort((a, b) => b.updated_at.localeCompare(a.updated_at))
 
-  // An artist's face is the art of their most-played track we know of.
-  const artistArt = useMemo(() => {
-    const m = new Map<string, string | null>()
-    for (const it of [...topItems, ...recentItems]) {
-      const a = (it.artist ?? '').split(',')[0].trim()
-      if (a && !m.has(a)) m.set(a, it.thumbnail_url)
-    }
-    return m
-  }, [topItems, recentItems])
-
   const playMix = (mix: DailyMix) => {
     const items = mix.tracks.length ? mix.tracks.map(catalogToLibrary) : mix.external.map(toPreviewItem)
     playFrom(items, 0, { label: mix.title, to: `/mixes/${encodeURIComponent(mix.id)}`, kind: 'mix' })
@@ -144,7 +134,6 @@ export default function HomePage() {
               <ArtistCard
                 key={a.artist}
                 name={a.artist}
-                art={artistArt.get(a.artist)}
                 subtitle={t('common.plays', { n: a.play_count })}
               />
             ))}

@@ -82,6 +82,11 @@ def clean_artists(video_id: str) -> list[str] | None:
     value. A non-empty list is the trustworthy performer set."""
     if not config.YTMUSIC_ENABLED or not video_id:
         return None
+    from src import artists
+
+    names = artists.credits(video_id)
+    if names:
+        return names
     client = _get_client()
     if client is None:
         return None

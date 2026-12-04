@@ -109,6 +109,14 @@ test.describe('library tabs', () => {
     await expect.poll(myOrder).toEqual(['Gym Rotation', 'Late Night Drive', 'Sunday Chill'])
   })
 
+  test('artists wear the photo from their own page, not an album cover', async ({ page }) => {
+    await page.goto('/library?tab=artists')
+    const photo = card(page, 'Mila Sato').locator('img')
+    await expect(photo).toHaveAttribute('src', /e2e-artist-UC.*=w544-h544/)
+    await card(page, 'Mila Sato').click()
+    await expect(page.getByRole('main').locator('img').first()).toHaveAttribute('src', /e2e-artist-UC.*=w544-h544/)
+  })
+
   test('the artists tab lists who I have saved and opens their page', async ({ page }) => {
     await page.goto('/library?tab=artists')
     await expect(card(page, 'Velvet Static')).toContainText('1 song')

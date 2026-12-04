@@ -432,10 +432,17 @@ def _ytm_song(t: dict) -> dict:
     }
 
 
+def artist_id(name: str) -> str:
+    return "UC" + W.fold(name).replace(" ", "")[:22]
+
+
+_ARTIST_BY_ID = {artist_id(a["name"]): a["name"] for a in W.DATA["artists"]}
+
+
 def _ytm_watch_track(t: dict) -> dict:
     return {
         "videoId": t["id"], "title": t["title"], "length": _fmt_len(t["duration"]),
-        "artists": [{"name": t["artist"], "id": "UC" + t["id"] * 2}],
+        "artists": [{"name": t["artist"], "id": artist_id(t["artist"])}],
         "album": {"name": t["album"], "id": t["album_id"]} if t.get("album") else None,
         "thumbnail": _ytm_thumbs(t["id"]), "videoType": "MUSIC_VIDEO_TYPE_ATV",
         "year": str(t.get("year") or ""),
@@ -558,7 +565,7 @@ class FakeYTMusic:
                 if t["artist"] not in names:
                     names.append(t["artist"])
             return [{"category": "Artists", "resultType": "artist", "artist": n,
-                     "browseId": "UC" + W.fold(n).replace(" ", "")[:22]} for n in names][:limit]
+                     "browseId": artist_id(n)} for n in names][:limit]
         if filter == "videos":
             return [{"category": "Videos", "resultType": "video", "videoId": i["id"],
                      "title": i["title"], "artists": [{"name": i.get("artist") or i.get("channel")}],
@@ -578,6 +585,13 @@ class FakeYTMusic:
         tracks = [seed] + W.neighbours(seed["id"], limit=limit)
         return {"tracks": [_ytm_watch_track(t) for t in tracks][:limit],
                 "playlistId": f"RDAMVM{seed['id']}", "lyrics": None, "related": None}
+
+    def get_artist(self, channelId):
+        name = _ARTIST_BY_ID.get(channelId)
+        if name is None:
+            raise Exception(f"Server returned HTTP 404: Not Found ({channelId})")
+        url = f"https://lh3.googleusercontent.com/e2e-artist-{channelId}=w1440-h600-p-l90-rj"
+        return {"name": name, "channelId": channelId, "thumbnails": [{"url": url, "width": 1440, "height": 600}]}
 
     def get_song(self, videoId, signatureTimestamp=None):
         item = W.TRACK_BY_ID.get(videoId)

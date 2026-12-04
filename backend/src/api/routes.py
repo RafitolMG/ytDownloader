@@ -18,7 +18,7 @@ from urllib.parse import urlparse
 
 import yt_dlp
 
-from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -26,6 +26,7 @@ from pydantic import BaseModel, Field, field_validator
 from starlette.concurrency import run_in_threadpool
 
 from src import (
+    artists,
     config,
     db,
     explore,
@@ -101,11 +102,13 @@ async def lifespan(app: FastAPI):
     await asyncio.to_thread(_reap_startup_tmpdirs)
     reaper = asyncio.create_task(_reaper_loop())
     ytm = asyncio.create_task(ytm_sync.loop(_enqueue_ytm_play))
+    credits = asyncio.create_task(artists.repair_loop())
     try:
         yield
     finally:
         reaper.cancel()
         ytm.cancel()
+        credits.cancel()
 
 
 # `/api/file` serves a completed job's own bytes, so it takes the narrow,
@@ -2948,6 +2951,18 @@ def _run_extraction_probe() -> dict:
         return dict(_health_probe)
     finally:
         _health_probe_lock.release()
+
+
+@app.get("/api/artists/images")
+def artist_images(
+    name: Annotated[list[str], Query(max_length=60)] = [],
+    user: CurrentUser = Depends(current_user),
+):
+    """Artist photos from their YouTube Music pages. Names not looked up yet
+    come back in `pending` and are fetched behind the request; ask again."""
+    names = [n.strip()[:200] for n in name if n.strip()]
+    found, pending = artists.images(names)
+    return {"images": found, "pending": pending}
 
 
 # ── YouTube Music history sync ─────────────────────────────────────────────────

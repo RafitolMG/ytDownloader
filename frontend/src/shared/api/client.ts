@@ -630,6 +630,11 @@ export const api = {
 
   adminSystem: () => json<AdminSystem>('/api/admin/system'),
 
+  artistImages: (names: string[]) =>
+    json<{ images: Record<string, string | null>; pending: string[] }>(
+      `/api/artists/images?${names.map((n) => `name=${encodeURIComponent(n)}`).join('&')}`,
+    ),
+
   ytmSync: () => json<YtmSync>('/api/ytm-sync'),
   setYtmSync: (enabled: boolean) =>
     jobsChanged(json<YtmSync>('/api/ytm-sync', { method: 'PUT', body: JSON.stringify({ enabled }) })),

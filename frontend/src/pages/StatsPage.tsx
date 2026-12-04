@@ -27,14 +27,6 @@ export default function StatsPage() {
   })
   const tracks = useMemo(() => (q.data?.top_tracks ?? []).map(catalogToLibrary), [q.data])
   const artists = q.data?.top_artists ?? []
-  const art = useMemo(() => {
-    const m = new Map<string, string | null>()
-    for (const x of tracks) {
-      const a = (x.artist ?? '').split(',')[0].trim()
-      if (a && !m.has(a)) m.set(a, x.thumbnail_url)
-    }
-    return m
-  }, [tracks])
   const pb = useCollectionPlayback(tracks)
   const ctx = { label: t('stats.topSongs'), kind: 'stats' }
   const total = q.data?.total_plays ?? 0
@@ -99,7 +91,7 @@ export default function StatsPage() {
             <Section title={t('home.topArtists')}>
               <Shelf>
                 {artists.map((a) => (
-                  <ArtistCard key={a.artist} name={a.artist} art={art.get(a.artist)} subtitle={t('common.plays', { n: a.play_count })} />
+                  <ArtistCard key={a.artist} name={a.artist} subtitle={t('common.plays', { n: a.play_count })} />
                 ))}
               </Shelf>
             </Section>
