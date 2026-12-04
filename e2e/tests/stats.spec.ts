@@ -1,29 +1,24 @@
 import type { Page } from '@playwright/test'
 import { byId, catalogRow, expect, expectAudible, expectNowPlaying, openFullCatalog, test, track, world } from './fixtures'
 
-// Totals per window, derived from world.json seed.dev_plays.
-function playsWithin(days: number) {
-  return world.seed.dev_plays.reduce((n, [, ago]) => n + ago.filter((d) => days === 0 || d < days).length, 0)
+// The seed only has plays (no listen events), so each counts the whole song.
+const seeded = world.seed.dev_plays.flatMap(([id, ago]) => ago.map(() => byId(id)))
+const minutes = (sec: number) => Math.round(sec / 60)
+function topBy(key: (t: ReturnType<typeof byId>) => string): [string, number] {
+  const sec = new Map<string, number>()
+  for (const t of seeded) sec.set(key(t), (sec.get(key(t)) ?? 0) + t.duration)
+  return [...sec].sort((a, b) => b[1] - a[1])[0]
 }
-function top(days: number, key: (id: string) => string) {
-  const counts = new Map<string, number>()
-  for (const [id, ago] of world.seed.dev_plays) {
-    counts.set(key(id), (counts.get(key(id)) ?? 0) + ago.filter((d) => days === 0 || d < days).length)
-  }
-  return [...counts].sort((a, b) => b[1] - a[1])[0]
-}
-const topArtist = (days: number) => top(days, (id) => byId(id).artist)
-const topSong = (days: number) => top(days, (id) => byId(id).title)
-
-const WINDOWS = [['7 days', 7], ['30 days', 30], ['1 year', 365], ['All time', 0]] as const
+const totalMinutes = minutes(seeded.reduce((s, t) => s + t.duration, 0))
 
 const main = (page: Page) => page.getByRole('main')
-const windowChip = (page: Page, label: string) => page.getByRole('tab', { name: label, exact: true })
-/** A figure of the hero, under its kicker ("Plays", "Top artist", "Top song"). */
-const hero = (page: Page, label: string) =>
-  main(page).getByText(label, { exact: true }).locator('xpath=following-sibling::*[1]')
+const chip = (page: Page, label: string) => page.getByRole('tablist', { name: 'Period' }).getByRole('tab', { name: label, exact: true })
 const section = (page: Page, heading: string) =>
-  page.locator('section').filter({ has: page.getByRole('heading', { name: heading, exact: true }) })
+  main(page).locator('section').filter({ has: page.getByRole('heading', { name: heading, exact: true }) })
+/** A figure of the readout panel, by the label under it. */
+const reading = (page: Page, label: string) =>
+  main(page).getByText(label, { exact: true }).locator('xpath=following-sibling::*[1]')
+const periodTitle = (page: Page) => main(page).getByRole('heading', { level: 2 }).first()
 
 /** Stats lives in the Profile menu: a popover on desktop, a sheet on phones. */
 async function openStats(page: Page) {
@@ -33,48 +28,60 @@ async function openStats(page: Page) {
   await expect(page.getByRole('heading', { name: 'Stats', level: 1 })).toBeVisible()
 }
 
-test('totals, top artists and top songs for each window @mobile', async ({ page }) => {
+test('all time: minutes, top artists and songs, and the estimate note @mobile', async ({ page }) => {
   await page.goto('/')
   await openStats(page)
-  // 30 days is the default window.
-  await expect(windowChip(page, '30 days')).toHaveAttribute('aria-selected', 'true')
-  await expect(hero(page, 'Plays')).toHaveText(String(playsWithin(30)))
-  const [artist, n] = topArtist(30)
-  await expect(hero(page, 'Top artist')).toHaveText(artist)
-  const artistCard = section(page, 'Your artists').getByRole('link').first()
-  await expect(artistCard).toContainText(artist)
-  await expect(artistCard).toContainText(`${n} plays`)
-  await expect(hero(page, 'Top song')).toHaveText(topSong(30)[0])
+  await expect(chip(page, 'Month')).toHaveAttribute('aria-selected', 'true')
+  await chip(page, 'All time').click()
+  await expect(periodTitle(page)).toHaveText(/^Since /)
+
+  await expect(reading(page, 'minutes listened')).toHaveText(totalMinutes.toLocaleString('en'))
+  await expect(reading(page, 'listens')).toHaveText(String(seeded.length))
+  await expect(main(page)).toContainText('Before')
+  await expect(main(page)).toContainText('those plays count the whole song')
+
+  const [artist, artistSec] = topBy((t) => t.artist)
+  const card = section(page, 'Artists').getByRole('link').first()
+  await expect(card).toContainText(artist)
+  await expect(card).toContainText(`${minutes(artistSec)} min`)
+
+  const [song] = topBy((t) => t.title)
   await expect(section(page, 'Your most played songs').getByRole('button', { name: /^Play: / }).first())
-    .toHaveAccessibleName(`Play: ${topSong(30)[0]}`)
-
-  for (const [label, days] of WINDOWS) {
-    await windowChip(page, label).click()
-    await expect(windowChip(page, label)).toHaveAttribute('aria-selected', 'true')
-    await expect(hero(page, 'Plays')).toHaveText(String(playsWithin(days)))
-    await expect(hero(page, 'Top artist')).toHaveText(topArtist(days)[0])
-    await expect(hero(page, 'Top song')).toHaveText(topSong(days)[0])
-  }
+    .toHaveAccessibleName(`Play: ${song}`)
+  // Every period starts the listening clock at zero and the chart has a table view.
+  await expect(section(page, 'Over time').locator('table tr')).not.toHaveCount(0)
+  await expect(section(page, 'When you listen')).toBeVisible()
+  // "All time" has nothing earlier to compare with, and nothing is a discovery.
+  await expect(section(page, 'Discoveries')).toHaveCount(0)
 })
 
-test('the window chips refetch from the server', async ({ page }) => {
+test('periods follow the calendar and step back one at a time', async ({ page }) => {
+  const now = new Date()
+  const month = new Intl.DateTimeFormat('en', { month: 'long', year: 'numeric' })
   await page.goto('/stats')
-  await expect(hero(page, 'Plays')).toHaveText(String(playsWithin(30)))
-  for (const [label, days] of WINDOWS.filter(([, d]) => d !== 30)) {
-    const asked = page.waitForRequest((r) => r.url().endsWith(`/api/me/stats?window_days=${days}`))
-    await windowChip(page, label).click()
-    await asked
-  }
+  await expect(periodTitle(page)).toHaveText(month.format(now))
+  await expect(page.getByRole('button', { name: 'Next period' })).toBeDisabled()
+
+  const back = page.waitForRequest((r) => /\/api\/me\/stats\?period=month&offset=1&tz=/.test(r.url()))
+  await page.getByRole('button', { name: 'Previous period' }).click()
+  await back
+  await expect(periodTitle(page)).toHaveText(month.format(new Date(now.getFullYear(), now.getMonth() - 1, 15)))
+  await expect(page.getByRole('button', { name: 'Next period' })).toBeEnabled()
+
+  const week = page.waitForRequest((r) => /\/api\/me\/stats\?period=week&offset=0&tz=Europe%2FMadrid$/.test(r.url()))
+  await chip(page, 'Week').click()
+  await week
+  await expect(periodTitle(page)).toHaveText(/ – /)
+  await chip(page, 'Year').click()
+  await expect(periodTitle(page)).toHaveText(String(now.getFullYear()))
 })
 
-test('the hero plays the top songs, and any of them plays from its row', async ({ page }) => {
+test('a top song plays from its row', async ({ page }) => {
   await page.goto('/stats')
-  const first = topSong(30)[0]
-  await main(page).getByRole('button', { name: 'Play', exact: true }).click()
-  await expectNowPlaying(page, first)
-  await expectAudible(page)
+  await chip(page, 'All time').click()
   await catalogRow(page, 'Tea at 3am').click()
   await expectNowPlaying(page, 'Tea at 3am')
+  await expectAudible(page)
 })
 
 test('a play is recorded after 20 seconds of listening', async ({ page }) => {
@@ -90,8 +97,8 @@ test('a play is recorded after 20 seconds of listening', async ({ page }) => {
   expect((await recorded).postDataJSON()).toMatchObject({ video_id: track('Weathervane').id })
 
   await openStats(page)
-  await windowChip(page, '7 days').click()
-  await expect(hero(page, 'Plays')).toHaveText(String(playsWithin(7) + 1))
+  await chip(page, 'All time').click()
+  await expect(reading(page, 'listens')).toHaveText(String(seeded.length + 1))
 })
 
 test('a preview never counts as a play', async ({ page }) => {
@@ -109,7 +116,7 @@ test('a preview never counts as a play', async ({ page }) => {
   await page.clock.fastForward(25_000)
   // Visiting stats round-trips the API, so a stray play POST would have landed by now.
   await openStats(page)
-  await windowChip(page, '7 days').click()
-  await expect(hero(page, 'Plays')).toHaveText(String(playsWithin(7)))
+  await chip(page, 'All time').click()
+  await expect(reading(page, 'listens')).toHaveText(String(seeded.length))
   expect(recorded).toBe(0)
 })

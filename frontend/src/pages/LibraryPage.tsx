@@ -262,7 +262,7 @@ function ArtistsTab({ filter, q, sort }: { filter: string; q: string; sort: Sort
   return (
     <CardGrid>
       {shown.map((a) => (
-        <ArtistCard key={a.name} name={a.name} art={a.cover} subtitle={t('common.tracks', { n: a.count })} inGrid />
+        <ArtistCard key={a.name} name={a.name} subtitle={t('common.tracks', { n: a.count })} inGrid />
       ))}
     </CardGrid>
   )

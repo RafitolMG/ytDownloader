@@ -12,7 +12,7 @@ import { TrackList, TrackRow } from '@/features/tracks/TrackRow'
 import { playlistPath } from '@/features/tracks/links'
 import { usePlayFrom } from '@/features/tracks/play'
 import { catalogToLibrary } from '@/shared/lib/libraryItem'
-import { fmtRelative, useT } from '@/shared/i18n'
+import { fmtNumber, fmtRelative, useT } from '@/shared/i18n'
 import { ButtonLink, IconButton } from '@/shared/ui/Button'
 import { CardSkeletons, Notice, Section, Shelf } from '@/shared/ui/Section'
 
@@ -52,23 +52,13 @@ export default function HomePage() {
     .filter((p) => p.is_owner)
     .sort((a, b) => b.updated_at.localeCompare(a.updated_at))
 
-  // An artist's face is the art of their most-played track we know of.
-  const artistArt = useMemo(() => {
-    const m = new Map<string, string | null>()
-    for (const it of [...topItems, ...recentItems]) {
-      const a = (it.artist ?? '').split(',')[0].trim()
-      if (a && !m.has(a)) m.set(a, it.thumbnail_url)
-    }
-    return m
-  }, [topItems, recentItems])
-
   const playMix = (mix: DailyMix) => {
     const items = mix.tracks.length ? mix.tracks.map(catalogToLibrary) : mix.external.map(toPreviewItem)
     playFrom(items, 0, { label: mix.title, to: `/mixes/${encodeURIComponent(mix.id)}`, kind: 'mix' })
   }
 
   const isNew =
-    recent.isSuccess && recentItems.length === 0 && (stats.data?.total_plays ?? 0) === 0 && mine.length === 0
+    recent.isSuccess && recentItems.length === 0 && (stats.data?.totals.listens ?? 0) === 0 && mine.length === 0
   const someFailed = recent.isError || mixes.isError
 
   return (
@@ -144,8 +134,7 @@ export default function HomePage() {
               <ArtistCard
                 key={a.artist}
                 name={a.artist}
-                art={artistArt.get(a.artist)}
-                subtitle={t('common.plays', { n: a.play_count })}
+                subtitle={t('stats.min', { n: fmtNumber(a.minutes) })}
               />
             ))}
           </Shelf>

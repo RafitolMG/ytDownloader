@@ -8,6 +8,7 @@ display history and re-trigger a download.
 """
 from __future__ import annotations
 
+import json
 import os
 import sqlite3
 import threading
@@ -380,6 +381,33 @@ def _migrate_ytm_sync(conn: sqlite3.Connection) -> None:
     )
 
 
+def _migrate_artists(conn: sqlite3.Connection) -> None:
+    # Artists by YouTube Music channel id, so a stage name, its legal name and
+    # its spelling variants collapse into one. artist_names maps any spelling
+    # seen (folded) to an id, or to NULL once a search found nothing.
+    # artist_credits remembers which tracks were already resolved.
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS artists (
+            id         TEXT PRIMARY KEY,
+            name       TEXT NOT NULL,
+            image_url  TEXT,
+            fetched_at REAL NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS artist_names (
+            name_key   TEXT PRIMARY KEY,
+            artist_id  TEXT,
+            checked_at REAL NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS artist_credits (
+            video_id   TEXT PRIMARY KEY,
+            names      TEXT NOT NULL,
+            checked_at REAL NOT NULL
+        );
+        """
+    )
+
+
 # (version, migration_fn) in apply order. Bump past `current` runs only the new ones.
 _MIGRATIONS: list[tuple[int, Any]] = [
     (1, _migrate_jobs_owner_id),
@@ -390,6 +418,7 @@ _MIGRATIONS: list[tuple[int, Any]] = [
     (6, _migrate_engine_tables),
     (7, _migrate_ytm_cache),
     (8, _migrate_ytm_sync),
+    (9, _migrate_artists),
 ]
 
 
@@ -1205,37 +1234,6 @@ def owned_playlist_artist_rows(viewer_id: str) -> list[dict[str, Any]]:
     return [dict(r) for r in rows]
 
 
-def top_played_tracks(
-    viewer_id: str, *, limit: int = 50, since: str | None = None,
-) -> list[dict[str, Any]]:
-    """Most-played tracks for a user, catalog-item shaped plus `play_count`.
-    `since` is an ISO timestamp lower bound on played_at (None = all time)."""
-    conn = _get_conn()
-    where = "WHERE p.user_id = ?"
-    params: list[Any] = [viewer_id, viewer_id]
-    if since:
-        where += " AND p.played_at >= ?"
-        params.append(since)
-    params.append(limit)
-    rows = conn.execute(
-        f"""
-        SELECT {_TRACK_COLS},
-               COUNT(*) AS play_count
-          FROM plays p
-          JOIN tracks t
-            ON p.video_id = t.video_id
-           AND p.codec    = t.codec
-           AND p.bitrate  = t.bitrate
-         {where}
-         GROUP BY t.video_id, t.codec, t.bitrate
-         ORDER BY play_count DESC, MAX(p.played_at) DESC
-         LIMIT ?
-        """,
-        tuple(params),
-    ).fetchall()
-    return [dict(r) for r in rows]
-
-
 def list_tracks_by_artist(
     viewer_id: str, artist: str, *, limit: int = 40,
 ) -> list[dict[str, Any]]:
@@ -1259,68 +1257,6 @@ def list_tracks_by_artist(
         (viewer_id, artist_esc, limit),
     ).fetchall()
     return [dict(r) for r in rows]
-
-
-def top_played_artists(
-    viewer_id: str, *, limit: int = 10, since: str | None = None,
-) -> list[dict[str, Any]]:
-    """Most-played artists for a user: [{artist, play_count}], busiest first.
-    `since` is an ISO timestamp lower bound on played_at (None = all time).
-
-    `t.artist` is a ", "-joined credit string (a collab stores all names in one
-    row), so grouping by it raw would surface whole credit lists as a single
-    "artist". We group per-string in SQL, then split on commas and tally each
-    individual artist case-insensitively (keeping the first-seen casing), so a
-    feat counts toward every artist on it."""
-    conn = _get_conn()
-    where = "WHERE p.user_id = ? AND t.artist IS NOT NULL AND TRIM(t.artist) != ''"
-    params: list[Any] = [viewer_id]
-    if since:
-        where += " AND p.played_at >= ?"
-        params.append(since)
-    rows = conn.execute(
-        f"""
-        SELECT t.artist AS artist, COUNT(*) AS play_count
-          FROM plays p
-          JOIN tracks t
-            ON p.video_id = t.video_id
-           AND p.codec    = t.codec
-           AND p.bitrate  = t.bitrate
-         {where}
-         GROUP BY t.artist
-        """,
-        tuple(params),
-    ).fetchall()
-    counts: dict[str, int] = {}
-    display: dict[str, str] = {}
-    for r in rows:
-        n = int(r["play_count"])
-        for raw in (r["artist"] or "").split(","):
-            name = raw.strip()
-            if not name:
-                continue
-            key = name.lower()
-            counts[key] = counts.get(key, 0) + n
-            display.setdefault(key, name)
-    ranked = sorted(counts.items(), key=lambda kv: kv[1], reverse=True)
-    return [
-        {"artist": display[key], "play_count": cnt} for key, cnt in ranked[:limit]
-    ]
-
-
-def count_plays(viewer_id: str, *, since: str | None = None) -> int:
-    """Total recorded plays for a user (optionally since an ISO timestamp)."""
-    conn = _get_conn()
-    if since:
-        row = conn.execute(
-            "SELECT COUNT(*) AS n FROM plays WHERE user_id = ? AND played_at >= ?",
-            (viewer_id, since),
-        ).fetchone()
-    else:
-        row = conn.execute(
-            "SELECT COUNT(*) AS n FROM plays WHERE user_id = ?", (viewer_id,),
-        ).fetchone()
-    return int(row["n"]) if row else 0
 
 
 def list_recent_additions(*, limit: int = 30) -> list[dict[str, Any]]:
@@ -1916,3 +1852,123 @@ def mark_ytm_seen(*, user_id: str, video_id: str, job_id: str | None) -> None:
             " attempts = attempts + excluded.attempts",
             (user_id, video_id, job_id, attempt, _now()),
         )
+
+
+# ── Artists (YouTube Music identity) ──────────────────────────────────────────
+
+def fold(value: str) -> str:
+    return _fold(value) or ""
+
+
+def get_artist(artist_id: str) -> dict[str, Any] | None:
+    return _row_to_dict(_get_conn().execute("SELECT * FROM artists WHERE id = ?", (artist_id,)).fetchone())
+
+
+def upsert_artist(*, artist_id: str, name: str, image_url: str | None, fetched_at: float) -> None:
+    with _write() as conn:
+        conn.execute(
+            "INSERT INTO artists (id, name, image_url, fetched_at) VALUES (?, ?, ?, ?)"
+            " ON CONFLICT(id) DO UPDATE SET name = excluded.name,"
+            " image_url = COALESCE(excluded.image_url, image_url), fetched_at = excluded.fetched_at",
+            (artist_id, name, image_url, fetched_at),
+        )
+
+
+def artist_name(name_key: str) -> dict[str, Any] | None:
+    return _row_to_dict(
+        _get_conn().execute("SELECT * FROM artist_names WHERE name_key = ?", (name_key,)).fetchone()
+    )
+
+
+def map_artist_name(name_key: str, artist_id: str | None, checked_at: float) -> None:
+    """Point a spelling at an artist. A known id is never overwritten by a miss."""
+    if not name_key:
+        return
+    with _write() as conn:
+        conn.execute(
+            "INSERT INTO artist_names (name_key, artist_id, checked_at) VALUES (?, ?, ?)"
+            " ON CONFLICT(name_key) DO UPDATE SET"
+            " artist_id = COALESCE(excluded.artist_id, artist_id), checked_at = excluded.checked_at",
+            (name_key, artist_id, checked_at),
+        )
+
+
+def get_artist_credits(video_id: str) -> list[str] | None:
+    row = _get_conn().execute("SELECT names FROM artist_credits WHERE video_id = ?", (video_id,)).fetchone()
+    return json.loads(row[0]) if row else None
+
+
+def put_artist_credits(video_id: str, names: list[str], checked_at: float) -> None:
+    with _write() as conn:
+        conn.execute(
+            "INSERT INTO artist_credits (video_id, names, checked_at) VALUES (?, ?, ?)"
+            " ON CONFLICT(video_id) DO UPDATE SET names = excluded.names, checked_at = excluded.checked_at",
+            (video_id, json.dumps(names, ensure_ascii=False), checked_at),
+        )
+
+
+def tracks_without_credits(limit: int) -> list[str]:
+    rows = _get_conn().execute(
+        "SELECT DISTINCT t.video_id FROM tracks t"
+        " LEFT JOIN artist_credits c ON c.video_id = t.video_id"
+        " WHERE c.video_id IS NULL ORDER BY t.downloaded_at DESC LIMIT ?",
+        (limit,),
+    ).fetchall()
+    return [r[0] for r in rows]
+
+
+def set_track_artist(video_id: str, artist: str) -> int:
+    """Rewrite the credit string on every stored variant of a track."""
+    with _write() as conn:
+        cur = conn.execute(
+            "UPDATE tracks SET artist = ? WHERE video_id = ? AND COALESCE(artist, '') != ?",
+            (artist, video_id, artist),
+        )
+        return cur.rowcount
+
+
+# ── Listening stats ────────────────────────────────────────────────────────────
+
+def listen_log(user_id: str) -> list[tuple[str, str, float, bool]]:
+    """Every listen as (video_id, at, seconds, estimated), oldest first.
+
+    listen_events carry the time actually listened but only exist since the
+    engine started recording them; before the user's first one, the play log
+    is all there is, and a play is counted as the whole song."""
+    conn = _get_conn()
+    events = conn.execute(
+        "SELECT video_id, at, COALESCE(listened_sec, 0) FROM listen_events"
+        " WHERE user_id = ? ORDER BY at",
+        (user_id,),
+    ).fetchall()
+    cutoff = events[0][1] if events else None
+    sql = (
+        "SELECT p.video_id, p.played_at, t.duration_sec FROM plays p"
+        " JOIN tracks t ON t.video_id = p.video_id AND t.codec = p.codec AND t.bitrate = p.bitrate"
+        " WHERE p.user_id = ? AND t.duration_sec IS NOT NULL"
+    )
+    params: list[Any] = [user_id]
+    if cutoff:
+        sql += " AND p.played_at < ?"
+        params.append(cutoff)
+    plays = conn.execute(sql + " ORDER BY p.played_at", params).fetchall()
+    return [(r[0], r[1], float(r[2]), True) for r in plays] + [
+        (r[0], r[1], float(r[2]), False) for r in events
+    ]
+
+
+def catalog_items(video_ids: list[str], viewer_id: str) -> dict[str, dict[str, Any]]:
+    """Catalog rows by video id (the owned variant when there are several)."""
+    out: dict[str, dict[str, Any]] = {}
+    ids = list(dict.fromkeys(video_ids))
+    conn = _get_conn()
+    for i in range(0, len(ids), 500):
+        chunk = ids[i:i + 500]
+        rows = conn.execute(
+            f"SELECT {_TRACK_COLS} FROM tracks t WHERE t.video_id IN ({','.join('?' * len(chunk))})"
+            " ORDER BY is_owned",
+            (viewer_id, *chunk),
+        ).fetchall()
+        for r in rows:
+            out[r["video_id"]] = dict(r)
+    return out

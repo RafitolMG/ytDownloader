@@ -14,6 +14,7 @@ import { useT } from '@/shared/i18n'
 import { Cover } from '@/shared/ui/Cover'
 import { EntityHeader } from '@/shared/ui/EntityHeader'
 import { MediaCard } from '@/shared/ui/MediaCard'
+import { useArtistImage } from '@/features/tracks/artistImages'
 import { CardSkeletons, Notice, RowSkeletons, Section, Shelf } from '@/shared/ui/Section'
 
 const fold = (s: string | null | undefined) =>
@@ -65,7 +66,7 @@ export default function ArtistPage() {
 
   const pb = useCollectionPlayback(tracks)
   const loading = local.isLoading && lib.isLoading
-  const art = tracks[0]?.thumbnail_url ?? remote[0]?.thumbnail_url ?? artistAlbums[0]?.thumbnail ?? null
+  const art = useArtistImage(name)
   const ctx = { label: name, kind: 'artist' }
   const shown = expanded ? tracks : tracks.slice(0, 10)
 

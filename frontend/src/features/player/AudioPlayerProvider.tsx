@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { api } from '@/shared/api/client'
+import { API_BASE, IS_REMOTE, api, ensureMediaToken } from '@/shared/api/client'
 import type { LibraryItem } from '@/shared/api/types'
 import { useAuth } from '@/features/auth/AuthProvider'
 import {
@@ -174,6 +174,8 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
   // Counts back-to-back track load failures; reset once any track loads. Bounds
   // the auto-skip so a systemic failure stops rather than skip-storming.
   const consecutiveFailuresRef = useRef(0)
+  // The track (key) already reloaded once with a fresh media token.
+  const tokenRetryRef = useRef<string | null>(null)
   const [coverUrl, setCoverUrl] = useState<string | null>(null)
 
   const index = pos >= 0 && pos < order.length ? order[pos] : -1
@@ -233,6 +235,7 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
       }
     }
     prevTrackRef.current = current
+    tokenRetryRef.current = null
     endedNaturallyRef.current = false
     playRecordedRef.current = false
     listenedMsRef.current = 0
@@ -243,24 +246,37 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
       current.codec === 'preview'
         ? null
         : offlineIndex.get(current.video_id, current.codec, current.bitrate)
-    el.src =
-      localUrl ??
-      (current.codec === 'preview'
-        ? api.previewUrl(current.video_id)
-        : api.trackStreamUrl(current.video_id, current.codec, current.bitrate))
-    el.currentTime = 0
-    setPlaybackTime({ position: 0, duration: NaN })
-    // Ignore the AbortError from a play() that a rapid track switch interrupts:
-    // only flip isPlaying off if this load is still the active one. Otherwise a
-    // stale rejection desyncs the UI after the next track has already started.
     // autoplayRef is false only for the track restored from localStorage on
     // mount — we resume paused, then re-enable autoplay for later track changes.
-    if (autoplayRef.current) {
-      void el.play().catch(() => {
-        if (!cancelled) setIsPlaying(false)
+    const autoplay = autoplayRef.current
+    autoplayRef.current = true
+    setPlaybackTime({ position: 0, duration: NaN })
+    const track = current
+    const load = () => {
+      el.src =
+        localUrl ??
+        (track.codec === 'preview'
+          ? api.previewUrl(track.video_id)
+          : api.trackStreamUrl(track.video_id, track.codec, track.bitrate))
+      el.currentTime = 0
+      // Ignore the AbortError from a play() that a rapid track switch interrupts:
+      // only flip isPlaying off if this load is still the active one. Otherwise a
+      // stale rejection desyncs the UI after the next track has already started.
+      if (autoplay) {
+        void el.play().catch(() => {
+          if (!cancelled) setIsPlaying(false)
+        })
+      }
+    }
+    // On the app the stream URL carries the media token, and right after launch
+    // the restored track gets here before the first token does: without it the
+    // stream fails, the player skipped ahead and the next track started on its own.
+    if (IS_REMOTE && !localUrl) {
+      void ensureMediaToken().then(() => {
+        if (!cancelled) load()
       })
     } else {
-      autoplayRef.current = true
+      load()
     }
     return () => {
       cancelled = true
@@ -890,6 +906,29 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
     ],
   )
 
+  // A load that failed for good: count it, then skip, or stop if the whole
+  // queue looks unplayable.
+  const giveUp = (cur: LibraryItem) => {
+    // It never played: not a skip, so it must not count against it.
+    prevTrackRef.current = null
+    consecutiveFailuresRef.current += 1
+    const title = cur.title || tr('player.thisTrack')
+    if (consecutiveFailuresRef.current >= MAX_CONSECUTIVE_LOAD_FAILURES) {
+      // Whole queue looks unplayable (expired media token, offline, missing
+      // files) — stop instead of skipping through every remaining track.
+      consecutiveFailuresRef.current = 0
+      setIsPlaying(false)
+      showToast({
+        message: tr('player.stoppedLoad', { title }),
+        variant: 'err',
+      })
+      return
+    }
+    showToast({ message: tr('player.skipFailed', { title }), variant: 'err' })
+    // Advance like a natural end-of-track (radio continues at the tail).
+    advanceOrReshuffle()
+  }
+
   return (
     <Ctx.Provider value={value}>
      <ActionsCtx.Provider value={actions}>
@@ -944,24 +983,28 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
           // Ignore spurious errors when nothing is genuinely loaded (e.g. the
           // src being cleared on stop() fires an error in some browsers).
           if (!cur || !el || !el.error || !el.currentSrc) return
-          // It never played: not a skip, so it must not count against it.
-          prevTrackRef.current = null
-          consecutiveFailuresRef.current += 1
-          const title = cur.title || tr('player.thisTrack')
-          if (consecutiveFailuresRef.current >= MAX_CONSECUTIVE_LOAD_FAILURES) {
-            // Whole queue looks unplayable (expired media token, offline, missing
-            // files) — stop instead of skipping through every remaining track.
-            consecutiveFailuresRef.current = 0
-            setIsPlaying(false)
-            showToast({
-              message: tr('player.stoppedLoad', { title }),
-              variant: 'err',
+          // An expired or voided media token (a deploy, a long pause) fails
+          // like a missing file. Fetch a new one and retry the same track once
+          // before counting it as unplayable.
+          const failedSrc = el.currentSrc
+          if (IS_REMOTE && failedSrc.startsWith(API_BASE) && tokenRetryRef.current !== trackKey(cur)) {
+            tokenRetryRef.current = trackKey(cur)
+            const at = el.currentTime
+            // A track restored paused stays paused; only a playing one resumes.
+            const resume = isPlaying
+            void ensureMediaToken(true).then((token) => {
+              if (el.currentSrc !== failedSrc) return
+              if (!token) return giveUp(cur)
+              el.src =
+                cur.codec === 'preview'
+                  ? api.previewUrl(cur.video_id)
+                  : api.trackStreamUrl(cur.video_id, cur.codec, cur.bitrate)
+              el.currentTime = at
+              if (resume) void el.play().catch(() => setIsPlaying(false))
             })
             return
           }
-          showToast({ message: tr('player.skipFailed', { title }), variant: 'err' })
-          // Advance like a natural end-of-track (radio continues at the tail).
-          advanceOrReshuffle()
+          giveUp(cur)
         }}
         preload="metadata"
         className="hidden"
@@ -969,6 +1012,7 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
      </ActionsCtx.Provider>
     </Ctx.Provider>
   )
+
 }
 
 export function useAudioPlayer(): PlayerCtx {

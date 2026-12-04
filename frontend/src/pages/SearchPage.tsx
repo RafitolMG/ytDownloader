@@ -23,6 +23,7 @@ import { PlayFab } from '@/shared/ui/Button'
 import { Cover } from '@/shared/ui/Cover'
 import { CardGrid, MediaCard } from '@/shared/ui/MediaCard'
 import { NowPlayingTick } from '@/shared/ui/NowPlayingTick'
+import { useArtistImage } from '@/features/tracks/artistImages'
 import { CardSkeletons, Chips, Notice, RowSkeletons, Section, Shelf } from '@/shared/ui/Section'
 
 type Tab = 'all' | 'songs' | 'albums' | 'artists' | 'videos'
@@ -234,7 +235,7 @@ function Idle({
   )
 }
 
-type ArtistHit = { name: string; art: string | null; count: number }
+type ArtistHit = { name: string; count: number }
 
 function Results({
   q,
@@ -296,16 +297,16 @@ function Results({
 
   const artists = useMemo<ArtistHit[]>(() => {
     const m = new Map<string, ArtistHit>()
-    const add = (artist: string | null, art: string | null, w: number) => {
+    const add = (artist: string | null, w: number) => {
       for (const name of splitArtists(artist)) {
         const k = norm(name)
         const hit = m.get(k)
         if (hit) hit.count += w
-        else m.set(k, { name, art, count: w })
+        else m.set(k, { name, count: w })
       }
     }
-    songs.forEach((s) => add(s.artist, s.thumbnail_url, 2))
-    remote.forEach((r) => add(r.artist, r.thumbnail_url, 1))
+    songs.forEach((s) => add(s.artist, 2))
+    remote.forEach((r) => add(r.artist, 1))
     const nq = norm(q)
     return [...m.values()].sort((a, b) => {
       const am = norm(a.name).includes(nq) ? 1 : 0
@@ -382,7 +383,7 @@ function Results({
     ) : (
       <CardGrid>
         {artists.slice(0, 24).map((a) => (
-          <ArtistCard key={a.name} name={a.name} art={a.art} inGrid />
+          <ArtistCard key={a.name} name={a.name} inGrid />
         ))}
       </CardGrid>
     )
@@ -428,7 +429,7 @@ function Results({
         <Section title={t('search.artists')} action={<SeeAll onClick={() => goTab('artists')} />}>
           <Shelf>
             {artists.slice(0, 12).map((a) => (
-              <ArtistCard key={a.name} name={a.name} art={a.art} />
+              <ArtistCard key={a.name} name={a.name} />
             ))}
           </Shelf>
         </Section>
@@ -530,13 +531,7 @@ function TopResult({
   const preview = usePreviewPlayback(remote?.video_id ?? '')
 
   if (artist)
-    return (
-      <Link to={artistPath(artist.name)} className="top-result group/card focus-vis">
-        {artist.art ? <Cover src={artist.art} size="md" shape="round" className="size-24" /> : <div className="size-24 rounded-full cover-placeholder" />}
-        <div className="mt-4 truncate text-2xl font-extrabold text-ink-hi">{artist.name}</div>
-        <span className="deck-tag mt-1">{t('search.artistLabel')}</span>
-      </Link>
-    )
+    return <TopArtist name={artist.name} />
 
   const item = song ?? (remote ? toPreviewItem(remote) : null)
   if (!item) return null
@@ -626,5 +621,17 @@ function VideoRow({ v, onOptions }: { v: SearchResultItem; onOptions: () => void
         </button>
       </div>
     </li>
+  )
+}
+
+function TopArtist({ name }: { name: string }) {
+  const t = useT()
+  const art = useArtistImage(name)
+  return (
+    <Link to={artistPath(name)} className="top-result group/card focus-vis">
+      {art ? <Cover src={art} size="md" shape="round" className="size-24" /> : <div className="size-24 rounded-full cover-placeholder" />}
+      <div className="mt-4 truncate text-2xl font-extrabold text-ink-hi">{name}</div>
+      <span className="deck-tag mt-1">{t('search.artistLabel')}</span>
+    </Link>
   )
 }

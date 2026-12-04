@@ -398,6 +398,10 @@ def _track_tags(t: Track, tags: dict) -> set[str]:
     return out
 
 
+def track_genres(t: Track, tags: dict) -> set[str]:
+    return _track_tags(t, tags)
+
+
 def _compute_tags(snap: Snapshot, seeds: dict[str, set[str]]) -> dict[str, frozenset[str]]:
     direct: dict[str, set[str]] = {}
     for slug, artists in seeds.items():
