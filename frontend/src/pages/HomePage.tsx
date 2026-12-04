@@ -12,7 +12,7 @@ import { TrackList, TrackRow } from '@/features/tracks/TrackRow'
 import { playlistPath } from '@/features/tracks/links'
 import { usePlayFrom } from '@/features/tracks/play'
 import { catalogToLibrary } from '@/shared/lib/libraryItem'
-import { fmtRelative, useT } from '@/shared/i18n'
+import { fmtNumber, fmtRelative, useT } from '@/shared/i18n'
 import { ButtonLink, IconButton } from '@/shared/ui/Button'
 import { CardSkeletons, Notice, Section, Shelf } from '@/shared/ui/Section'
 
@@ -58,7 +58,7 @@ export default function HomePage() {
   }
 
   const isNew =
-    recent.isSuccess && recentItems.length === 0 && (stats.data?.total_plays ?? 0) === 0 && mine.length === 0
+    recent.isSuccess && recentItems.length === 0 && (stats.data?.totals.listens ?? 0) === 0 && mine.length === 0
   const someFailed = recent.isError || mixes.isError
 
   return (
@@ -134,7 +134,7 @@ export default function HomePage() {
               <ArtistCard
                 key={a.artist}
                 name={a.artist}
-                subtitle={t('common.plays', { n: a.play_count })}
+                subtitle={t('stats.min', { n: fmtNumber(a.minutes) })}
               />
             ))}
           </Shelf>

@@ -12,7 +12,7 @@ import uuid
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Annotated, Callable, Literal
 from urllib.parse import urlparse
 
@@ -34,6 +34,7 @@ from src import (
     rate_limit,
     search as search_mod,
     spotify,
+    stats,
     ytDownloaderFunctions,
     ytm_sync,
     ytmusic,
@@ -1881,19 +1882,28 @@ def recent_plays(limit: int = 20, user: CurrentUser = Depends(current_user)):
 
 
 @app.get("/api/me/stats")
-def my_stats(window_days: int = 30, user: CurrentUser = Depends(current_user)):
-    """Personal listening stats over a window — top tracks/artists + totals,
-    a lightweight 'wrapped'. window_days <= 0 means all time."""
-    window_days = max(0, min(window_days, 3650))
-    since = None
-    if window_days > 0:
-        since = (datetime.now(timezone.utc) - timedelta(days=window_days)).isoformat()
-    return {
-        "window_days": window_days,
-        "total_plays": db.count_plays(user.user_id, since=since),
-        "top_tracks": db.top_played_tracks(user.user_id, limit=12, since=since),
-        "top_artists": db.top_played_artists(user.user_id, limit=8, since=since),
-    }
+def my_stats(
+    period: Literal["week", "month", "year", "all", "days"] = "month",
+    offset: int = Query(default=0, ge=0, le=520),
+    days: int = Query(default=30, ge=1, le=366),
+    tz: str = Query(default="UTC", max_length=64),
+    window_days: int | None = Query(default=None, ge=0, le=3650),
+    user: CurrentUser = Depends(current_user),
+):
+    """Listening stats in minutes over a calendar period (see stats.py). `offset`
+    steps back whole periods; `tz` is the listener's IANA zone, which decides
+    where days, weeks and months begin."""
+    if window_days is not None:
+        # The app on the phone bundles its UI: until it's rebuilt it still asks
+        # for the old rolling-window shape.
+        r = stats.build(user.user_id, "all" if window_days == 0 else "days", 0, tz, days=max(1, window_days))
+        return {
+            "window_days": window_days,
+            "total_plays": r["totals"]["listens"],
+            "top_tracks": [{**x, "play_count": x["listens"]} for x in r["top_tracks"]],
+            "top_artists": [{"artist": a["artist"], "play_count": a["listens"]} for a in r["top_artists"][:8]],
+        }
+    return stats.build(user.user_id, period, offset, tz, days=days)
 
 
 @app.get("/api/activity")

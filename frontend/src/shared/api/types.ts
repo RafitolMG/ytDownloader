@@ -315,14 +315,37 @@ export type ActivityResponse = {
   items: ActivityItem[]
 }
 
-export type ArtistStat = { artist: string; play_count: number }
 
 /** Personal listening stats over a window — a lightweight "wrapped". */
+export type StatsPeriod = 'week' | 'month' | 'year' | 'all' | 'days'
+
 export type StatsResponse = {
-  window_days: number
-  total_plays: number
-  top_tracks: CatalogItem[]
-  top_artists: ArtistStat[]
+  period: StatsPeriod
+  offset: number
+  start: string
+  end: string
+  /** Whether the user has listened to anything at all, in any period. */
+  has_listens: boolean
+  has_previous: boolean
+  has_next: boolean
+  /** Set when the period has plays from before the app measured listening
+   *  time; those count as the whole song. The date measuring began. */
+  estimated_until: string | null
+  totals: { minutes: number; listens: number; tracks: number; artists: number; days: number }
+  previous: { minutes: number; listens: number; partial: boolean } | null
+  unit: 'day' | 'month' | 'year'
+  timeline: { bucket: string; minutes: number }[]
+  clock: { hours: number[]; weekdays: number[] }
+  top_tracks: (CatalogItem & { minutes: number; listens: number })[]
+  top_artists: { artist: string; minutes: number; listens: number }[]
+  top_albums: { album: string; artist: string | null; minutes: number; tracks: number; thumbnail_url: string | null }[]
+  top_genres: { slug: string; title: string; title_en: string; minutes: number; share: number }[]
+  discoveries: {
+    artists: { artist: string; minutes: number }[]
+    artist_count: number
+    tracks: (CatalogItem & { minutes: number })[]
+    track_count: number
+  } | null
 }
 
 // ── Albums (YouTube Music) ────────────────────────────────────────────────────

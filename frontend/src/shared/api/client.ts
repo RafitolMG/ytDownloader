@@ -26,6 +26,7 @@ import type {
   QueueNextResponse,
   ListenOutcome,
   RecentResponse,
+  StatsPeriod,
   StatsResponse,
   ResolutionsResponse,
   SearchResponse,
@@ -457,8 +458,10 @@ export const api = {
   recentPlays: (limit = 20) =>
     json<RecentResponse>(`/api/me/recent?limit=${limit}`),
 
-  myStats: (windowDays = 30) =>
-    json<StatsResponse>(`/api/me/stats?window_days=${windowDays}`),
+  myStats: (period: StatsPeriod, offset = 0) =>
+    json<StatsResponse>(
+      `/api/me/stats?period=${period}&offset=${offset}&tz=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}`,
+    ),
 
   activity: (limit = 30) =>
     json<ActivityResponse>(`/api/activity?limit=${limit}`),
