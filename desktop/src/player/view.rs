@@ -13,7 +13,8 @@ use std::time::{Duration, Instant};
 pub enum Sleep {
     #[default]
     Off,
-    At(Instant, slint::Timer),
+    /// The timer is only held so it keeps running
+    At(Instant, #[allow(dead_code)] slint::Timer),
     SongEnd,
 }
 

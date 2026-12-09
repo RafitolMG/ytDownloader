@@ -9,7 +9,7 @@ Gateway pattern (JWT never leaves the server).
 ```
 backend/     FastAPI on :8000 — yt-dlp + ffmpeg + SQLite queue + HomeAuth gateway
 frontend/    Vite + React + TS + Tailwind v4 on :5273
-desktop/     Tauri (Rust) app for Windows, macOS and Linux
+desktop/     native app (Rust + Slint) for Windows, macOS and Linux
 scripts/     dev-up.sh / dev-down.sh
 ```
 
@@ -143,28 +143,29 @@ prefix is enough to keep the upgrade headers. No special label required.
 
 ## Desktop app
 
-`desktop/` is a Tauri shell around the live site: the window opens
-<https://ytdl.rafitolmg.dev>, so every web deploy reaches it with no rebuild. The
-Rust side adds what a webview lacks: a start page that waits for the server,
-saving files to Downloads (`save_url` / `save_text`, granted to that origin only)
-and external links in the browser.
+`desktop/` is the app rebuilt natively in Rust and [Slint](https://slint.dev), no
+webview: every screen of the web, the same look, and around 90 MB of memory while
+playing. It talks to the same API as the site, so it needs no server changes.
+`docs/desktop-native.md` has the choices behind it and what it costs.
 
 ```bash
-cd desktop && npm ci
-YTDL_URL=http://127.0.0.1:5273 npm run dev   # against a local stack
-npm run build                                 # installers for this OS
+cd desktop
+YTDL_URL=http://127.0.0.1:8000 cargo run      # against a local backend
+cargo build --release
+cargo packager --release                      # installers for this OS (cargo install cargo-packager)
 ```
 
-Linux needs `webkit2gtk-4.1` to build. The `desktop` workflow builds all three
-systems on every change; pushing a `desktop-vX.Y.Z` tag (matching
-`tauri.conf.json`) publishes the release that `/app` links to.
+Linux needs the ALSA and fontconfig headers (`libasound2-dev libfontconfig1-dev`)
+to build. The `desktop` workflow builds the three systems on every change;
+pushing a `desktop-vX.Y.Z` tag (matching `desktop/Cargo.toml`) publishes the
+release that `/app` links to.
 
 ## Stack
 
 - **Backend**: Python 3.14 + FastAPI + httpx + yt-dlp + ffmpeg + SQLite (WAL).
 - **Frontend**: React 19 + Vite + TypeScript + Tailwind v4 + react-query.
 - **Auth**: HomeAuth (external) via server-to-server JWT validation.
-- **Desktop**: Tauri 2 (Rust) over the system webview.
+- **Desktop**: Rust + Slint (native, no webview), rodio for audio.
 
 
 ## Licencia

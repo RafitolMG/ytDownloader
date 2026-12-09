@@ -1,6 +1,7 @@
 name: desktop
 
-# Builds the desktop app (desktop/) for Windows, macOS and Linux. A change to it
+# Builds the native desktop app (desktop/, Rust and Slint) for Windows, macOS
+# and Linux. A change to it
 # on any branch gets a build to check; a `desktop-vX.Y.Z` tag also publishes the
 # release whose files the site's /app page links to.
 on:
@@ -23,15 +24,15 @@ jobs:
   build:
     name: build · ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         include:
           # 22.04: the oldest glibc still on offer, so the AppImage runs on more distros.
-          - { name: linux, os: ubuntu-22.04, args: '--bundles appimage,deb,rpm' }
-          - { name: windows, os: windows-latest, args: '--bundles nsis' }
-          - { name: macos, os: macos-latest, args: '--target universal-apple-darwin --bundles dmg' }
+          - { name: linux, os: ubuntu-22.04, tools: 'cargo-packager,cargo-generate-rpm' }
+          - { name: windows, os: windows-latest, tools: cargo-packager }
+          - { name: macos, os: macos-latest, tools: cargo-packager }
     defaults:
       run:
         working-directory: desktop
@@ -42,14 +43,8 @@ jobs:
       - name: Tag matches the app version
         if: startsWith(github.ref, 'refs/tags/desktop-v')
         run: |
-          v=$(node -p "require('./src-tauri/tauri.conf.json').version")
-          [ "${GITHUB_REF_NAME#desktop-v}" = "$v" ] || { echo "tag $GITHUB_REF_NAME but tauri.conf.json says $v"; exit 1; }
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: desktop/package-lock.json
+          v=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+          [ "${GITHUB_REF_NAME#desktop-v}" = "$v" ] || { echo "tag $GITHUB_REF_NAME but Cargo.toml says $v"; exit 1; }
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -57,41 +52,71 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: desktop/src-tauri
+          workspaces: desktop
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: ${{ matrix.tools }}
 
       - name: Linux libraries
         if: matrix.name == 'linux'
-        # GStreamer's plugins go into the AppImage (bundleMediaFramework) so MP3
-        # and Opus play on any distro.
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev patchelf libssl-dev \
-            gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav
+          sudo apt-get install -y libasound2-dev libfontconfig1-dev
 
-      - run: npm ci
+      # aws-lc (TLS) assembles its x86 code with NASM on Windows
+      - uses: ilammy/setup-nasm@v1
+        if: matrix.name == 'windows'
 
       - name: Tests
         if: matrix.name == 'linux'
-        working-directory: desktop/src-tauri
         run: cargo test --locked
 
-      - run: npm run tauri -- build ${{ matrix.args }}
+      - name: Build
+        run: |
+          if [ "${{ matrix.name }}" = macos ]; then
+            # one binary for Apple Silicon and Intel
+            cargo build --release --locked --target aarch64-apple-darwin
+            cargo build --release --locked --target x86_64-apple-darwin
+            mkdir -p target/universal-apple-darwin/release
+            lipo -create -output target/universal-apple-darwin/release/ytdl \
+              target/aarch64-apple-darwin/release/ytdl target/x86_64-apple-darwin/release/ytdl
+          else
+            cargo build --release --locked
+          fi
+
+      - name: Package
+        run: |
+          case "${{ matrix.name }}" in
+            linux)
+              # cargo-packager saves AppRun as 0764 and appimagetool wants 0755;
+              # an AppRun already there isn't downloaded again
+              tools=~/.cache/.cargo-packager/AppImage
+              mkdir -p $tools
+              curl -fsSL -o $tools/AppRun-x86_64 https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-x86_64
+              chmod 755 $tools/AppRun-x86_64
+              cargo packager --release --formats deb,appimage
+              cargo generate-rpm ;;
+            windows)
+              cargo packager --release --formats nsis ;;
+            macos)
+              cargo packager --release --target universal-apple-darwin --formats dmg ;;
+          esac
 
       - name: Collect under stable names
         # The site links to releases/latest/download/<name>: names must not change.
         run: |
           out=../dist-desktop
           mkdir -p $out
-          t=src-tauri/target
           case "${{ matrix.name }}" in
             linux)
-              cp $t/release/bundle/appimage/*.AppImage $out/YTDL-linux-x86_64.AppImage
-              cp $t/release/bundle/deb/*.deb $out/YTDL-linux-amd64.deb
-              cp $t/release/bundle/rpm/*.rpm $out/YTDL-linux-x86_64.rpm ;;
+              cp target/release/ytdl_*_x86_64.AppImage $out/YTDL-linux-x86_64.AppImage
+              cp target/release/ytdl_*_amd64.deb $out/YTDL-linux-amd64.deb
+              cp target/generate-rpm/ytdl-*.x86_64.rpm $out/YTDL-linux-x86_64.rpm ;;
             windows)
-              cp $t/release/bundle/nsis/*-setup.exe $out/YTDL-windows-x64-setup.exe ;;
+              cp target/release/YTDL_*_x64-setup.exe $out/YTDL-windows-x64-setup.exe ;;
             macos)
-              cp $t/universal-apple-darwin/release/bundle/dmg/*.dmg $out/YTDL-macos-universal.dmg ;;
+              cp target/universal-apple-darwin/release/YTDL_*_universal.dmg $out/YTDL-macos-universal.dmg ;;
           esac
           ls -la $out
 

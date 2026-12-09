@@ -42,6 +42,9 @@ fn main() {
         }
     }
     let ui = AppWindow::new().expect("window");
+    // Wayland and X11 match the window to ytdl.desktop (and its icon) by
+    // this; it needs the platform up, and goes in before the window is shown
+    let _ = slint::set_xdg_app_id("ytdl");
     let app = app::App::start(&ui);
     // The OS media controls want the window up (Windows needs its handle).
     let weak = std::rc::Rc::downgrade(&app);

@@ -19,7 +19,6 @@ fn loose_bool<'de, D: Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
 
 #[derive(Deserialize, Clone, Debug, Default)]
 pub struct WhoAmI {
-    pub user_id: String,
     pub username: String,
     pub role: String,
 }
