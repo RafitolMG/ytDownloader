@@ -88,15 +88,16 @@ Screens of `frontend/src/pages` and the shell; tick when the native one matches.
 
 - [x] Login
 - [ ] Shell (sidebar, rail, bottom bar, profile menu, shortcuts)
-- [x] Player bar, now playing, queue, sleep timer, media keys
-  (left: the now-playing ⋯ menu, with the track menu in phase 4)
+- [x] Player bar, now playing (with its ⋯ menu), queue, sleep timer, media keys
 - [x] Home
 - [ ] Search + link panel
-- [ ] Library
+- [x] Library
 - [ ] Downloads
-- [ ] Playlist detail, Liked songs
-- [ ] Album, Artist, Mix, Radio
-- [ ] Explore, Explore playlist
+- [x] Playlist detail, Liked songs (edit, cover, reorder, export, delete, undo remove)
+- [x] Album, Artist, Mix, Radio
+- [x] Track menu, add to playlist, new playlist
+- [ ] Explore
+- [x] Explore playlist
 - [ ] Import
 - [ ] Stats
 - [ ] Settings

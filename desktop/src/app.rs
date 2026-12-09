@@ -475,6 +475,7 @@ impl App {
             "mix" => self.load_mix(route),
             "radio" => self.load_radio(route, 0),
             "library" => self.load_library(route),
+            "explore-playlist" => self.load_ytm_playlist(route),
             _ => {}
         }
     }

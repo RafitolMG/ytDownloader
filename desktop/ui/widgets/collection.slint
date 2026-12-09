@@ -20,6 +20,8 @@ export component EntityHeader inherits Rectangle {
     callback link(string);
     // a last meta item in cyan (an album: "2 not downloaded")
     in property <string> meta-cool;
+    // a first meta item in bold (a playlist's author)
+    in property <string> meta-lead;
     in property <string> badge;
     in property <string> accent: "violet";
     // spills over the page padding, like the web's negative margins
@@ -76,6 +78,7 @@ export component EntityHeader inherits Rectangle {
                     padding-top: 8px;
                     spacing: 6px;
                     alignment: start;
+                    if root.meta-lead != "": Text { text: root.meta-lead; font-size: 14px; font-weight: 600; color: Theme.ink-hi; }
                     for l[i] in root.links: HorizontalLayout {
                         if i > 0: Text { text: ","; font-size: 14px; color: Theme.ink-hi; }
                         Text {
@@ -86,7 +89,7 @@ export component EntityHeader inherits Rectangle {
                     }
                     for m[i] in root.meta: HorizontalLayout {
                         spacing: 6px;
-                        if i > 0 || root.links.length > 0: Text { text: "·"; font-size: 14px; color: Theme.ink-lo; }
+                        if i > 0 || root.links.length > 0 || root.meta-lead != "": Text { text: "·"; font-size: 14px; color: Theme.ink-lo; }
                         Text { text: m; font-size: 14px; color: Theme.ink-mid; }
                     }
                     if root.meta-cool != "": Text { text: "·"; font-size: 14px; color: Theme.ink-lo; }

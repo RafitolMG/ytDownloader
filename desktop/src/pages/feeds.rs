@@ -2,7 +2,8 @@
 //! YouTube Music, which download into the catalog rather than your library.
 
 use crate::app::{App, Route};
-use crate::model::{DailyMix, Discover, Track};
+use crate::model::{DailyMix, Discover, Track, YtmPlaylistDetail};
+use serde_json::json;
 use crate::pages::collection::LIST;
 use crate::*;
 use slint::{ComponentHandle, SharedString};
@@ -167,5 +168,94 @@ impl App {
         g.set_loading(false);
         self.coll_remote(external, self.t("radio.toDownload"), self.t("search.onYtmNote"));
         self.coll_sync_playing();
+    }
+
+    /// A YouTube Music playlist from Explore: what's here plays, the rest
+    /// previews; "import" downloads it all as a playlist of yours.
+    pub fn load_ytm_playlist(self: &Rc<Self>, route: &Route) {
+        let gen = self.coll_begin(route);
+        {
+            let ui = self.ui();
+            let g = ui.global::<Coll>();
+            g.set_accent("cool".into());
+            g.set_kicker(self.t("entity.playlist").into());
+            g.set_art(CardItem { kind: "album".into(), ..Default::default() });
+        }
+        let api = self.api();
+        let path = format!("/api/explore/playlists/{}", api::enc(&route.arg));
+        self.fetch(async move { api.get::<YtmPlaylistDetail>(&path).await }, move |app, r| {
+            if !app.coll_current(gen) {
+                return;
+            }
+            let d = match r {
+                Ok(d) => d,
+                Err(e) => {
+                    let ui = app.ui();
+                    let g = ui.global::<Coll>();
+                    g.set_loading(false);
+                    g.set_error(app.t(if e.status == 404 { "common.notFound" } else { "common.loadError" }).into());
+                    return;
+                }
+            };
+            let tracks: Vec<Track> = d.tracks.iter().map(crate::lists::resolved).collect();
+            let have = tracks.iter().filter(|t| t.playable()).count();
+            let ui = app.ui();
+            let g = ui.global::<Coll>();
+            let cover = if d.playlist.thumbnail_url.is_empty() { tracks.first().map(|t| t.thumbnail_url.clone()).unwrap_or_default() } else { d.playlist.thumbnail_url.clone() };
+            g.set_art(CardItem { kind: "album".into(), cover: cover.into(), ..Default::default() });
+            g.set_title(d.playlist.title.clone().into());
+            g.set_description(d.playlist.description.clone().into());
+            g.set_meta_lead(d.playlist.author.clone().into());
+            let meta: Vec<String> = [app.tp("entity.ofTotal", &[("have", &have.to_string()), ("total", &tracks.len().to_string())]), app.total_duration(&tracks).unwrap_or_default()]
+                .into_iter()
+                .filter(|m| !m.is_empty())
+                .collect();
+            g.set_meta(crate::lists::strings(&meta));
+            let missing = tracks.len() - have;
+            g.set_meta_cool(if missing > 0 { app.tp("entity.missing", &[("n", &missing.to_string())]) } else { String::new() }.into());
+            g.set_extra_text(app.t("explore.import").into());
+            {
+                let mut c = app.coll.borrow_mut();
+                c.label = d.playlist.title.clone();
+                c.queue = Some(tracks.clone());
+                c.tracks = tracks.clone();
+                c.shown = tracks.clone();
+                c.ytm = Some((d.playlist.url.clone(), d.playlist.title.clone()));
+            }
+            let from = app.coll.borrow().route.clone();
+            let items = app.coll_items(&tracks, true);
+            let count = items.len();
+            let model = app.set_long_rows(LIST, tracks.clone(), items, d.playlist.title.clone(), from, Default::default());
+            g.set_rows(model);
+            g.set_count(count as i32);
+            g.set_total(count as i32);
+            g.set_list(LIST.into());
+            g.set_can_play(!tracks.is_empty());
+            g.set_preview(have == 0);
+            g.set_loading(false);
+            app.coll_sync_playing();
+        });
+    }
+
+    pub fn ytm_import(self: &Rc<Self>) {
+        let Some((url, title)) = self.coll.borrow().ytm.clone() else { return };
+        self.ui().global::<Coll>().set_extra_busy(true);
+        let api = self.api();
+        self.fetch(
+            async move { api.call(reqwest::Method::POST, "/api/download-playlist", Some(json!({ "url": url, "quality": "mp3-320", "as_file": false }))).await },
+            move |app, r| {
+                let ui = app.ui();
+                let g = ui.global::<Coll>();
+                g.set_extra_busy(false);
+                match r {
+                    Ok(_) => {
+                        g.set_extra_done(true);
+                        app.poll_jobs();
+                        app.toast_action(&app.tp("explore.importing", &[("title", &title)]), &app.t("nav.downloads"), |app| app.go("downloads", ""));
+                    }
+                    Err(e) => app.toast_error(&if e.message.is_empty() { app.t("common.error") } else { e.message }),
+                }
+            },
+        );
     }
 }

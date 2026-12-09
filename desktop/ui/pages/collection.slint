@@ -21,7 +21,13 @@ export global Coll {
     in property <[string]> meta;
     in property <[string]> artists;
     in property <string> meta-cool;
+    in property <string> meta-lead;
     in property <string> badge;
+    // one more key in the header (a YouTube Music playlist: import it)
+    in property <string> extra-text;
+    in property <bool> extra-busy;
+    in property <bool> extra-done;
+    callback extra();
     // roll again (a radio)
     in property <bool> can-reroll;
     in property <bool> rerolling;
@@ -96,6 +102,7 @@ export component CollectionPage inherits Page {
         meta: Coll.meta;
         links: Coll.artists;
         meta-cool: Coll.meta-cool;
+        meta-lead: Coll.meta-lead;
         badge: Coll.badge;
         link(name) => { Coll.artist(name); }
         if Coll.reordering: Button {
@@ -120,6 +127,12 @@ export component CollectionPage inherits Page {
             size: "lg"; icon: Icons.refresh-cw; icon-size: 20px; label: T.tr("home.reroll");
             enabled: !Coll.rerolling;
             clicked => { Coll.reroll(); }
+        }
+        if Coll.extra-text != "": Button {
+            variant: Variant.cool; icon: Coll.extra-done ? Icons.check : Icons.list-plus; busy: Coll.extra-busy;
+            enabled: !Coll.extra-done && !Coll.extra-busy;
+            text: Coll.extra-text;
+            clicked => { Coll.extra(); }
         }
         if Coll.rest > 0: Button {
             variant: Variant.cool; icon: Coll.rest-done ? Icons.check : Icons.cloud-download; busy: Coll.rest-busy;
