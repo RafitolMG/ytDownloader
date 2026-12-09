@@ -18,6 +18,7 @@ import {
   msSetMetadata,
   msSetPlaybackState,
   msSetPosition,
+  msSetQueue,
 } from './mediaSession'
 import { resolveArtworkUrl } from '@/shared/lib/thumbnail'
 import { nativeCoverDataUrl } from './nativeCover'
@@ -851,8 +852,10 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
   // Registered once: each re-registration is a bridge round-trip on native.
   useEffect(() => {
     const at = () => audioRef.current?.currentTime ?? 0
-    msSetActionHandler('play', () => actions.togglePlay())
-    msSetActionHandler('pause', () => actions.togglePlay())
+    msSetActionHandler('play', () => {
+      if (audioRef.current?.paused) actions.togglePlay()
+    })
+    msSetActionHandler('pause', () => actions.pause())
     msSetActionHandler('previoustrack', () => actions.prev())
     msSetActionHandler('nexttrack', () => actions.next())
     // Scrubbing + skip from the notification / lock screen / OS now-playing.
@@ -871,6 +874,26 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
       }
     }
   }, [actions])
+
+  // What's coming up, for Android Auto's queue view. Ids are queue positions,
+  // so picking one there is a jumpTo.
+  useEffect(() => {
+    if (pos < 0) {
+      msSetQueue([], null)
+      return
+    }
+    const items = order.slice(pos, pos + 50).map((qi, k) => {
+      const t = queue[qi]
+      const cover = offlineIndex.getCover(t.video_id) ?? t.thumbnail_url
+      return {
+        id: pos + k,
+        title: t.title ?? t.video_id,
+        subtitle: t.artist ?? undefined,
+        art: cover ? [cover] : undefined,
+      }
+    })
+    msSetQueue(items, pos)
+  }, [queue, order, pos])
 
   useLayoutEffect(() => {
     setNowPlaying(

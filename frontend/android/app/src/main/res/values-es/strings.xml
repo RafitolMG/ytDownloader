@@ -1,0 +1,11 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="playback_channel">Reproducción</string>
+    <string name="media_play">Reproducir</string>
+    <string name="media_pause">Pausa</string>
+    <string name="media_previous">Anterior</string>
+    <string name="media_next">Siguiente</string>
+    <string name="queue_title">Cola</string>
+    <string name="open_app">Abrir</string>
+    <string name="open_app_to_play">Abre ytDownloader en el móvil para reproducir</string>
+</resources>

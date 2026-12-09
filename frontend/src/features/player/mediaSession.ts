@@ -1,16 +1,15 @@
-import { Capacitor } from '@capacitor/core'
-import { MediaSession } from '@jofr/capacitor-media-session'
+import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core'
 
 /**
  * One media-session surface for both platforms.
  *
- * On the web we drive `navigator.mediaSession` directly. In the native
- * (Capacitor) app we route through @jofr/capacitor-media-session, which backs
- * the same controls with a real Android MediaSession **and a foreground
- * service** — that service is what keeps the WebView's <audio> playing (and the
- * `ended → next` auto-advance firing) when the screen is off, plus shows the
- * lock-screen / notification controls. Setting the playback state to 'playing'
- * is what starts the service, so we always push it.
+ * On the web we drive `navigator.mediaSession` directly. In the native app we
+ * also feed the app's own MediaSession plugin (`media/MediaSessionPlugin.java`):
+ * a real Android MediaSession **and a foreground service** — that service is
+ * what keeps the WebView's <audio> playing (and the `ended → next` auto-advance
+ * firing) when the screen is off, shows the lock-screen / notification controls
+ * and is what Android Auto browses and controls. Setting the playback state to
+ * 'playing' is what starts the service, so we always push it.
  */
 const isNative = Capacitor.isNativePlatform()
 
@@ -36,6 +35,29 @@ type Action =
  * an absolute target (seekto); `seekOffset` is a relative delta (seek±). */
 export type MediaActionDetails = { seekTime?: number | null; seekOffset?: number | null }
 
+/** An entry of Android Auto's browse tree or queue. `art` is one cover, or four
+ *  for a collage. */
+export type CarItem = { id: string; title: string; subtitle?: string; art?: string[]; playable?: boolean }
+export type CarQueueItem = { id: number; title: string; subtitle?: string; art?: string[] }
+
+type NativeMediaSession = {
+  setMetadata(o: { title: string; artist: string; album?: string; artwork: { src: string }[] }): Promise<void>
+  setPlaybackState(o: { playbackState: 'playing' | 'paused' | 'none' }): Promise<void>
+  setPositionState(o: { duration: number; position: number; playbackRate: number }): Promise<void>
+  setActionHandler(o: { action: Action }, cb: (d: MediaActionDetails) => void): Promise<string>
+  removeActionHandler(o: { action: Action }): Promise<void>
+  setQueue(o: { items: CarQueueItem[]; activeId: number | null }): Promise<void>
+  /** Answers a `browse` event; no `items` means "couldn't load, use the last answer". */
+  browseResult(o: { requestId: string; items?: CarItem[] }): Promise<void>
+  addListener(e: 'browse', cb: (d: { requestId: string; parentId: string }) => void): Promise<PluginListenerHandle>
+  addListener(e: 'playFromId', cb: (d: { mediaId: string }) => void): Promise<PluginListenerHandle>
+  addListener(e: 'playFromSearch', cb: (d: { query: string }) => void): Promise<PluginListenerHandle>
+  addListener(e: 'skipToQueueItem', cb: (d: { id: number }) => void): Promise<PluginListenerHandle>
+}
+
+/** The native plugin; only call it when `Capacitor.isNativePlatform()`. */
+export const NativeMedia = registerPlugin<NativeMediaSession>('MediaSession')
+
 function artworkOf(url?: string | null) {
   // One already-resolved, verified URL (the caller passes the square YT Music
   // cover when available). Labelled square — it is (1080×1080) — so the OS
@@ -45,18 +67,11 @@ function artworkOf(url?: string | null) {
 }
 
 /**
- * Artwork that the @jofr plugin's NATIVE bitmap loader can handle without ever
- * touching the network — which means a `data:` URL, or nothing.
- *
- * That loader does a blocking `HttpURLConnection.connect()` on any http(s) URL
- * with NO error handling, so the moment a fetch fails it throws on the bridge
- * thread and crashes the whole app. "Fails" includes: a downloaded cover's
- * `https://localhost/_capacitor_file_/…` (no native server on :443), any remote
- * URL when truly offline, AND remote URLs on WiFi-without-internet (where
- * `navigator.onLine` is still true). There's no reliable way to know a URL is
- * reachable, so we never hand the plugin one. The WebView's own
- * navigator.mediaSession — which is what actually renders the notification
- * artwork — still gets the full URL and loads it via Chromium when it can.
+ * Artwork the native plugin can use without touching the network: a `data:`
+ * URL, or nothing. A blocking fetch there could hang, and there's no reliable
+ * way to know a URL is reachable (a downloaded cover's
+ * `https://localhost/_capacitor_file_/…`, no network, WiFi without internet);
+ * `nativeCover.ts` turns the cover into a data: URL first.
  */
 function nativeSafeArtwork(url?: string | null): string | null {
   return url && url.startsWith('data:') ? url : null
@@ -82,7 +97,7 @@ export function msSetMetadata(m: Meta | null): void {
       : null
   }
   if (isNative && m) {
-    void MediaSession.setMetadata({
+    void NativeMedia.setMetadata({
       title: m.title,
       artist: m.artist,
       album: m.album,
@@ -93,7 +108,7 @@ export function msSetMetadata(m: Meta | null): void {
 
 export function msSetPlaybackState(state: 'playing' | 'paused' | 'none'): void {
   if (hasWebMS) navigator.mediaSession.playbackState = state
-  if (isNative) void MediaSession.setPlaybackState({ playbackState: state })
+  if (isNative) void NativeMedia.setPlaybackState({ playbackState: state })
 }
 
 export function msSetActionHandler(
@@ -109,7 +124,8 @@ export function msSetActionHandler(
     }
   }
   if (isNative) {
-    void MediaSession.setActionHandler({ action }, handler ? (d) => handler(d) : null)
+    if (handler) void NativeMedia.setActionHandler({ action }, (d) => handler(d))
+    else void NativeMedia.removeActionHandler({ action })
   }
 }
 
@@ -126,5 +142,10 @@ export function msSetPosition(durationSec: number, positionSec: number, playing:
   if (hasWebMS && navigator.mediaSession.setPositionState) {
     navigator.mediaSession.setPositionState(state)
   }
-  if (isNative) void MediaSession.setPositionState(state)
+  if (isNative) void NativeMedia.setPositionState(state)
+}
+
+/** What's coming up, for Android Auto's queue view. Native only. */
+export function msSetQueue(items: CarQueueItem[], activeId: number | null): void {
+  if (isNative) void NativeMedia.setQueue({ items, activeId })
 }
