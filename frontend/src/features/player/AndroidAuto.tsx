@@ -118,7 +118,7 @@ async function children(parentId: string, deps: Deps): Promise<CarItem[]> {
             id: `list|pl:${p.id}`,
             title: p.name,
             subtitle: songs(t, p.track_count),
-            art: p.cover_url ? [p.cover_url] : art(p.cover_urls),
+            art: p.cover_url ? [p.cover_url] : art(p.cover_urls ?? []),
           })),
       ]
     } catch (e) {
