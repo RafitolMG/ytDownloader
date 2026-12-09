@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Navigate, useLocation, useNavigate, type Location } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowUpRight } from 'lucide-react'
+import { AlertTriangle, ArrowUpRight, LogIn } from 'lucide-react'
 import { useAuth } from '@/features/auth/AuthProvider'
 import { Logo } from '@/app/shell/Sidebar'
 import { Button } from '@/shared/ui/Button'
@@ -35,9 +35,11 @@ export default function LoginPage() {
   // Already authenticated? Skip the form.
   if (!loading && user) return <Navigate to={redirectTo} replace />
 
+  const ready = Boolean(usernameOrEmail.trim() && password)
+
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!usernameOrEmail.trim() || !password) return
+    if (!ready) return
     setBusy(true)
     setErr(null)
     try {
@@ -58,17 +60,12 @@ export default function LoginPage() {
 
   return (
     <div className="login-screen">
-      <form onSubmit={onSubmit} className="login-card animate-sheet-in" aria-labelledby="login-title">
-        <div className="mb-8 flex flex-col items-center text-center">
-          <Logo />
-          <p className="mt-3 text-sm text-ink-mid">{t('login.tagline')}</p>
-        </div>
-        <h1 id="login-title" className="mb-5 text-xl font-bold text-ink-hi">
-          {t('login.title')}
+      <form onSubmit={onSubmit} className="login-form animate-sheet-in" aria-label={t('login.title')}>
+        <h1 className="mb-12 flex justify-center">
+          <Logo hero />
         </h1>
 
-        <label className="mb-4 flex flex-col gap-1.5">
-          <span className="field-label">{t('login.user')}</span>
+        <LoginField label={t('login.user')}>
           <input
             type="text"
             value={usernameOrEmail}
@@ -77,21 +74,36 @@ export default function LoginPage() {
             autoFocus
             spellCheck={false}
             autoCapitalize="none"
-            className="input"
+            className="login-input"
           />
-        </label>
-        <label className="mb-6 flex flex-col gap-1.5">
-          <span className="field-label">{t('login.password')}</span>
-          <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" className="input" />
-        </label>
+        </LoginField>
+        <LoginField label={t('login.password')}>
+          <input
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            autoComplete="current-password"
+            className="login-input"
+          />
+        </LoginField>
 
         {err && (
-          <p role="alert" className="mb-4 rounded-sm border border-crit/50 bg-crit/10 px-3 py-2 text-sm text-ink-hi">
-            {err}
-          </p>
+          <div role="alert" className="mb-4 flex items-center gap-3 rounded-sm border border-crit/40 bg-crit/10 px-3 py-2.5">
+            <AlertTriangle className="size-5 shrink-0 text-crit" aria-hidden />
+            <p className="min-w-0 flex-1 break-words text-sm text-ink-hi">{err}</p>
+          </div>
         )}
 
-        <Button type="submit" variant="primary" size="lg" className="w-full" busy={busy} disabled={!usernameOrEmail.trim() || !password}>
+        {/* An unlit key until both fields are filled, lit once it can sign in. */}
+        <Button
+          type="submit"
+          variant={ready ? 'primary' : 'secondary'}
+          size="lg"
+          className="mt-2 w-full disabled:opacity-80"
+          icon={<LogIn className="size-5" aria-hidden />}
+          busy={busy}
+          disabled={!ready}
+        >
           {busy ? t('login.submitting') : t('login.submit')}
         </Button>
 
@@ -100,7 +112,7 @@ export default function LoginPage() {
             href={authConfig.data.register_url}
             target="_blank"
             rel="noopener noreferrer"
-            className="mt-4 block text-center text-sm font-semibold text-cool hover:underline"
+            className="focus-vis mx-auto mt-5 flex w-fit items-center gap-1 rounded-sm text-sm font-semibold text-cool hover:underline"
           >
             {t('login.register')} <ArrowUpRight className="inline-icon" aria-hidden />
           </a>
@@ -111,12 +123,27 @@ export default function LoginPage() {
   )
 }
 
+/** A field dressed like the search bar: the prompt, then what you type. */
+function LoginField({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <label className="mb-5 flex flex-col gap-1.5">
+      <span className="field-label">{label}</span>
+      <span className="login-field">
+        <span aria-hidden className="font-pixel text-2xl leading-none text-hot">
+          &gt;
+        </span>
+        {children}
+      </span>
+    </label>
+  )
+}
+
 /** The gate is the first screen a new device sees: let it switch language
  *  before signing in. */
 function LangSwitch() {
   const lang = useLang()
   return (
-    <div className="mt-6 flex gap-2">
+    <div className="mt-10 flex gap-2">
       {(['es', 'en'] as const).map((l) => (
         <button
           key={l}

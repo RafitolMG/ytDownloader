@@ -12,11 +12,28 @@ import { ProfileButton } from './ProfileMenu'
 
 const CreatePlaylistSheet = lazy(() => import('@/features/playlists/CreatePlaylistSheet').then((m) => ({ default: m.CreatePlaylistSheet })))
 
-export function Logo({ compact = false }: { compact?: boolean }) {
+/** The wordmark; `hero` is the big one of the login screen, not a link. */
+export function Logo({ compact = false, hero = false }: { compact?: boolean; hero?: boolean }) {
+  const mark = (
+    <>
+      <span
+        className={`font-display uppercase leading-none tracking-[0.12em] ${hero ? 'login-logo text-chromatic-strong' : 'text-2xl text-chromatic'}`}
+      >
+        YTDL
+      </span>
+      {!compact && <span className={`font-pixel leading-none text-cool ${hero ? 'text-3xl' : 'text-xl'}`}>· 1989</span>}
+    </>
+  )
+  if (hero) {
+    return (
+      <span role="img" aria-label="YTDL · 1989" className="vhs-tracking inline-flex items-baseline gap-3">
+        {mark}
+      </span>
+    )
+  }
   return (
     <Link to="/" className="focus-vis inline-flex items-baseline gap-2 rounded-sm" aria-label="YTDL · 1989">
-      <span className="font-display text-2xl tracking-[0.12em] text-chromatic uppercase leading-none">YTDL</span>
-      {!compact && <span className="font-pixel text-xl text-cool leading-none">· 1989</span>}
+      {mark}
     </Link>
   )
 }

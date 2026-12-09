@@ -377,7 +377,6 @@ export const es = {
   'login.submitting': 'Entrando…',
   'login.failed': 'Usuario o contraseña incorrectos',
   'login.error': 'No se ha podido iniciar sesión',
-  'login.tagline': 'Tu música, tu servidor',
 
   // — added with the redesign —
   'capture.importPlaylist': 'Añadir a la biblioteca',
