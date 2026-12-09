@@ -87,7 +87,7 @@ it stays a fallback.
 Screens of `frontend/src/pages` and the shell; tick when the native one matches.
 
 - [x] Login
-- [ ] Shell (sidebar, rail, bottom bar, profile menu, shortcuts)
+- [x] Shell (sidebar, rail, profile menu, shortcuts; the window is never narrow enough for the bottom bar)
 - [x] Player bar, now playing (with its ⋯ menu), queue, sleep timer, media keys
 - [x] Home
 - [x] Search + link panel
