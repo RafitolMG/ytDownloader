@@ -5,7 +5,9 @@ import { Player, Act, TrackItem } from "../state.slint";
 import { Icon, Spinner } from "base.slint";
 import { Cover } from "cover.slint";
 
-// The equalizer that marks the playing row (NowPlayingTick).
+// The equalizer that marks the playing row (NowPlayingTick). It steps with
+// Player.beat instead of animating: a tween would repaint the whole window
+// at 60 fps for as long as music plays.
 export component NowPlayingTick inherits Rectangle {
     in property <bool> playing;
     width: 16px;
@@ -22,7 +24,6 @@ export component NowPlayingTick inherits Rectangle {
                 height: parent.height * h;
                 border-radius: 1px;
                 background: Theme.cool;
-                animate y, height { duration: 160ms; easing: ease-in-out; }
             }
         }
     }

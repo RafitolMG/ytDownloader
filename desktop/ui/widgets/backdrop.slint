@@ -11,6 +11,9 @@ export global Backdrop {
 }
 
 export component Sunset inherits Rectangle {
+    // Drawn once into a layer: re-tessellating the grid on every frame
+    // (the clock ticks twice a second while playing) was most of the cost.
+    cache-rendering-hint: true;
     background: @linear-gradient(180deg, #0d0420 0%, #150828 38%, #24103c 66%, #331449 88%, #3d1650 100%);
     clip: true;
     Image {
@@ -24,17 +27,18 @@ export component Sunset inherits Rectangle {
     Rectangle {
         y: parent.height - Backdrop.grid-top;
         height: Backdrop.grid-top;
-        opacity: 0.7;
+        // The web dims the grid with opacity 0.7; here it's in the colours,
+        // since an opacity group is re-rendered offscreen on every frame.
         Path {
             commands: Backdrop.grid-v;
-            fill: @linear-gradient(0deg, #00f0ff8c 0%, #00f0ff8c Backdrop.grid-solid, #00f0ff00 100%);
+            fill: @linear-gradient(0deg, #00f0ff62 0%, #00f0ff62 Backdrop.grid-solid, #00f0ff00 100%);
             viewbox-x: 0; viewbox-y: 0;
             viewbox-width: parent.width / 1px; viewbox-height: parent.height / 1px;
             width: parent.width; height: parent.height;
         }
         Path {
             commands: Backdrop.grid-h;
-            fill: @linear-gradient(0deg, #00f0ffb3 0%, #00f0ffb3 Backdrop.grid-solid, #00f0ff00 100%);
+            fill: @linear-gradient(0deg, #00f0ff7d 0%, #00f0ff7d Backdrop.grid-solid, #00f0ff00 100%);
             viewbox-x: 0; viewbox-y: 0;
             viewbox-width: parent.width / 1px; viewbox-height: parent.height / 1px;
             width: parent.width; height: parent.height;

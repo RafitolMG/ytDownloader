@@ -141,8 +141,8 @@ export component Button inherits Rectangle {
             source: root.icon; tint: root.fg; size: size == "lg" ? 20px : 16px; y: (parent.height - self.height) / 2;
         }
         if root.text != "": Text {
-            text: root.text; color: root.fg; font-family: Theme.pixel; vertical-alignment: center;
-            font-size: size == "sm" ? 17px : size == "lg" ? 23px : 20px;
+            text: root.text.to-uppercase(); color: root.fg; font-family: Theme.pixel; vertical-alignment: center;
+            font-size: size == "sm" ? 15px : size == "lg" ? 23px : 20px;
             letter-spacing: 0.1 * self.font-size;
         }
     }

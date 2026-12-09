@@ -85,10 +85,18 @@ export global Player {
     in property <bool> liked;
     in property <bool> has-prev;
     in property <bool> has-next;
+    // "3/20" when the queue has more than one song
+    in property <string> counter;
     in property <bool> queue-open;
     in property <bool> now-open;
     in property <string> sleep-text;
+    in property <string> year;
+    // where the queue came from ("Sonando desde"), and whether it links back
+    in property <string> context;
+    in property <bool> context-link;
+    in property <bool> sleep-on;
     callback toggle();
+    callback stop();
     callback next();
     callback prev();
     callback seek(float);
@@ -101,6 +109,9 @@ export global Player {
     callback open-queue(bool);
     callback go-artist();
     callback go-album();
+    callback go-context();
+    // minutes, 0 = when the song ends, -1 = off
+    callback sleep(int);
 }
 
 // What a row or card asks for. `list` names the collection it was drawn from
@@ -139,4 +150,22 @@ export global Cards {
     callback play(string, int);
     callback download(string, int);
     callback menu(string, int, length, length);
+}
+
+export struct QueueRow {
+    pos: int,
+    title: string,
+    artist: string,
+    cover: string,
+}
+
+export global QueueState {
+    in property <bool> has-current;
+    in property <QueueRow> current;
+    in property <[QueueRow]> upcoming;
+    in property <bool> can-save;
+    in property <bool> saving;
+    callback jump(int);
+    callback remove(int);
+    callback save(string);
 }

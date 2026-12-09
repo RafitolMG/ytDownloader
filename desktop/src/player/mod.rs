@@ -1,0 +1,276 @@
+//! Playback: the queue and its play order (AudioPlayerProvider.tsx), the
+//! audio output, and the listening session the engine continues from.
+
+pub mod control;
+pub mod media;
+pub mod stream;
+pub mod view;
+
+use crate::model::Track;
+use rand::seq::SliceRandom;
+
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub enum Repeat {
+    #[default]
+    Off,
+    All,
+    One,
+}
+
+/// The queue in its original order, and `order`: the play order, a
+/// permutation of queue indices (shuffled or not). `pos` walks `order`.
+#[derive(Default, Clone)]
+pub struct Queue {
+    pub tracks: Vec<Track>,
+    pub order: Vec<usize>,
+    pub pos: Option<usize>,
+    pub shuffle: bool,
+    pub repeat: Repeat,
+}
+
+fn build_order(len: usize, start: usize, shuffle: bool) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..len).collect();
+    if shuffle {
+        let mut rest: Vec<usize> = order.into_iter().filter(|i| *i != start).collect();
+        rest.shuffle(&mut rand::rng());
+        order = std::iter::once(start).chain(rest).collect();
+    }
+    order
+}
+
+/// What `advance` decided at the end of the queue.
+#[derive(PartialEq, Debug)]
+pub enum Advance {
+    Moved,
+    /// Past the tail with repeat off: ask the engine for more.
+    Tail,
+}
+
+impl Queue {
+    pub fn current(&self) -> Option<&Track> {
+        self.pos.and_then(|p| self.order.get(p)).and_then(|i| self.tracks.get(*i))
+    }
+
+    pub fn play(&mut self, tracks: Vec<Track>, start: usize) {
+        if tracks.is_empty() {
+            return;
+        }
+        let start = start.min(tracks.len() - 1);
+        self.order = build_order(tracks.len(), start, self.shuffle);
+        self.tracks = tracks;
+        self.pos = Some(if self.shuffle { 0 } else { start });
+    }
+
+    pub fn can_next(&self) -> bool {
+        match self.pos {
+            Some(p) => p + 1 < self.order.len() || self.repeat != Repeat::One,
+            None => false,
+        }
+    }
+
+    pub fn can_prev(&self) -> bool {
+        match self.pos {
+            Some(p) => p > 0 || self.repeat == Repeat::All,
+            None => false,
+        }
+    }
+
+    /// Next in order; at the tail, repeat-all loops (reshuffling) and anything
+    /// else continues with what the engine picks.
+    pub fn advance(&mut self) -> Advance {
+        let Some(p) = self.pos else { return Advance::Moved };
+        if p + 1 < self.order.len() {
+            self.pos = Some(p + 1);
+            return Advance::Moved;
+        }
+        if self.repeat != Repeat::All {
+            return Advance::Tail;
+        }
+        if self.shuffle && self.tracks.len() > 1 {
+            let last = self.order[p];
+            let mut rest: Vec<usize> = (0..self.tracks.len()).filter(|i| *i != last).collect();
+            rest.shuffle(&mut rand::rng());
+            rest.push(last);
+            self.order = rest;
+        }
+        self.pos = Some(0);
+        Advance::Moved
+    }
+
+    pub fn back(&mut self) {
+        if let Some(p) = self.pos {
+            if p > 0 {
+                self.pos = Some(p - 1);
+            } else if self.repeat == Repeat::All && !self.order.is_empty() {
+                self.pos = Some(self.order.len() - 1);
+            }
+        }
+    }
+
+    pub fn toggle_shuffle(&mut self) {
+        self.shuffle = !self.shuffle;
+        if self.order.is_empty() {
+            return;
+        }
+        let cur = self.pos.map(|p| self.order[p]).unwrap_or(0);
+        self.order = build_order(self.order.len(), cur, self.shuffle);
+        self.pos = Some(if self.shuffle { 0 } else { cur });
+    }
+
+    pub fn cycle_repeat(&mut self) {
+        self.repeat = match self.repeat {
+            Repeat::Off => Repeat::All,
+            Repeat::All => Repeat::One,
+            Repeat::One => Repeat::Off,
+        };
+    }
+
+    /// Append to the play order (`next`: right after the current one).
+    pub fn insert(&mut self, t: Track, next: bool) {
+        let idx = self.tracks.len();
+        self.tracks.push(t);
+        match self.pos {
+            Some(p) if next => self.order.insert(p + 1, idx),
+            _ => self.order.push(idx),
+        }
+    }
+
+    pub fn append(&mut self, ts: Vec<Track>) {
+        for t in ts {
+            self.insert(t, false);
+        }
+    }
+
+    /// Drop the entry at a play-order position (not the playing one).
+    pub fn remove_at(&mut self, at: usize) {
+        if at >= self.order.len() || Some(at) == self.pos {
+            return;
+        }
+        let gone = self.order.remove(at);
+        self.tracks.remove(gone);
+        for i in self.order.iter_mut() {
+            if *i > gone {
+                *i -= 1;
+            }
+        }
+        if let Some(p) = self.pos {
+            if at < p {
+                self.pos = Some(p - 1);
+            }
+        }
+    }
+
+    pub fn clear(&mut self) {
+        self.tracks.clear();
+        self.order.clear();
+        self.pos = None;
+    }
+
+    /// The play order from the current track on, with order positions.
+    pub fn upcoming(&self) -> Vec<(usize, &Track)> {
+        self.order.iter().enumerate().filter_map(|(op, qi)| self.tracks.get(*qi).map(|t| (op, t))).collect()
+    }
+}
+
+/// How a track ended: a skip is leaving before 30 s (or half a short song).
+pub fn classify(listened: f64, duration: Option<f64>, ended: bool) -> &'static str {
+    if ended {
+        return "complete";
+    }
+    let dur = duration.filter(|d| d.is_finite() && *d > 0.0);
+    if let Some(d) = dur {
+        if listened >= d * 0.9 {
+            return "complete";
+        }
+    }
+    let skip_before = dur.map(|d| (d * 0.5).min(30.0)).unwrap_or(30.0);
+    if listened < skip_before { "skip" } else { "partial" }
+}
+
+/// What played in this sitting and what was skipped; a 30-minute gap starts
+/// a new one. The engine continues the queue from it.
+pub struct Session {
+    pub id: String,
+    last: std::time::Instant,
+    history: Vec<(String, bool)>,
+}
+
+impl Session {
+    pub fn new() -> Session {
+        Session { id: new_id(), last: std::time::Instant::now(), history: vec![] }
+    }
+
+    pub fn record(&mut self, video_id: &str, outcome: &str) {
+        if self.last.elapsed().as_secs() > 30 * 60 {
+            self.id = new_id();
+            self.history.clear();
+        }
+        self.last = std::time::Instant::now();
+        self.history.push((video_id.to_string(), outcome == "skip"));
+        if self.history.len() > 50 {
+            self.history.remove(0);
+        }
+    }
+
+    pub fn context(&self, current: &str) -> Vec<serde_json::Value> {
+        let n = self.history.len().saturating_sub(12);
+        let mut v: Vec<(String, bool)> = self.history[n..].to_vec();
+        if v.last().map(|x| x.0.as_str()) != Some(current) {
+            v.push((current.to_string(), false));
+        }
+        v.into_iter().map(|(id, skipped)| serde_json::json!({ "video_id": id, "skipped": skipped })).collect()
+    }
+}
+
+fn new_id() -> String {
+    use rand::Rng;
+    let mut r = rand::rng();
+    format!("{:08x}-{:04x}-4{:03x}-{:04x}-{:012x}", r.random::<u32>(), r.random::<u16>(), r.random::<u16>() & 0xfff, (r.random::<u16>() & 0x3fff) | 0x8000, r.random::<u64>() & 0xffff_ffff_ffff)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn t(id: &str) -> Track {
+        Track { video_id: id.into(), codec: "mp3".into(), bitrate: "192".into(), ..Default::default() }
+    }
+
+    #[test]
+    fn walks_and_ends() {
+        let mut q = Queue::default();
+        q.play(vec![t("a"), t("b")], 1);
+        assert_eq!(q.current().unwrap().video_id, "b");
+        assert_eq!(q.advance(), Advance::Tail);
+        q.repeat = Repeat::All;
+        assert_eq!(q.advance(), Advance::Moved);
+        assert_eq!(q.current().unwrap().video_id, "a");
+    }
+
+    #[test]
+    fn shuffle_keeps_the_current_first() {
+        let mut q = Queue::default();
+        q.shuffle = true;
+        q.play((0..20).map(|i| t(&i.to_string())).collect(), 7);
+        assert_eq!(q.current().unwrap().video_id, "7");
+        q.toggle_shuffle();
+        assert_eq!(q.current().unwrap().video_id, "7");
+        assert_eq!(q.order, (0..20).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn remove_keeps_the_current() {
+        let mut q = Queue::default();
+        q.play(vec![t("a"), t("b"), t("c")], 1);
+        q.remove_at(0);
+        assert_eq!(q.current().unwrap().video_id, "b");
+        assert_eq!(q.tracks.len(), 2);
+    }
+
+    #[test]
+    fn listens() {
+        assert_eq!(classify(10.0, Some(200.0), false), "skip");
+        assert_eq!(classify(100.0, Some(200.0), false), "partial");
+        assert_eq!(classify(190.0, Some(200.0), false), "complete");
+    }
+}

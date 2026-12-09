@@ -1,15 +1,18 @@
 import { Theme } from "theme.slint";
 import { T } from "i18n.slint";
 import { Icons } from "icons.slint";
-import { Session, Nav, Toasts, Toast, Player, Act, Cards, CardItem, TrackItem } from "state.slint";
+import { Session, Nav, Toasts, Toast, Player, Act, Cards, CardItem, TrackItem, QueueState, QueueRow } from "state.slint";
 import { Backdrop, Sunset, Scanlines } from "widgets/backdrop.slint";
 import { Covers } from "widgets/cover.slint";
 import { Logo, Icon, Spinner } from "widgets/base.slint";
 import { Sidebar, TopBar, Lists, PlaylistCard } from "shell.slint";
 import { LoginPage } from "pages/login.slint";
 import { HomePage, HomeState } from "pages/home.slint";
+import { PlayerBar } from "player.slint";
+import { QueuePanel } from "queue.slint";
+import { NowPlaying } from "nowplaying.slint";
 
-export { T, Theme, Session, Nav, Toasts, Toast, Backdrop, Covers, Lists, PlaylistCard, Player, Act, Cards, CardItem, TrackItem, HomeState }
+export { QueueState, QueueRow, T, Theme, Session, Nav, Toasts, Toast, Backdrop, Covers, Lists, PlaylistCard, Player, Act, Cards, CardItem, TrackItem, HomeState }
 
 component ToastView inherits Rectangle {
     in property <Toast> toast;
@@ -44,13 +47,40 @@ export component AppWindow inherits Window {
     changed width => { Theme.width = self.width; root.resized(); }
     changed height => { Theme.height = self.height; root.resized(); }
     callback resized();
-    callback key(KeyEvent) -> bool;
-    callback mouse-back();
 
     // Page body, swapped by the Rust side per route.
     in property <string> placeholder;
 
     Sunset { }
+
+    // Player shortcuts (useGlobalPlayerHotkeys). Keys reach this only when no
+    // text field took them, so typing a search never seeks.
+    keys := FocusScope {
+    init => { self.focus(); }
+    key-pressed(e) => {
+        if e.text == Key.Escape {
+            if Player.now-open { Player.open-now(false); return accept; }
+            if Player.queue-open { Player.open-queue(false); return accept; }
+            return reject;
+        }
+        if !Session.signed-in || !Player.active || e.modifiers.control || e.modifiers.alt || e.modifiers.meta { return reject; }
+        if e.text == " " { Player.toggle(); return accept; }
+        if e.text == Key.LeftArrow {
+            if e.modifiers.shift { Player.prev(); } else { Player.seek(max(0, Player.position - 5)); }
+            return accept;
+        }
+        if e.text == Key.RightArrow {
+            if e.modifiers.shift { if Player.has-next { Player.next(); } } else { Player.seek(Player.position + 5); }
+            return accept;
+        }
+        if e.text == Key.UpArrow { Player.set-volume(min(1, Player.volume + 0.05)); return accept; }
+        if e.text == Key.DownArrow { Player.set-volume(max(0, Player.volume - 0.05)); return accept; }
+        if e.text == "m" || e.text == "M" { Player.mute(); return accept; }
+        if e.text == "s" || e.text == "S" { Player.toggle-shuffle(); return accept; }
+        if e.text == "r" || e.text == "R" { Player.cycle-repeat(); return accept; }
+        if (e.text == "l" || e.text == "L") && !Player.remote { Player.like(); return accept; }
+        reject
+    }
 
     if Session.checking: VerticalLayout {
         alignment: center;
@@ -60,10 +90,17 @@ export component AppWindow inherits Window {
     if !Session.checking && !Session.signed-in: LoginPage { }
 
     if !Session.checking && Session.signed-in: Rectangle {
-        Sidebar { x: 0; y: 0; height: parent.height; }
+        property <length> bar-h: Player.active ? (Theme.short ? 68px : 92px) : 0px;
+        // Both kept in GPU layers: while music plays only the bar changes, and
+        // the full-window player hides them (it's opaque; they'd still be drawn).
+        Sidebar { x: 0; y: 0; height: parent.height - parent.bar-h; cache-rendering-hint: true; visible: !Player.now-open; }
         Rectangle {
             x: Theme.sidebar-w;
+            y: 0;
             width: parent.width - Theme.sidebar-w;
+            height: parent.height - parent.bar-h;
+            cache-rendering-hint: true;
+            visible: !Player.now-open;
             VerticalLayout {
                 if Nav.can-back: TopBar { }
                 Rectangle {
@@ -73,6 +110,13 @@ export component AppWindow inherits Window {
                 }
             }
         }
+        if Player.active && Player.queue-open && !Player.now-open: QueuePanel {
+            x: parent.width - self.width - 8px;
+            y: 8px;
+            height: parent.height - parent.bar-h - 16px;
+        }
+        if Player.active && !Player.now-open: PlayerBar { y: parent.height - self.height; width: parent.width; }
+        if Player.active && Player.now-open: NowPlaying { }
     }
 
     VerticalLayout {
@@ -81,11 +125,7 @@ export component AppWindow inherits Window {
         spacing: 8px;
         for t in Toasts.items: HorizontalLayout { alignment: end; ToastView { toast: t; } }
     }
+    }
 
     Scanlines { }
-
-    FocusScope {
-        // Shortcuts only when no text field wants the keys.
-        enabled: false;
-    }
 }

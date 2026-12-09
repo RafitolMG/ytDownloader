@@ -45,6 +45,22 @@ fn source(url: &str, px: u32) -> (String, bool) {
     (url.to_string(), false)
 }
 
+/// Size 0 is the now-playing backdrop: a few pixels of the art, blurred
+/// and saturated, for the GPU to stretch over the window.
+fn backdrop(sq: image::DynamicImage) -> image::RgbaImage {
+    use image::imageops::FilterType;
+    let tiny = sq.resize_exact(12, 12, FilterType::Triangle).to_rgba8();
+    let up = image::imageops::resize(&tiny, 96, 96, FilterType::Triangle);
+    let mut out = image::imageops::blur(&up, 6.0);
+    for p in out.pixels_mut() {
+        let [r, g, b, _] = p.0.map(|c| c as f32);
+        let l = 0.299 * r + 0.587 * g + 0.114 * b;
+        let sat = |c: f32| (l + (c - l) * 1.4).clamp(0.0, 255.0) as u8;
+        p.0 = [sat(r), sat(g), sat(b), 255];
+    }
+    out
+}
+
 fn decode(bytes: &[u8], px: u32, letterboxed: bool) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
     let img = image::load_from_memory(bytes).ok()?;
     let (w, h) = (img.width(), img.height());
@@ -54,6 +70,10 @@ fn decode(bytes: &[u8], px: u32, letterboxed: bool) -> Option<SharedPixelBuffer<
     let x = (w - side) / 2;
     let y = (h - side) / 2;
     let sq = img.crop_imm(x, y, side, side);
+    if px == 0 {
+        let b = backdrop(sq);
+        return Some(SharedPixelBuffer::clone_from_slice(b.as_raw(), b.width(), b.height()));
+    }
     let out = if side > px { sq.resize_exact(px, px, image::imageops::FilterType::Triangle) } else { sq };
     let rgba = out.to_rgba8();
     Some(SharedPixelBuffer::clone_from_slice(rgba.as_raw(), rgba.width(), rgba.height()))
@@ -93,7 +113,7 @@ impl Covers {
             return Image::default();
         }
         let want = (logical.max(16) as f32 * self.0.scale.get()).ceil() as u32;
-        let px = BUCKETS.iter().copied().find(|b| *b >= want).unwrap_or(*BUCKETS.last().unwrap());
+        let px = if logical == 0 { 0 } else { BUCKETS.iter().copied().find(|b| *b >= want).unwrap_or(*BUCKETS.last().unwrap()) };
         let key = (url.to_string(), px);
         let tick = self.0.clock.get() + 1;
         self.0.clock.set(tick);

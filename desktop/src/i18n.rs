@@ -50,8 +50,15 @@ fn system_locale() -> Option<String> {
     None
 }
 
+/// Strings only the desktop app needs (i18n/desktop.json).
+fn extra(lang: &str) -> &'static Map<String, Value> {
+    static EXTRA: OnceLock<Map<String, Value>> = OnceLock::new();
+    let all = EXTRA.get_or_init(|| serde_json::from_str(include_str!("../i18n/desktop.json")).expect("desktop i18n"));
+    all.get(lang).and_then(Value::as_object).or_else(|| all.get("es").and_then(Value::as_object)).expect("desktop i18n es")
+}
+
 fn message(lang: &str, key: &str, n: Option<i64>) -> String {
-    let v = dict(lang).get(key).or_else(|| dict("es").get(key));
+    let v = dict(lang).get(key).or_else(|| extra(lang).get(key)).or_else(|| dict("es").get(key));
     match v {
         Some(Value::String(s)) => s.clone(),
         Some(Value::Object(o)) => {

@@ -1,0 +1,39 @@
+import { Theme } from "../theme.slint";
+import { Icon } from "base.slint";
+
+// The web's Popover box: page-mid, violet hairline, deep shadow.
+export component MenuFrame inherits Rectangle {
+    background: Theme.page-mid;
+    border-width: 1px;
+    border-color: Theme.violet.with-alpha(0.4);
+    border-radius: 6px;
+    drop-shadow-blur: 40px; drop-shadow-offset-y: 12px; drop-shadow-color: #00000099;
+    VerticalLayout {
+        padding-top: 6px; padding-bottom: 6px;
+        @children
+    }
+}
+
+export component MenuItem inherits Rectangle {
+    in property <image> icon;
+    in property <string> text;
+    in property <string> hint;
+    in property <bool> danger;
+    in property <bool> enabled: true;
+    callback clicked();
+    height: 40px;
+    opacity: enabled ? 1 : 0.4;
+    background: !touch.has-hover || !enabled ? transparent : danger ? Theme.crit.with-alpha(0.1) : Theme.violet.with-alpha(0.15);
+    HorizontalLayout {
+        padding-left: 12px; padding-right: 12px; spacing: 12px;
+        Icon { y: (parent.height - 18px) / 2; source: root.icon; size: 18px; tint: root.danger ? Theme.crit : Theme.ink-mid; }
+        Text { text: root.text; vertical-alignment: center; horizontal-stretch: 1; font-size: 14px; color: root.danger ? Theme.crit : Theme.ink-hi; overflow: elide; }
+        if root.hint != "": Text { text: root.hint; vertical-alignment: center; font-size: 12px; color: Theme.ink-lo; }
+    }
+    touch := TouchArea { mouse-cursor: root.enabled ? pointer : default; clicked => { if root.enabled { root.clicked(); } } }
+}
+
+export component MenuDivider inherits Rectangle {
+    height: 13px;
+    Rectangle { height: 1px; background: Theme.border.with-alpha(0.6); }
+}

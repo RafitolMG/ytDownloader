@@ -2,7 +2,7 @@
 //! row (library, catalog, playlist, activity, YouTube Music) reads into
 //! `Track`: the fields one kind lacks stay empty.
 
-use serde::{Deserialize, Deserializer};
+use serde::{Deserialize, Deserializer, Serialize};
 
 fn null_default<'de, D: Deserializer<'de>, T: Default + Deserialize<'de>>(d: D) -> Result<T, D::Error> {
     Ok(Option::<T>::deserialize(d)?.unwrap_or_default())
@@ -30,7 +30,7 @@ pub struct AuthConfig {
     pub register_url: Option<String>,
 }
 
-#[derive(Deserialize, Clone, Debug, Default)]
+#[derive(Deserialize, Serialize, Clone, Debug, Default)]
 #[serde(default)]
 pub struct Track {
     #[serde(alias = "id")]

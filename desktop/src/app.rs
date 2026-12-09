@@ -15,7 +15,7 @@ use std::rc::Rc;
 /// Pages that sit at the root of the sidebar: no back button.
 const ROOTS: [&str; 3] = ["home", "search", "library"];
 
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Route {
     pub page: String,
     pub arg: String,
@@ -42,6 +42,11 @@ pub struct App {
     pub home_listens: RefCell<i64>,
     pub mix_roll: Cell<u32>,
     pub suggest_roll: Cell<u32>,
+    pub player: RefCell<crate::player::control::PlayerState>,
+    pub media: RefCell<Option<crate::player::media::Media>>,
+    /// What the OS controls last got (track key | cover), to send it once.
+    pub media_key: RefCell<String>,
+    pub media_cover: RefCell<String>,
 }
 
 impl App {
@@ -69,6 +74,10 @@ impl App {
             home_listens: RefCell::new(0),
             mix_roll: Cell::new(0),
             suggest_roll: Cell::new(0),
+            player: RefCell::default(),
+            media: RefCell::new(None),
+            media_key: RefCell::default(),
+            media_cover: RefCell::default(),
         });
         ui.global::<T>().set_lang(lang.into());
         app.wire_i18n(ui);
@@ -78,6 +87,7 @@ impl App {
         app.wire_covers(ui);
         app.wire_window(ui);
         app.wire_actions(ui);
+        app.player_init();
         app.check_session();
         app
     }
@@ -302,6 +312,7 @@ impl App {
     }
 
     fn logout(self: &Rc<Self>) {
+        self.stop_player();
         let api = self.api();
         rt().spawn(async move { api.logout().await });
         {
@@ -495,11 +506,6 @@ impl App {
         if let Some((tracks, label, from)) = found {
             self.play_tracks(tracks, i, label, from);
         }
-    }
-
-    pub fn play_tracks(self: &Rc<Self>, tracks: Vec<Track>, i: usize, label: String, from: Option<Route>) {
-        let _ = (tracks, i, label, from);
-        self.toast("player: soon");
     }
 
     pub fn toggle_like(self: &Rc<Self>, t: &Track) {

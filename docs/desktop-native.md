@@ -56,14 +56,41 @@ backend for behaviour) and committed.
 6. **Rest** — stats (charts), settings, admin.
 7. **Ship** — packaging, CI matrix, `/app` texts, release `desktop-vX.Y.Z`.
 
+## Cost while playing
+
+Measured on rafa-desktop, release build, 1280×820 window at scale 1.5, music
+playing, % of one core:
+
+| | UI thread | audio | memory (PSS) |
+|---|---|---|---|
+| home | 4 % | 5–6 % | ~88 MB |
+| now playing open | 5 % | 5–6 % | ~88 MB |
+| paused / idle | 0 % | – | ~76 MB |
+
+About 27 MB of that memory is the NVIDIA driver's share of the GL context. The
+audio share is the ALSA → PipeWire bridge, the same as `aplay` (4 %) and below
+`mpv --ao=alsa` (9 %). What kept it there:
+
+- the clock ticks twice a second and nothing animates in between (the
+  equalizer steps with it; a 160 ms tween cost 47 % with now playing open);
+- the background, sidebar and page are cached layers (`cache-rendering-hint`),
+  so a tick repaints the bar and not the window;
+- no `opacity` on groups that stay on screen: Slint renders those offscreen on
+  every frame;
+- the full-window player hides what's under it instead of drawing over it.
+
+The software renderer took 40–74 % here (it repaints the whole 4K window), so
+it stays a fallback.
+
 ## Parity checklist
 
 Screens of `frontend/src/pages` and the shell; tick when the native one matches.
 
-- [ ] Login
+- [x] Login
 - [ ] Shell (sidebar, rail, bottom bar, profile menu, shortcuts)
-- [ ] Player bar, now playing, queue, sleep timer, media keys
-- [ ] Home
+- [x] Player bar, now playing, queue, sleep timer, media keys
+  (left: the now-playing ⋯ menu, with the track menu in phase 4)
+- [x] Home
 - [ ] Search + link panel
 - [ ] Library
 - [ ] Downloads

@@ -1,0 +1,175 @@
+import { Theme } from "theme.slint";
+import { T } from "i18n.slint";
+import { Icons } from "icons.slint";
+import { Player } from "state.slint";
+import { Icon } from "widgets/base.slint";
+import { Cover, Covers } from "widgets/cover.slint";
+import { ScrollBar } from "widgets/page.slint";
+import { MenuFrame, MenuItem } from "widgets/menu.slint";
+import { Transport, Scrubber, VolumeControl, TransportButton } from "player.slint";
+import { QueueList } from "queue.slint";
+
+component LinkText inherits TouchArea {
+    in property <string> text;
+    in property <bool> link: true;
+    in property <length> font-size: 16px;
+    in property <color> color: Theme.ink-mid;
+    in property <int> font-weight: 400;
+    width: t.preferred-width;
+    height: t.preferred-height;
+    mouse-cursor: link ? pointer : default;
+    t := Text { text: root.text; font-size: root.font-size; font-weight: root.font-weight; color: root.link && root.has-hover ? Theme.ink-hi : root.color; }
+    if root.link && root.has-hover: Rectangle { y: t.height - 2px; height: 1px; background: t.color; }
+}
+
+component SleepMenu inherits PopupWindow {
+    width: 220px;
+    close-policy: close-on-click-outside;
+    MenuFrame {
+        for m in [15, 30, 45, 60]: MenuItem { icon: Icons.moon; text: T.n("common.minutes", m); clicked => { Player.sleep(m); root.close(); } }
+        MenuItem { icon: Icons.moon; text: T.tr("player.sleepEnd"); clicked => { Player.sleep(0); root.close(); } }
+        if Player.sleep-on: MenuItem { icon: Icons.x; danger: true; text: T.tr("player.sleepOff"); clicked => { Player.sleep(-1); root.close(); } }
+    }
+}
+
+// Full-window player: big art over its own blurred colours, where the
+// queue came from, transport, sleep timer and the queue.
+export component NowPlaying inherits Rectangle {
+    background: @linear-gradient(180deg, #1d0b33 0%, #0d0420 70%);
+    clip: true;
+    TouchArea { scroll-event(e) => { reject } }
+    // ~ `filter: blur(70px)`: the art shrunk to a few pixels, smoothly
+    // stretched back; faded under a dark wash.
+    Image {
+        x: -root.width * 0.1; y: -root.height * 0.1;
+        width: root.width * 1.2; height: root.height * 1.2;
+        source: Player.cover == "" ? @image-url("") : Covers.get(Player.cover, 0, Covers.rev);
+        image-fit: fill;
+        opacity: 0.45;
+    }
+    Rectangle { background: @linear-gradient(180deg, #0d042033 0%, #0d0420d9 70%); }
+
+    property <bool> wide: Theme.lg;
+    property <length> pad: Theme.sm ? 32px : 20px;
+    property <length> art-w: min(480px, (wide ? min(root.width, 1152px) - 2 * pad - 384px - 32px : root.width - 2 * pad));
+
+    header := HorizontalLayout {
+        y: 0; height: 56px;
+        padding-left: Theme.sm ? 24px : 12px; padding-right: self.padding-left; padding-top: 8px;
+        spacing: 8px;
+        TransportButton { y: (parent.height - self.height) / 2 + 4px; icon: Icons.x; icon-size: 24px; clicked => { Player.open-now(false); } }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            if Player.context != "": Text { text: T.tr("player.playingFrom"); font-size: 12px; font-weight: 500; color: Theme.ink-lo; horizontal-alignment: center; }
+            if Player.context != "": HorizontalLayout {
+                alignment: center;
+                LinkText {
+                    text: Player.context; link: Player.context-link;
+                    font-size: 14px; font-weight: 600; color: Theme.ink-hi;
+                    clicked => { if Player.context-link { Player.go-context(); } }
+                }
+            }
+        }
+        Rectangle { width: 40px; }
+    }
+
+    flick := Flickable {
+        y: header.height;
+        height: root.height - header.height;
+        content-height: body.preferred-height;
+        body := HorizontalLayout {
+            x: max(0px, (root.width - 1152px) / 2);
+            width: min(root.width, 1152px);
+            padding-left: root.pad; padding-right: root.pad; padding-bottom: 24px;
+            padding-top: root.wide ? 24px : 0px;
+            spacing: 32px;
+            alignment: center;
+            VerticalLayout {
+                width: root.wide ? min(root.width, 1152px) - 2 * root.pad - 384px - 32px : min(root.width, 1152px) - 2 * root.pad;
+                alignment: start;
+                spacing: 0;
+                HorizontalLayout {
+                    alignment: center;
+                    VerticalLayout {
+                        width: root.art-w;
+                        padding-top: 8px;
+                        art := Rectangle {
+                            width: root.art-w; height: root.art-w;
+                            border-radius: 6px;
+                            background: Theme.page-mid;
+                            drop-shadow-blur: 60px; drop-shadow-offset-y: 24px; drop-shadow-color: #00000099;
+                            Cover { url: Player.cover; px: 480; radius: 6px; }
+                        }
+                        Rectangle { height: 28px; }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            VerticalLayout {
+                                horizontal-stretch: 1; min-width: 0;
+                                Text { text: Player.title; font-size: Theme.sm ? 27px : 24px; font-weight: 700; color: Theme.ink-hi; overflow: elide; }
+                                HorizontalLayout {
+                                    alignment: start;
+                                    LinkText { text: Player.artist; link: !Player.remote; clicked => { if !Player.remote { Player.go-artist(); } } }
+                                    if Player.album != "": Text { text: " · "; font-size: 16px; color: Theme.ink-mid; }
+                                    if Player.album != "": LinkText { text: Player.album; clicked => { Player.go-album(); } }
+                                    if Player.year != "": Text { text: " · " + Player.year; font-size: 16px; color: Theme.ink-mid; }
+                                }
+                            }
+                            if !Player.remote: Rectangle {
+                                width: 44px; height: 44px; y: (parent.height - self.height) / 2;
+                                border-radius: 2px;
+                                background: lt.has-hover ? Theme.violet.with-alpha(0.15) : transparent;
+                                Icon { source: Player.liked ? Icons.heart-filled : Icons.heart; size: 22px; tint: Player.liked ? Theme.hot : lt.has-hover ? Theme.ink-hi : Theme.ink-lo; }
+                                lt := TouchArea { mouse-cursor: pointer; clicked => { Player.like(); } }
+                            }
+                        }
+                        Rectangle { height: 20px; }
+                        Scrubber { }
+                        Rectangle { height: 16px; }
+                        Transport { big: true; }
+                        Rectangle { height: 28px; }
+                        HorizontalLayout {
+                            spacing: 16px;
+                            sleep := Rectangle {
+                                height: 40px;
+                                width: sl.preferred-width;
+                                border-radius: 2px;
+                                sl := HorizontalLayout {
+                                    padding-left: 8px; padding-right: 8px; spacing: 8px;
+                                    Icon { y: (parent.height - 18px) / 2; source: Icons.moon; size: 18px; tint: Player.sleep-on ? Theme.cool : st.has-hover ? Theme.ink-hi : Theme.ink-lo; }
+                                    if Player.sleep-on: Text { text: Player.sleep-text; font-family: Theme.pixel; font-size: 18px; color: Theme.cool; vertical-alignment: center; }
+                                }
+                                st := TouchArea { mouse-cursor: pointer; clicked => { menu.show(); } }
+                                menu := SleepMenu { x: 0; y: parent.height + 6px; }
+                            }
+                            Rectangle { horizontal-stretch: 1; }
+                            VolumeControl { width: 176px; }
+                        }
+                    }
+                }
+                if !root.wide: Rectangle { height: 32px; }
+                if !root.wide: Rectangle {
+                    height: 480px;
+                    border-radius: 6px;
+                    background: #0d042073;
+                    VerticalLayout { padding: 12px; QueueList { } }
+                }
+            }
+            if root.wide: Rectangle {
+                width: 384px;
+                height: root.height - 128px;
+                border-radius: 6px;
+                background: #0d042073;
+                VerticalLayout { padding: 12px; QueueList { } }
+            }
+        }
+    }
+    ScrollBar {
+        x: root.width - self.width;
+        y: flick.y;
+        height: flick.height;
+        content-y <=> flick.content-y;
+        content-height: flick.content-height;
+        visible-height: flick.height;
+    }
+}

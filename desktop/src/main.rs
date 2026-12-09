@@ -9,6 +9,7 @@ mod i18n;
 mod lists;
 mod model;
 mod pages;
+mod player;
 mod settings;
 
 slint::include_modules!();
@@ -39,6 +40,13 @@ fn main() {
         }
     }
     let ui = AppWindow::new().expect("window");
-    let _app = app::App::start(&ui);
+    let app = app::App::start(&ui);
+    // The OS media controls want the window up (Windows needs its handle).
+    let weak = std::rc::Rc::downgrade(&app);
+    slint::Timer::single_shot(std::time::Duration::from_millis(200), move || {
+        if let Some(app) = weak.upgrade() {
+            app.media_init();
+        }
+    });
     ui.run().expect("event loop");
 }

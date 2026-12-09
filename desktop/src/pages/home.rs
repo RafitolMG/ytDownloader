@@ -102,7 +102,6 @@ impl App {
 
             let api = self.api();
             self.fetch(async move { api.stats("days", 0).await }, {
-                let home = home.clone();
                 move |app, r| {
                     let Ok(s) = r else { return };
                     let ui = app.ui();

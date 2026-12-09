@@ -869,9 +869,12 @@ def is_audio_quality(format_code: str) -> bool:
     return format_code in _AUDIO_QUALITIES
 
 
-def get_audio_stream_url(url):
+def get_audio_stream_url(url, prefer=None):
     """
     Resolve a direct, ready-to-stream audio URL for a video without downloading.
+
+    `prefer="m4a"` keeps to AAC when the video has it (it nearly always does),
+    for players that can't decode Opus — the desktop app.
 
     Returns { 'url': <googlevideo direct url>, 'ext': <container>, 'duration': int|None }.
     Used to *preview* a track that isn't in the library yet — the backend proxies
@@ -897,6 +900,10 @@ def get_audio_stream_url(url):
         and f.get('acodec') not in (None, 'none')
         and f.get('vcodec') in (None, 'none')
     ]
+    if prefer == 'm4a':
+        aac = [f for f in audio if f.get('ext') == 'm4a' or str(f.get('acodec') or '').startswith('mp4a')]
+        if aac:
+            audio = aac
     audio.sort(key=lambda f: (f.get('abr') or f.get('tbr') or 0))
     # For a *preview* we don't need the top bitrate — pick the lowest format at
     # or above ~96kbps to save bandwidth (the user downloads for full quality);
