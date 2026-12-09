@@ -21,10 +21,10 @@ const SIZE: Record<Size, string> = {
 }
 
 const base =
-  'focus-vis inline-flex items-center justify-center whitespace-nowrap font-pixel uppercase tracking-widest border rounded-sm transition disabled:opacity-40 disabled:cursor-not-allowed select-none'
+  'focus-vis inline-flex items-center justify-center whitespace-nowrap font-pixel uppercase tracking-widest border rounded-sm transition disabled:cursor-not-allowed select-none'
 
-export function buttonClass(variant: Variant = 'secondary', size: Size = 'md', extra = '') {
-  return `${base} ${VARIANT[variant]} ${SIZE[size]} ${extra}`
+export function buttonClass(variant: Variant = 'secondary', size: Size = 'md', extra = '', dim = 'disabled:opacity-40') {
+  return `${base} ${VARIANT[variant]} ${SIZE[size]} ${dim} ${extra}`
 }
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
@@ -38,11 +38,13 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
   { variant = 'secondary', size = 'md', icon, busy, className = '', children, disabled, ...rest },
   ref,
 ) {
+  // A primary key that can't be pressed yet is unlit, not a faded pink block.
+  const unlit = variant === 'primary' && disabled && !busy
   return (
     <button
       ref={ref}
       type="button"
-      className={buttonClass(variant, size, className)}
+      className={unlit ? buttonClass('secondary', size, className, 'disabled:opacity-80') : buttonClass(variant, size, className, busy ? 'disabled:opacity-80' : undefined)}
       disabled={disabled || busy}
       aria-busy={busy || undefined}
       {...rest}

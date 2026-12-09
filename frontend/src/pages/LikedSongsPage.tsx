@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Heart, Search, X } from 'lucide-react'
+import { Heart, Search } from 'lucide-react'
 import { OfflineDownloadButton } from '@/features/offline/OfflineDownloadButton'
 import { OfflineFallback } from '@/features/offline/OfflineFallback'
 import { CollectionActions } from '@/features/tracks/CollectionBody'
@@ -9,6 +9,7 @@ import { VirtualTrackList } from '@/features/tracks/VirtualTrackList'
 import { libraryToPlaylistRow } from '@/shared/lib/libraryItem'
 import { useDebounced } from '@/shared/lib/useDebounced'
 import { useT } from '@/shared/i18n'
+import { FilterField } from '@/shared/ui/FilterField'
 import { ButtonLink } from '@/shared/ui/Button'
 import { EntityHeader } from '@/shared/ui/EntityHeader'
 import { withGlyphs } from '@/shared/ui/InlineGlyphs'
@@ -69,21 +70,7 @@ export default function LikedSongsPage() {
 
       {items.length > 0 && (
         <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center">
-          <label className="library-filter">
-            <Search className="size-4 shrink-0 text-ink-lo" />
-            <input
-              value={filter}
-              onChange={(e) => setFilter(e.target.value)}
-              placeholder={t('playlist.filter')}
-              aria-label={t('playlist.filter')}
-              className="min-w-0 flex-1 bg-transparent text-sm text-ink-hi placeholder:text-ink-lo outline-none"
-            />
-            {filter && (
-              <button type="button" onClick={() => setFilter('')} aria-label={t('search.clear')} className="text-ink-lo hover:text-ink-hi">
-                <X className="size-4" />
-              </button>
-            )}
-          </label>
+          <FilterField value={filter} onChange={setFilter} placeholder={t('playlist.filter')} label={t('playlist.filter')} />
           <Chips<Sort>
             label={t('library.sort')}
             value={sort}

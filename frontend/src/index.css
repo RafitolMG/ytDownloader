@@ -811,7 +811,7 @@ body::after {
   height: 2.5rem;
   align-items: center;
   justify-content: center;
-  border-radius: 999px;
+  border-radius: 2px;
   background: rgba(26, 10, 46, 0.95);
   border: 1px solid var(--color-border);
   color: var(--color-ink-hi);
@@ -915,7 +915,7 @@ body::after {
   justify-content: center;
   width: 2.5rem;
   height: 2.5rem;
-  border-radius: 999px;
+  border-radius: 2px;
   color: var(--color-ink-lo);
   transition: color 0.15s, opacity 0.15s, background-color 0.15s;
 }
@@ -1054,7 +1054,7 @@ svg.lucide {
   justify-content: center;
   width: 2.5rem;
   height: 2.5rem;
-  border-radius: 999px;
+  border-radius: 2px;
   color: var(--color-ink-mid);
   transition: color 0.15s, background-color 0.15s;
 }
@@ -1345,13 +1345,14 @@ svg.lucide {
   justify-content: center;
   width: 2.25rem;
   height: 2.25rem;
-  border-radius: 999px;
-  background: rgba(181, 55, 242, 0.18);
+  border: 1px solid var(--color-border);
+  border-radius: 2px;
   color: var(--color-ink-mid);
 }
 .target-option.is-on .target-option-icon {
-  background: var(--color-hot);
-  color: var(--color-page);
+  border-color: var(--color-hot);
+  color: var(--color-hot);
+  box-shadow: 0 0 12px rgba(255, 41, 117, 0.45);
 }
 .playlist-peek {
   border-top: 1px solid var(--color-border);
@@ -1457,43 +1458,57 @@ svg.lucide {
   background: rgba(36, 18, 64, 0.5);
   box-shadow: 0 0 0 1px rgba(181, 55, 242, 0.12) inset;
 }
-.job-status {
+/* Status readouts: an outlined word, lit like a deck key while it runs. */
+.job-status,
+.reason-tag,
+.radio-badge {
   display: inline-block;
   padding: 0 0.4rem;
+  border: 1px solid rgba(201, 168, 255, 0.3);
   border-radius: 2px;
   font-family: var(--font-pixel);
   font-size: 0.9375rem;
-  line-height: 1.25rem;
+  line-height: 1.125rem;
   text-transform: uppercase;
   letter-spacing: 0.08em;
   color: var(--color-ink-mid);
-  background: rgba(253, 244, 255, 0.08);
 }
 .job-status.is-running {
-  color: var(--color-page);
-  background: var(--color-cool);
-}
-.job-status.is-done {
   color: var(--color-cool);
-  background: rgba(0, 240, 255, 0.12);
+  border-color: var(--color-cool);
+  box-shadow: var(--shadow-glow-cool);
+  text-shadow: 0 0 6px rgba(0, 240, 255, 0.6);
+}
+.job-status.is-done,
+.reason-tag.is-discovery {
+  color: var(--color-cool);
+  border-color: rgba(0, 240, 255, 0.45);
 }
 .job-status.is-error,
 .job-status.is-interrupted {
-  color: var(--color-ink-hi);
-  background: rgba(255, 59, 92, 0.35);
+  color: var(--color-crit);
+  border-color: rgba(255, 120, 133, 0.5);
+}
+.reason-tag {
+  margin-left: 0.5rem;
+  font-size: 0.875rem;
+  line-height: 1rem;
+}
+.reason-tag.is-favorite {
+  color: var(--color-hot-ink);
+  border-color: rgba(255, 41, 117, 0.45);
 }
 .radio-badge {
   position: absolute;
   left: 0.5rem;
   bottom: 0.5rem;
   padding: 0.1rem 0.5rem;
-  border-radius: 2px;
-  background: var(--color-cool);
-  color: var(--color-page);
-  font-family: var(--font-pixel);
   font-size: 1rem;
-  text-transform: uppercase;
   letter-spacing: 0.15em;
+  color: var(--color-cool);
+  border-color: var(--color-cool);
+  background: rgba(13, 4, 32, 0.75);
+  text-shadow: 0 0 6px rgba(0, 240, 255, 0.6);
 }
 .deck-tag {
   display: inline-block;
@@ -1506,21 +1521,6 @@ svg.lucide {
   letter-spacing: 0.08em;
   color: var(--color-ink-mid);
   background: rgba(13, 4, 32, 0.6);
-}
-.reason-tag {
-  margin-left: 0.5rem;
-  padding: 0 0.35rem;
-  border-radius: 2px;
-  font-family: var(--font-pixel);
-  font-size: 0.875rem;
-  color: var(--color-ink-mid);
-  background: rgba(253, 244, 255, 0.08);
-}
-.reason-tag.is-favorite {
-  color: var(--color-hot-ink);
-}
-.reason-tag.is-discovery {
-  color: var(--color-cool);
 }
 .stats-panel {
   padding: 1rem 1rem 0.75rem;

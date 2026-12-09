@@ -177,7 +177,7 @@ export const en: Dict = {
   'capture.audio': 'Audio',
   'capture.start': 'Download',
   'capture.abort': 'Cancel',
-  'capture.done': 'Done',
+  'capture.done': 'Saved to your device',
   'capture.doneLibrary': "It's in your library",
   'capture.doneLibraryPlaylist': 'Playlist added to your library',
   'capture.openLiked': 'Open Liked Songs',
