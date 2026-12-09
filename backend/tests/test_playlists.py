@@ -1,14 +1,16 @@
 """Playlist covers and what an import carries over from the original list."""
 import base64
 import io
+import json
 import os
 import uuid
 
+import httpx
 import pytest
 from fastapi import HTTPException
 from PIL import Image
 
-from src import config, covers, db
+from src import config, covers, db, spotify
 from src.api import routes
 from src.auth import CurrentUser
 
@@ -170,3 +172,65 @@ def test_a_null_description_in_a_patch_clears_it():
     assert db.get_playlist(pid)["description"] == "from the original"
     routes.patch_playlist(pid, routes.PlaylistUpdate(description=None), user=OWNER)
     assert db.get_playlist(pid)["description"] is None
+
+
+# ── what an import carries over ───────────────────────────────────────────────
+
+def test_old_imports_move_their_source_out_of_the_description():
+    rows = {
+        "pl-legacy-yt": "Imported from https://www.youtube.com/playlist?list=PL123",
+        "pl-legacy-list": "Imported via track-list import",
+        "pl-legacy-own": "Imported from https://example.com and then edited by hand",
+        "pl-legacy-none": None,
+    }
+    for pid, description in rows.items():
+        db.create_playlist(playlist_id=pid, owner_id="u-legacy", name=pid, description=description)
+    with db._write() as conn:
+        db._migrate_playlist_source_url(conn)
+
+    got = {pid: (db.get_playlist(pid)["description"], db.get_playlist(pid)["source_url"]) for pid in rows}
+    assert got == {
+        "pl-legacy-yt": (None, "https://www.youtube.com/playlist?list=PL123"),
+        "pl-legacy-list": (None, None),
+        "pl-legacy-own": (rows["pl-legacy-own"], None),
+        "pl-legacy-none": (None, None),
+    }
+
+
+def _spotify_page(state: dict) -> str:
+    blob = base64.b64encode(json.dumps(state).encode()).decode()
+    return f'<html><script id="initialState" type="text/plain">{blob}</script></html>'
+
+
+def test_a_spotify_description_comes_back_as_plain_text(monkeypatch):
+    pid = "37i9dQZF1DXcBWIGoYBM5M"
+    state = {"entities": {"items": {f"spotify:playlist:{pid}": {
+        "description": 'Rock &amp; roll, see <a href="spotify:playlist:abc">the sequel</a>',
+    }}}}
+    monkeypatch.setattr(spotify.httpx, "get", lambda *a, **k: httpx.Response(200, text=_spotify_page(state)))
+    assert spotify.playlist_description(pid) == "Rock & roll, see the sequel"
+
+
+@pytest.mark.parametrize("response", [
+    httpx.Response(404, text="not found"),
+    httpx.Response(200, text="<html>no state here</html>"),
+    httpx.Response(200, text='<script id="initialState" type="text/plain">%%%</script>'),
+    httpx.Response(200, text=_spotify_page({"entities": {"items": {}}})),
+])
+def test_a_spotify_page_without_a_description_gives_none(monkeypatch, response):
+    monkeypatch.setattr(spotify.httpx, "get", lambda *a, **k: response)
+    assert spotify.playlist_description("37i9dQZF1DXcBWIGoYBM5M") is None
+
+
+def test_a_spotify_page_that_wont_load_gives_none(monkeypatch):
+    def boom(*a, **k):
+        raise httpx.ConnectError("offline")
+    monkeypatch.setattr(spotify.httpx, "get", boom)
+    assert spotify.playlist_description("37i9dQZF1DXcBWIGoYBM5M") is None
+
+
+def test_an_imported_description_fits_the_edit_form():
+    assert routes._imported_description("  ") is None
+    assert routes._imported_description(None) is None
+    assert routes._imported_description(" hi \n") == "hi"
+    assert len(routes._imported_description("x" * 5000)) == 2000

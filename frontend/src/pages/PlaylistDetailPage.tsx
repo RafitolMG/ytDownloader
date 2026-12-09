@@ -152,8 +152,12 @@ function Loaded({ playlist }: { playlist: PlaylistDetail }) {
         art={cover}
         kicker={`${t('entity.playlist')} · ${playlist.visibility === 'public' ? t('common.public') : t('common.private')}`}
         title={playlist.name}
-        description={playlist.description ? <PlaylistNote text={playlist.description} /> : undefined}
-        meta={[t('common.tracks', { n: order.length }), duration(order.map((x) => x.duration_sec))]}
+        description={playlist.description || undefined}
+        meta={[
+          t('common.tracks', { n: order.length }),
+          duration(order.map((x) => x.duration_sec)),
+          playlist.source_url && <SourceLink url={playlist.source_url} />,
+        ]}
         actions={
           <>
             {order.length > 0 && !reordering && (
@@ -528,23 +532,22 @@ const SOURCES: [RegExp, string][] = [
   [/(^|\.)spotify\.com$/, 'Spotify'],
 ]
 
-/** A playlist's description. Imports store "Imported from <url>": that one
- *  reads as where it came from, linked. */
-function PlaylistNote({ text }: { text: string | null | undefined }) {
+/** "Imported from YouTube", linked to the original playlist. */
+function SourceLink({ url }: { url: string }) {
   const t = useT()
-  const m = text?.match(/^Imported from (https?:\/\/\S+)$/)
-  if (!m) return text || null
-  let host = ''
+  let parsed: URL
   try {
-    host = new URL(m[1]).hostname.replace(/^www\./, '')
+    parsed = new URL(url)
   } catch {
-    return text
+    return null
   }
+  if (!/^https?:$/.test(parsed.protocol)) return null
+  const host = parsed.hostname.replace(/^www\./, '')
   const source = SOURCES.find(([re]) => re.test(host))?.[1] ?? host
   return (
     <>
       {t('playlist.importedFrom')}{' '}
-      <a href={m[1]} target="_blank" rel="noreferrer" className="focus-vis rounded-xs text-cool hover:underline">
+      <a href={url} target="_blank" rel="noreferrer" className="focus-vis rounded-xs text-cool hover:underline">
         {source}
       </a>
     </>

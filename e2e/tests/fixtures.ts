@@ -27,9 +27,9 @@ type World = {
   tracks: Track[]
   albums: { id: string; title: string; artist: string; year: number }[]
   videos: { id: string; title: string; channel: string; duration: number; slow?: boolean }[]
-  playlists: { id: string; title: string; channel: string; track_ids: string[] }[]
+  playlists: { id: string; title: string; channel: string; description?: string; track_ids: string[] }[]
   unavailable: string[]
-  spotify: { id: string; name: string; tracks: { title: string; artist: string }[] }[]
+  spotify: { id: string; name: string; description?: string; tracks: { title: string; artist: string }[] }[]
   seed: {
     dev_user: string
     liked: string[]

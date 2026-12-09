@@ -1026,8 +1026,9 @@ def start_playlist_download(
                         playlist_id=pid,
                         owner_id=user.user_id,
                         name=playlist_title or "YouTube import",
-                        description=f"Imported from {body.url}",
+                        description=_imported_description(info.get('description')),
                         visibility="private",
+                        source_url=body.url,
                     )
                     mirrored_playlist_id = pid
                 return mirrored_playlist_id
@@ -1280,6 +1281,15 @@ class TrackImportRequest(BaseModel):
     # `spotify.from_text` parses the whole string in memory before
     # MAX_IMPORT_TRACKS ever trims the result.
     source: str = Field(max_length=config.MAX_IMPORT_SOURCE_CHARS)
+    # The playlist's name. Optional: a Spotify link brings its own, and a CSV
+    # gets its file name from the client.
+    name: str | None = Field(default=None, max_length=200)
+
+
+def _imported_description(text: str | None) -> str | None:
+    """The original playlist's description, trimmed to what the edit form takes."""
+    text = (text or "").strip()
+    return text[:2000] or None
 
 
 @app.post("/api/import/tracklist")
@@ -1317,11 +1327,12 @@ def start_tracklist_import(
 
             tracks, _capped = _cap_import_tracks(wl.tracks)
             total = len(tracks)
+            name = (body.name or "").strip() or wl.name or "Imported list"
             db.set_metadata(
-                job_id, playlist_title=wl.name, playlist_count=total, thumbnail_url=None,
+                job_id, playlist_title=name, playlist_count=total, thumbnail_url=None,
             )
             progress_queue.put({
-                "type": "metadata", "title": wl.name, "count": total, "capped": wl.capped or _capped,
+                "type": "metadata", "title": name, "count": total, "capped": wl.capped or _capped,
             })
             if not tracks:
                 raise RuntimeError("No tracks found to import.")
@@ -1338,9 +1349,10 @@ def start_tracklist_import(
                     db.create_playlist(
                         playlist_id=pid,
                         owner_id=user.user_id,
-                        name=wl.name or "Imported list",
-                        description="Imported via track-list import",
+                        name=name,
+                        description=_imported_description(wl.description),
                         visibility="private",
+                        source_url=wl.source_url,
                     )
                     mirrored_playlist_id = pid
                 return mirrored_playlist_id
@@ -1369,7 +1381,7 @@ def start_tracklist_import(
                 if existing and os.path.isfile(existing['file_path']):
                     db.link_owner(
                         owner_id=user.user_id, video_id=video_id, codec=codec,
-                        bitrate=bitrate, source_playlist_title=wl.name,
+                        bitrate=bitrate, source_playlist_title=name,
                     )
                     db.add_track_to_playlist(ensure_mirrored_playlist(), video_id, codec, bitrate)
                     reused += 1
@@ -1404,7 +1416,7 @@ def start_tracklist_import(
                     )
                     db.link_owner(
                         owner_id=user.user_id, video_id=video_id, codec=codec,
-                        bitrate=bitrate, source_playlist_title=wl.name,
+                        bitrate=bitrate, source_playlist_title=name,
                     )
                     db.add_track_to_playlist(ensure_mirrored_playlist(), video_id, codec, bitrate)
                     _defer_sha256(video_id, codec, bitrate, dest_path)
@@ -2854,7 +2866,9 @@ def retry_job(
                 status_code=409,
                 detail="this import can't be retried — paste the list again",
             )
-        return start_tracklist_import(TrackImportRequest(source=source), user=user)
+        # A pasted list's name came from the client; a Spotify link reads its own again.
+        name = None if spotify.looks_like_playlist_link(source) else row.get("playlist_title")
+        return start_tracklist_import(TrackImportRequest(source=source, name=name), user=user)
 
     if row["is_playlist"]:
         return start_playlist_download(

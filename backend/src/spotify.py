@@ -6,14 +6,17 @@ Music (`ytmusic.search_match`) and downloads it; Spotify itself serves no audio.
 No Spotify credentials needed:
   - A public playlist's tracks are read from the embed player's bootstrap JSON
     (open.spotify.com/embed/playlist/{id}). That endpoint caps at the first
-    ~100 tracks, so bigger imports should paste a list/CSV instead.
+    ~100 tracks, so bigger imports should paste a list/CSV instead. The embed
+    has no description; the playlist's public page does.
   - A pasted list is parsed as either an Exportify-style CSV (Track Name /
     Artist Name(s) / Duration columns) or plain "Artist - Title" lines —
     unlimited length.
 """
 from __future__ import annotations
 
+import base64
 import csv
+import html
 import io
 import json
 import logging
@@ -30,6 +33,8 @@ _PLAYLIST_RE = re.compile(r"(?:playlist[/:])([A-Za-z0-9]{22})")
 _NEXT_DATA_RE = re.compile(
     r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', re.S
 )
+_INITIAL_STATE_RE = re.compile(r'<script id="initialState" type="text/plain">([^<]+)</script>')
+_TAG_RE = re.compile(r"<[^>]+>")
 # Common "Artist - Title" separators (hyphen, en/em dash).
 _LINE_SEP_RE = re.compile(r"\s+[-–—]\s+")
 
@@ -50,6 +55,8 @@ class WishList:
     name: str
     tracks: list[WantedTrack]
     capped: bool          # True when a playlist had more than we could read
+    description: str | None = None
+    source_url: str | None = None
 
 
 def parse_playlist_id(url_or_id: str) -> str | None:
@@ -138,7 +145,37 @@ def from_spotify_url(url_or_id: str) -> WishList:
         )
     if not tracks:
         raise TrackListError("That playlist looks empty or private")
-    return WishList(name=name, tracks=tracks, capped=len(tracks) >= EMBED_TRACK_CAP)
+    return WishList(
+        name=name,
+        tracks=tracks,
+        capped=len(tracks) >= EMBED_TRACK_CAP,
+        description=playlist_description(pid),
+        source_url=f"https://open.spotify.com/playlist/{pid}",
+    )
+
+
+def playlist_description(pid: str) -> str | None:
+    """The description its owner wrote, read from the playlist's public page
+    (base64 JSON in `initialState`). Best effort: None on any failure."""
+    try:
+        r = httpx.get(
+            f"https://open.spotify.com/playlist/{pid}",
+            headers={"User-Agent": "Mozilla/5.0"},
+            timeout=10,
+            follow_redirects=True,
+        )
+        m = _INITIAL_STATE_RE.search(r.text) if r.status_code == 200 else None
+        if not m:
+            return None
+        state = json.loads(base64.b64decode(m.group(1)))
+        raw = state["entities"]["items"][f"spotify:playlist:{pid}"].get("description")
+    except (httpx.HTTPError, ValueError, LookupError, TypeError, AttributeError) as e:
+        log.info("spotify description for %s unavailable: %s", pid, e)
+        return None
+    if not isinstance(raw, str):
+        return None
+    # Descriptions can link other playlists (<a href=spotify:…>) and escape quotes.
+    return html.unescape(_TAG_RE.sub("", raw)).strip() or None
 
 
 # ── Pasted list / CSV ─────────────────────────────────────────────────────────

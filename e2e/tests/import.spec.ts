@@ -16,6 +16,17 @@ async function openImport(page: Page) {
   await expect(page.getByRole('heading', { name: 'Import', level: 1 })).toBeVisible()
 }
 
+/** The playlist an import made: its name, the original's description, and where it came from. */
+async function expectImportedPlaylist(page: Page, name: string, description: string | null, source: { name: string; href: string } | null) {
+  await page.goto('/library')
+  await page.getByRole('main').getByRole('link', { name: new RegExp(`^Private ${name} \\d+ songs?$`) }).click()
+  const header = page.getByRole('main').locator('header')
+  await expect(header.getByRole('heading', { name, level: 1 })).toBeVisible()
+  if (description) await expect(header.getByText(description, { exact: true })).toBeVisible()
+  if (source) await expect(header.getByRole('link', { name: source.name })).toHaveAttribute('href', source.href)
+  else await expect(header.getByText('Imported from')).toHaveCount(0)
+}
+
 /** The import's "Open Liked" link, then the songs in a freshly loaded Liked
  *  Songs (following the link in-app has its own test below). */
 async function expectLiked(page: Page, titles: string[]) {
@@ -47,6 +58,32 @@ test('import a public Spotify playlist', async ({ page }) => {
   await expectLiked(page, ['Verano Eterno', 'Late Bus Home', 'Paper Lanterns'])
 })
 
+test("the playlist takes the Spotify playlist's name and description", async ({ page }) => {
+  const sp = world.spotify[0]
+  await openImport(page)
+  await source(page).fill(`https://open.spotify.com/playlist/${sp.id}`)
+  await importButton(page).click()
+  await expect(complete(page)).toBeVisible()
+  // Spotify links other playlists and escapes "&" in descriptions; only the text is kept.
+  await expectImportedPlaylist(page, sp.name, 'Songs for a slow Saturday & friends', {
+    name: 'Spotify',
+    href: `https://open.spotify.com/playlist/${sp.id}`,
+  })
+})
+
+test('a name typed in replaces the one from Spotify', async ({ page }) => {
+  const sp = world.spotify[0]
+  await openImport(page)
+  await source(page).fill(`https://open.spotify.com/playlist/${sp.id}`)
+  await page.getByRole('textbox', { name: 'Playlist name' }).fill('Saturday')
+  await importButton(page).click()
+  await expect(complete(page)).toBeVisible()
+  await expectImportedPlaylist(page, 'Saturday', 'Songs for a slow Saturday & friends', {
+    name: 'Spotify',
+    href: `https://open.spotify.com/playlist/${sp.id}`,
+  })
+})
+
 test('import a pasted "Artist - Title" list @mobile', async ({ page }) => {
   await openImport(page)
   await source(page).fill('Glass Harbor - Driftwood\nNeon Drive 84 - Chrome Horizon\n')
@@ -64,16 +101,19 @@ test('import a pasted "Artist - Title" list @mobile', async ({ page }) => {
 test('upload a CSV tracklist', async ({ page }) => {
   await openImport(page)
   await page.getByLabel('Upload CSV').setInputFiles({
-    name: 'tracks.csv',
+    name: 'late_night_jazz.csv',
     mimeType: 'text/csv',
     buffer: Buffer.from("artist,title\nThe Blue Lantern Trio,Midnight at Mabel's\nSolenne,Signal Lost\n"),
   })
   await expect(source(page)).toHaveValue(/Midnight at Mabel's/)
+  // Exportify names the file after the playlist.
+  await expect(page.getByRole('textbox', { name: 'Playlist name' })).toHaveValue('Late night jazz')
   await importButton(page).click()
   await expect(complete(page)).toBeVisible()
   await expect(count(page, '2 new')).toBeVisible()
 
   await expectLiked(page, ["Midnight at Mabel's", 'Signal Lost'])
+  await expectImportedPlaylist(page, 'Late night jazz', null, null)
 })
 
 test('an import that finishes before the progress socket connects still shows its result', async ({ page, apiURL }) => {

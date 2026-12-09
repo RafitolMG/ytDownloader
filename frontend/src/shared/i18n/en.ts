@@ -448,6 +448,8 @@ export const en: Dict = {
   'import.placeholder': 'https://open.spotify.com/playlist/…\n\n…or a list, one per line:\nQuevedo - Columbia\nRosalía - Despechá',
   'import.limits': 'Spotify link: up to 100 songs. List or Exportify CSV: no limit.',
   'import.uploadCsv': 'Upload CSV',
+  'import.nameLabel': 'Playlist name',
+  'import.namePlaceholder': "The original playlist's",
   'import.start': 'Import',
   'import.importing': 'Importing…',
   'import.failed': 'Import failed',

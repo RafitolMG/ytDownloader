@@ -20,6 +20,7 @@ export default function ImportPage() {
   const t = useT()
 
   const [source, setSource] = useState('')
+  const [name, setName] = useState('')
   const [phase, setPhase] = useState<Phase>('idle')
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
 
@@ -145,13 +146,13 @@ export default function ImportPage() {
     reset()
     setPhase('running')
     try {
-      const { job_id } = await api.importTracklist(source.trim())
+      const { job_id } = await api.importTracklist(source.trim(), name.trim())
       subscribe(job_id)
     } catch (e) {
       setErrorMsg(e instanceof ApiError ? e.message : String(e))
       setPhase('error')
     }
-  }, [source, phase, subscribe])
+  }, [source, name, phase, subscribe])
 
   const onFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
@@ -160,6 +161,7 @@ export default function ImportPage() {
     const reader = new FileReader()
     reader.onload = () => setSource(String(reader.result ?? ''))
     reader.readAsText(file)
+    setName(nameFromFile(file.name))
   }
 
   const running = phase === 'running'
@@ -184,6 +186,18 @@ export default function ImportPage() {
           className="input !h-auto min-h-[9rem] w-full resize-y !rounded-md py-3 font-pixel text-lg leading-snug disabled:opacity-60"
         />
         <p className="mt-2 text-sm text-ink-lo">{t('import.limits')}</p>
+        <label htmlFor="import-name" className="field-label mt-4 block">
+          {t('import.nameLabel')}
+        </label>
+        <input
+          id="import-name"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          disabled={running}
+          maxLength={200}
+          placeholder={t('import.namePlaceholder')}
+          className="input w-full disabled:opacity-60"
+        />
         <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
           <label className={`${running ? 'pointer-events-none opacity-40' : ''}`}>
             <span className="sr-only">{t('import.uploadCsv')}</span>
@@ -257,4 +271,11 @@ export default function ImportPage() {
       )}
     </div>
   )
+}
+
+/** Exportify names its files after the playlist, lowercased and with `_` for
+ *  spaces: "late_night_drive.csv" → "Late night drive". */
+function nameFromFile(file: string): string {
+  const base = file.replace(/\.[^.]+$/, '').replace(/_+/g, ' ').trim()
+  return base.charAt(0).toUpperCase() + base.slice(1)
 }

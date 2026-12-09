@@ -215,6 +215,7 @@ CREATE TABLE IF NOT EXISTS playlists (
     description  TEXT,
     visibility   TEXT NOT NULL DEFAULT 'private',  -- 'public' | 'private'
     cover_url    TEXT,
+    source_url   TEXT,                             -- where an import came from
     created_at   TEXT NOT NULL,
     updated_at   TEXT NOT NULL
 );
@@ -408,6 +409,27 @@ def _migrate_artists(conn: sqlite3.Connection) -> None:
     )
 
 
+def _migrate_playlist_source_url(conn: sqlite3.Connection) -> None:
+    # Imports wrote "Imported from <url>" as the description. The description
+    # now holds the original playlist's own, and the link gets its column.
+    cols = {row["name"] for row in conn.execute("PRAGMA table_info(playlists)")}
+    if "source_url" not in cols:
+        conn.execute("ALTER TABLE playlists ADD COLUMN source_url TEXT")
+    conn.execute(
+        """
+        UPDATE playlists
+           SET source_url = substr(description, 15), description = NULL
+         WHERE source_url IS NULL
+           AND description GLOB 'Imported from http*'
+           AND instr(substr(description, 15), ' ') = 0
+           AND instr(description, char(10)) = 0
+        """
+    )
+    conn.execute(
+        "UPDATE playlists SET description = NULL WHERE description = 'Imported via track-list import'"
+    )
+
+
 # (version, migration_fn) in apply order. Bump past `current` runs only the new ones.
 _MIGRATIONS: list[tuple[int, Any]] = [
     (1, _migrate_jobs_owner_id),
@@ -419,6 +441,7 @@ _MIGRATIONS: list[tuple[int, Any]] = [
     (7, _migrate_ytm_cache),
     (8, _migrate_ytm_sync),
     (9, _migrate_artists),
+    (10, _migrate_playlist_source_url),
 ]
 
 
@@ -1300,6 +1323,7 @@ def create_playlist(
     name: str,
     description: str | None = None,
     visibility: str = PLAYLIST_PRIVATE,
+    source_url: str | None = None,
 ) -> None:
     if visibility not in _VISIBILITIES:
         visibility = PLAYLIST_PRIVATE
@@ -1309,10 +1333,10 @@ def create_playlist(
             """
             INSERT INTO playlists (
                 id, owner_id, name, description, visibility,
-                cover_url, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, NULL, ?, ?)
+                cover_url, source_url, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?)
             """,
-            (playlist_id, owner_id, name, description, visibility, now, now),
+            (playlist_id, owner_id, name, description, visibility, source_url, now, now),
         )
 
 
@@ -1417,7 +1441,7 @@ def list_playlists(
     rows = conn.execute(
         f"""
         SELECT p.id, p.owner_id, p.name, p.description, p.visibility,
-               p.cover_url, p.created_at, p.updated_at,
+               p.cover_url, p.source_url, p.created_at, p.updated_at,
                (SELECT COUNT(*) FROM playlist_tracks pt WHERE pt.playlist_id = p.id) AS track_count,
                (p.owner_id = ?) AS is_owner
           FROM playlists p

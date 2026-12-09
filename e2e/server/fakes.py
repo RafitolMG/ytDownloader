@@ -12,6 +12,7 @@ runs for real on top of these.
 """
 from __future__ import annotations
 
+import base64
 import html
 import json
 import logging
@@ -137,9 +138,9 @@ def _video_info(video_id: str) -> dict:
 
 
 def _playlist_info(pl_id: str, title: str, entries: list[dict], *, channel: str | None = None,
-                   playlist_count: int | None = None) -> dict:
+                   playlist_count: int | None = None, description: str | None = None) -> dict:
     return {
-        "_type": "playlist", "id": pl_id, "title": title, "uploader": channel,
+        "_type": "playlist", "id": pl_id, "title": title, "description": description or "", "uploader": channel,
         "channel": channel, "webpage_url": f"https://www.youtube.com/playlist?list={pl_id}",
         "playlist_count": playlist_count if playlist_count is not None else len(entries),
         "thumbnails": _thumbs(entries[0]["id"]) if entries else [], "entries": entries,
@@ -210,7 +211,8 @@ def resolve_url(url: str, params: dict) -> dict:
         if list_id in W.PLAYLIST_BY_ID:
             pl = W.PLAYLIST_BY_ID[list_id]
             entries = [_flat_entry(W.TRACK_BY_ID[t]) for t in pl["track_ids"]]
-            return _playlist_info(list_id, pl["title"], _slice(entries, params), channel=pl["channel"])
+            return _playlist_info(list_id, pl["title"], _slice(entries, params), channel=pl["channel"],
+                                  description=pl.get("description"))
         if list_id in W.ALBUM_BY_ID:
             album = W.ALBUM_BY_ID[list_id]
             entries = [_flat_entry(t) for t in W.album_tracks(list_id)]
@@ -727,10 +729,18 @@ def _suggest(request: httpx.Request) -> httpx.Response:
 
 
 def _spotify(request: httpx.Request) -> httpx.Response:
-    m = re.match(r"/embed/playlist/([A-Za-z0-9]{22})", request.url.path)
-    pl = next((p for p in W.SPOTIFY if m and p["id"] == m.group(1)), None)
+    m = re.match(r"/(embed/)?playlist/([A-Za-z0-9]{22})", request.url.path)
+    pl = next((p for p in W.SPOTIFY if m and p["id"] == m.group(2)), None)
     if pl is None:
         return httpx.Response(404, text="not found", request=request)
+    if not m.group(1):
+        # The public page: its description lives in base64 JSON.
+        state = {"entities": {"items": {f"spotify:playlist:{pl['id']}": {
+            "name": pl["name"], "description": pl.get("description", ""),
+        }}}}
+        page = ('<html><head><script id="initialState" type="text/plain">'
+                + base64.b64encode(json.dumps(state).encode()).decode() + "</script></head></html>")
+        return httpx.Response(200, text=page, headers={"content-type": "text/html"}, request=request)
     data = {"props": {"pageProps": {"state": {"data": {"entity": {
         "name": pl["name"],
         "trackList": [{"title": t["title"], "subtitle": t["artist"], "duration": t["duration_ms"]}

@@ -460,6 +460,8 @@ export const es = {
   'import.placeholder': 'https://open.spotify.com/playlist/…\n\n…o una lista, una por línea:\nQuevedo - Columbia\nRosalía - Despechá',
   'import.limits': 'Enlace de Spotify: hasta 100 canciones. Lista o CSV de Exportify: sin límite.',
   'import.uploadCsv': 'Subir CSV',
+  'import.nameLabel': 'Nombre de la playlist',
+  'import.namePlaceholder': 'El de la playlist original',
   'import.start': 'Importar',
   'import.importing': 'Importando…',
   'import.failed': 'No se pudo importar',
