@@ -100,5 +100,5 @@ Screens of `frontend/src/pages` and the shell; tick when the native one matches.
 - [x] Explore playlist
 - [x] Import
 - [ ] Stats
-- [ ] Settings
+- [x] Settings
 - [ ] Admin

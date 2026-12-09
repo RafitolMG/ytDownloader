@@ -26,6 +26,10 @@ export global Nav {
     in property <bool> can-back;
     // debug builds: scroll the page this far down (YTDL_DO scroll:N)
     in property <length> debug-scroll;
+    // the keyboard shortcuts sheet
+    in-out property <bool> shortcuts-open;
+    // bumped to put the caret in the search box
+    in-out property <int> search-focus;
     callback go(/* page */ string, /* arg */ string);
     callback back();
 }

@@ -1,0 +1,155 @@
+import { Theme } from "../theme.slint";
+import { T } from "../i18n.slint";
+import { Icons } from "../icons.slint";
+import { Nav, Session } from "../state.slint";
+import { Button, Variant, Chip } from "../widgets/base.slint";
+import { Page, PageTitle } from "../widgets/page.slint";
+import { Avatar } from "../shell.slint";
+
+export global Prefs {
+    in property <string> lang-pref: "auto";
+    in property <string> server;
+    in property <string> version;
+    // YouTube Music sync (admins)
+    in property <bool> ytm-shown;
+    in property <bool> ytm-available;
+    in property <bool> ytm-enabled;
+    in property <bool> ytm-busy;
+    in property <bool> ytm-running;
+    in property <string> ytm-hint;
+    in property <string> ytm-last-run;
+    in property <string> ytm-added;
+    in property <string> ytm-error;
+    callback set-ytm(bool);
+    callback run-ytm();
+}
+
+// .settings-card with its .settings-heading
+component Card inherits Rectangle {
+    in property <string> title;
+    border-radius: 6px;
+    background: #24124099;
+    border-width: 1px;
+    border-color: #b537f226;
+    height: col.preferred-height;
+    col := VerticalLayout {
+        padding: 20px;
+        Text { height: 27px; vertical-alignment: center; text: root.title; font-size: 18px; font-weight: 700; letter-spacing: -0.18px; color: Theme.ink-hi; }
+        Rectangle { height: 14px; }
+        @children
+    }
+}
+
+// text-sm leading-relaxed: 22.75px lines
+component Hint inherits Text {
+    font-size: 14px;
+    color: Theme.ink-mid;
+    wrap: word-wrap;
+    line-height-factor: 22.75 / (1.21 * 14);
+}
+
+// A label and its value, on a hairline
+component Row inherits Rectangle {
+    in property <string> label;
+    in property <string> value;
+    in property <bool> last;
+    height: 45px;
+    HorizontalLayout {
+        spacing: 12px;
+        // both sit on one baseline, the value's 28px line sets the height
+        Text { y: 15px; height: 17px; vertical-alignment: center; text: root.label; font-size: 14px; color: Theme.ink-lo; horizontal-stretch: 1; }
+        Text { y: 8px; height: 28px; vertical-alignment: center; text: root.value; font-family: Theme.pixel; font-size: 18px; color: Theme.ink-hi; overflow: elide; horizontal-alignment: right; }
+    }
+    if !root.last: Rectangle { y: parent.height - 1px; height: 1px; background: #b537f224; }
+}
+
+export component SettingsPage inherits Page {
+    HorizontalLayout {
+        alignment: start;
+        VerticalLayout {
+            width: min(672px, parent.width);
+            spacing: 16px;
+            VerticalLayout {
+                padding-bottom: 8px;
+                PageTitle { text: T.tr("settings.title"); }
+            }
+            Card {
+                title: T.tr("settings.account");
+                HorizontalLayout {
+                    spacing: 16px;
+                    HorizontalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 12px;
+                        alignment: start;
+                        Avatar { name: Session.initial; size: 56px; }
+                        VerticalLayout {
+                            alignment: center;
+                            Text {
+                                height: 30px; vertical-alignment: center;
+                                text: Session.username; font-family: Theme.pixel; font-size: 30px; color: Theme.cool; overflow: elide;
+                            }
+                            if Session.admin: Text {
+                                height: 20px; vertical-alignment: center;
+                                text: T.tr("account.role.admin").to-uppercase(); font-family: Theme.pixel; font-size: 16px; letter-spacing: 1.6px; color: Theme.hot-ink;
+                            }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Button { text: T.tr("nav.logout"); icon: Icons.log-out; variant: Variant.danger; clicked => { Session.logout(); } }
+                    }
+                }
+            }
+            Card {
+                title: T.tr("settings.language");
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    Chip { text: T.tr("settings.languageAuto"); on: Prefs.lang-pref == "auto"; clicked => { Session.set-lang("auto"); } }
+                    Chip { text: "Español"; on: Prefs.lang-pref == "es"; clicked => { Session.set-lang("es"); } }
+                    Chip { text: "English"; on: Prefs.lang-pref == "en"; clicked => { Session.set-lang("en"); } }
+                }
+            }
+            Card {
+                title: T.tr("settings.playback");
+                Hint { text: T.tr("settings.playbackHint"); }
+                Rectangle { height: 16px; }
+                HorizontalLayout {
+                    alignment: start;
+                    Button { text: T.tr("settings.shortcuts"); icon: Icons.keyboard; clicked => { Nav.shortcuts-open = true; } }
+                }
+            }
+            if Prefs.ytm-shown: Card {
+                title: T.tr("settings.ytm");
+                Hint { text: Prefs.ytm-hint; }
+                Rectangle { height: 16px; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    opacity: Prefs.ytm-available ? 1 : 0.4;
+                    Chip { text: T.tr("settings.off"); on: !Prefs.ytm-enabled; clicked => { if Prefs.ytm-available && !Prefs.ytm-busy { Prefs.set-ytm(false); } } }
+                    Chip { text: T.tr("settings.on"); on: Prefs.ytm-enabled; clicked => { if Prefs.ytm-available && !Prefs.ytm-busy { Prefs.set-ytm(true); } } }
+                }
+                if Prefs.ytm-enabled: VerticalLayout {
+                    padding-top: 16px;
+                    Row { label: T.tr("settings.ytmLastRun"); value: Prefs.ytm-last-run; }
+                    Row { label: T.tr("settings.ytmAdded"); value: Prefs.ytm-added; last: true; }
+                    if Prefs.ytm-error != "": VerticalLayout {
+                        padding-top: 8px;
+                        Hint { text: Prefs.ytm-error; color: Theme.crit; line-height-factor: 20 / (1.21 * 14); }
+                    }
+                    Rectangle { height: 16px; }
+                    HorizontalLayout {
+                        alignment: start;
+                        Button { text: T.tr("settings.ytmRunNow"); icon: Icons.refresh-cw; busy: Prefs.ytm-running; enabled: !Prefs.ytm-busy; clicked => { Prefs.run-ytm(); } }
+                    }
+                }
+            }
+            Card {
+                title: T.tr("settings.app");
+                Row { label: T.tr("settings.backend"); value: Prefs.server; }
+                Row { label: T.tr("settings.version"); value: Prefs.version; last: true; }
+            }
+        }
+    }
+}

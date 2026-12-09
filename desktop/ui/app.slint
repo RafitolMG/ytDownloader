@@ -17,10 +17,12 @@ import { SearchPage, Srch, VideoItem } from "pages/search.slint";
 import { Cap, FormatChip, ChipRow, PeekTrack } from "capture.slint";
 import { DownloadsPage, Dls, JobItem } from "pages/downloads.slint";
 import { ImportPage, Imp, ImportSkip } from "pages/import.slint";
+import { SettingsPage, Prefs } from "pages/settings.slint";
+import { ShortcutsSheet } from "shortcuts.slint";
 import { Menu, MenuEntry, MenuHost, AddTo, AddToSheet } from "overlays.slint";
 import { PlEdit, PlaylistEditSheet, PlaylistDeleteSheet } from "playlist.slint";
 
-export { Imp, ImportSkip, Dls, JobItem, Cap, FormatChip, ChipRow, PeekTrack, ShelfData, Srch, VideoItem, Lib, PlEdit, Coll, Menu, MenuEntry, AddTo, Rows, QueueState, QueueRow, T, Theme, Session, Nav, Toasts, Toast, Backdrop, Covers, Lists, PlaylistCard, Player, Act, Cards, CardItem, TrackItem, HomeState }
+export { Prefs, Imp, ImportSkip, Dls, JobItem, Cap, FormatChip, ChipRow, PeekTrack, ShelfData, Srch, VideoItem, Lib, PlEdit, Coll, Menu, MenuEntry, AddTo, Rows, QueueState, QueueRow, T, Theme, Session, Nav, Toasts, Toast, Backdrop, Covers, Lists, PlaylistCard, Player, Act, Cards, CardItem, TrackItem, HomeState }
 
 component ToastView inherits Rectangle {
     in property <Toast> toast;
@@ -67,11 +69,19 @@ export component AppWindow inherits Window {
     init => { self.focus(); }
     key-pressed(e) => {
         if e.text == Key.Escape {
+            if Nav.shortcuts-open { Nav.shortcuts-open = false; return accept; }
             if Player.now-open { Player.open-now(false); return accept; }
             if Player.queue-open { Player.open-queue(false); return accept; }
             return reject;
         }
-        if !Session.signed-in || !Player.active || e.modifiers.control || e.modifiers.alt || e.modifiers.meta { return reject; }
+        if !Session.signed-in { return reject; }
+        // "/" or Ctrl+K jump to search, "?" shows the cheat sheet
+        if (e.modifiers.control || e.modifiers.meta) && (e.text == "k" || e.text == "K") { Nav.go("search", ""); Nav.search-focus += 1; return accept; }
+        if !e.modifiers.control && !e.modifiers.alt && !e.modifiers.meta {
+            if e.text == "/" { Nav.go("search", ""); Nav.search-focus += 1; return accept; }
+            if e.text == "?" { Nav.shortcuts-open = true; return accept; }
+        }
+        if !Player.active || e.modifiers.control || e.modifiers.alt || e.modifiers.meta { return reject; }
         if e.text == " " { Player.toggle(); return accept; }
         if e.text == Key.LeftArrow {
             if e.modifiers.shift { Player.prev(); } else { Player.seek(max(0, Player.position - 5)); }
@@ -101,7 +111,7 @@ export component AppWindow inherits Window {
         property <length> bar-h: Player.active ? (Theme.short ? 68px : 92px) : 0px;
         // Both kept in GPU layers: while music plays only the bar changes, and
         // the full-window player hides them (it's opaque; they'd still be drawn).
-        Sidebar { x: 0; y: 0; height: parent.height - parent.bar-h; cache-rendering-hint: true; visible: !Player.now-open; }
+        Sidebar { x: 0; y: 0; height: parent.height - parent.bar-h; cache-rendering-hint: true; visible: !Player.now-open; shortcuts => { Nav.shortcuts-open = true; } }
         Rectangle {
             x: Theme.sidebar-w;
             y: 0;
@@ -119,7 +129,8 @@ export component AppWindow inherits Window {
                     if Nav.page == "search": SearchPage { }
                     if Nav.page == "downloads": DownloadsPage { }
                     if Nav.page == "import": ImportPage { }
-                    if Nav.page != "home" && Nav.page != "liked" && Nav.page != "playlist" && Nav.page != "album" && Nav.page != "artist" && Nav.page != "mix" && Nav.page != "radio" && Nav.page != "library" && Nav.page != "explore-playlist" && Nav.page != "search" && Nav.page != "explore" && Nav.page != "downloads" && Nav.page != "import": Text { text: Nav.page + " " + Nav.arg; color: Theme.ink-mid; font-family: Theme.pixel; font-size: 32px; }
+                    if Nav.page == "settings": SettingsPage { }
+                    if Nav.page != "home" && Nav.page != "liked" && Nav.page != "playlist" && Nav.page != "album" && Nav.page != "artist" && Nav.page != "mix" && Nav.page != "radio" && Nav.page != "library" && Nav.page != "explore-playlist" && Nav.page != "search" && Nav.page != "explore" && Nav.page != "downloads" && Nav.page != "import" && Nav.page != "settings": Text { text: Nav.page + " " + Nav.arg; color: Theme.ink-mid; font-family: Theme.pixel; font-size: 32px; }
                 }
             }
         }
@@ -134,6 +145,7 @@ export component AppWindow inherits Window {
         if PlEdit.open: PlaylistEditSheet { }
         if PlEdit.deleting: PlaylistDeleteSheet { }
         if Menu.open: MenuHost { }
+        if Nav.shortcuts-open: ShortcutsSheet { }
     }
 
     VerticalLayout {

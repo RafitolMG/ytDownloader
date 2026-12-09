@@ -58,6 +58,7 @@ pub struct App {
     pub cap: RefCell<crate::pages::capture::Capture>,
     pub jobs: RefCell<crate::pages::jobs::JobsState>,
     pub import: RefCell<crate::pages::import::ImportState>,
+    pub prefs: RefCell<crate::pages::prefs::PrefsState>,
     pub clipboard: RefCell<Option<Option<arboard::Clipboard>>>,
     toast_actions: RefCell<HashMap<i32, Box<dyn Fn(&Rc<App>)>>>,
 }
@@ -101,6 +102,7 @@ impl App {
             cap: RefCell::default(),
             jobs: RefCell::default(),
             import: RefCell::default(),
+            prefs: RefCell::default(),
             clipboard: RefCell::new(None),
             toast_actions: RefCell::default(),
         });
@@ -121,6 +123,7 @@ impl App {
         app.wire_capture(ui);
         app.wire_jobs(ui);
         app.wire_import(ui);
+        app.wire_prefs(ui);
         app.player_init();
         app.check_session();
         app
@@ -192,9 +195,12 @@ impl App {
         let lang = if pref == "auto" { i18n::detect().to_string() } else { pref.to_string() };
         *self.lang.borrow_mut() = lang.clone();
         self.ui().global::<T>().set_lang(lang.into());
-        let mut s = self.settings.borrow_mut();
-        s.lang = pref.to_string();
-        s.save();
+        {
+            let mut s = self.settings.borrow_mut();
+            s.lang = pref.to_string();
+            s.save();
+        }
+        self.ui().global::<Prefs>().set_lang_pref(pref.into());
     }
 
     // ── session ──
@@ -496,6 +502,7 @@ impl App {
             "explore" => self.load_explore(route),
             "downloads" => self.load_downloads(),
             "import" => self.import_render(),
+            "settings" => self.load_settings(),
             _ => {}
         }
     }

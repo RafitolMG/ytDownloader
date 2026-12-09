@@ -1,7 +1,7 @@
 import { Theme } from "../theme.slint";
 import { T } from "../i18n.slint";
 import { Icons } from "../icons.slint";
-import { Player, CardItem, TrackItem } from "../state.slint";
+import { Player, CardItem, TrackItem, Nav } from "../state.slint";
 import { Button, Variant, IconButton, PlayFab, Chip, Icon } from "../widgets/base.slint";
 import { Page, PageTitle } from "../widgets/page.slint";
 import { Section, Notice, RowSkeletons, CardSkeletons, Shelf, CardGrid, CardArt, TileGrid } from "../widgets/cards.slint";
@@ -26,7 +26,6 @@ export global Srch {
     in-out property <string> text;
     in property <string> tab: "all";
     in property <bool> searching;
-    in property <bool> focus-request;
     // nothing typed yet
     in property <[string]> recent;
     // and the genres to browse
@@ -107,6 +106,8 @@ component SearchBar inherits Rectangle {
                 accepted => { Srch.submit(); }
                 init => { self.focus(); }
                 changed has-focus => { if !self.has-focus { Srch.submit(); } }
+                property <int> focus-req: Nav.search-focus;
+                changed focus-req => { self.focus(); }
             }
             if Srch.text == "": Text { width: parent.width; text: T.tr("search.placeholder"); font-family: Theme.pixel; font-size: 24px; color: Theme.ink-lo; vertical-alignment: center; overflow: elide; }
         }
