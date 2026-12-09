@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import { useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Sparkles } from 'lucide-react'
+import { mixText } from '@/features/catalog/lib'
 import { dailyMixesQuery, findCachedMix } from '@/features/catalog/queries'
 import { CollectionActions, CollectionBody } from '@/features/tracks/CollectionBody'
 import { useDurationText } from '@/features/tracks/play'
@@ -32,15 +33,16 @@ export default function MixPage() {
       </Notice>
     )
 
-  const ctx = { label: mix.title, kind: 'mix' }
+  const { title, subtitle } = mixText(mix, t)
+  const ctx = { label: title, kind: 'mix' }
   return (
     <div>
       <EntityHeader
         accent={mix.accent}
         art={<CoverCollage urls={mix.cover_urls.length ? mix.cover_urls : local.map((x) => x.thumbnail_url)} size="lg" />}
         kicker={t('entity.mix')}
-        title={mix.title}
-        description={mix.subtitle}
+        title={title}
+        description={subtitle}
         meta={[
           local.length ? t('common.tracks', { n: local.length }) : null,
           duration(local.map((x) => x.duration_sec)),

@@ -57,7 +57,12 @@ export function JobItem({ job, showOwner = false }: { job: JobRow; showOwner?: b
 
   return (
     <li data-testid="job-row" className="job-item">
-      <Cover src={job.thumbnail_url} shape="video" size="sm" className="w-24 sm:w-28 shrink-0 rounded-sm" />
+      {/* A song shows its square art like every other list; a video keeps its frame. */}
+      {job.resolution ? (
+        <Cover src={job.thumbnail_url} shape="video" size="sm" className="w-24 sm:w-28 shrink-0 rounded-sm" />
+      ) : (
+        <Cover src={landed?.thumbnail_url ?? job.thumbnail_url} size="sm" className="size-14 shrink-0" />
+      )}
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
           <span className={`job-status is-${statusKey}`}>{t(`downloads.status.${statusKey}`)}</span>

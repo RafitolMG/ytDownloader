@@ -6,7 +6,7 @@ import type { DailyMix } from '@/shared/api/types'
 import { useAuth } from '@/features/auth/AuthProvider'
 import { activityQuery, dailyMixesQuery, exploreQuery, recentQuery, statsQuery } from '@/features/catalog/queries'
 import { YourGenres } from '@/features/explore/ExploreSections'
-import { toPreviewItem } from '@/features/catalog/lib'
+import { mixText, toPreviewItem } from '@/features/catalog/lib'
 import { ArtistCard, MixCard, QuickTile, RemoteTrackCard, TrackCard } from '@/features/tracks/cards'
 import { TrackList, TrackRow } from '@/features/tracks/TrackRow'
 import { playlistPath } from '@/features/tracks/links'
@@ -54,7 +54,7 @@ export default function HomePage() {
 
   const playMix = (mix: DailyMix) => {
     const items = mix.tracks.length ? mix.tracks.map(catalogToLibrary) : mix.external.map(toPreviewItem)
-    playFrom(items, 0, { label: mix.title, to: `/mixes/${encodeURIComponent(mix.id)}`, kind: 'mix' })
+    playFrom(items, 0, { label: mixText(mix, t).title, to: `/mixes/${encodeURIComponent(mix.id)}`, kind: 'mix' })
   }
 
   const isNew =
@@ -78,7 +78,7 @@ export default function HomePage() {
         {(mixes.data?.mixes ?? []).slice(0, Math.max(0, 7 - Math.min(5, mine.length))).map((m) => (
           <QuickTile
             key={m.id}
-            label={m.title}
+            label={mixText(m, t).title}
             art={m.cover_urls[0] ?? m.tracks[0]?.thumbnail_url}
             to={`/mixes/${encodeURIComponent(m.id)}`}
             onPlay={() => playMix(m)}

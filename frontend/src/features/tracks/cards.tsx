@@ -4,7 +4,7 @@ import { Check, CloudDownload, Heart, ListMusic, LoaderCircle } from 'lucide-rea
 import type { CatalogAccent, DailyMix, ExploreCard, ExternalCatalogItem, LibraryItem } from '@/shared/api/types'
 import { usePlayerActions } from '@/features/player/AudioPlayerProvider'
 import { usePreviewPlayback, useTrackPlayback } from '@/features/player/nowPlayingStore'
-import { toPreviewItem } from '@/features/catalog/lib'
+import { mixText, toPreviewItem } from '@/features/catalog/lib'
 import { explorePath, exploreTitle } from '@/features/explore/lib'
 import { useExternalDownload } from '@/features/catalog/useExternalDownload'
 import { useT } from '@/shared/i18n'
@@ -81,22 +81,24 @@ export const RemoteTrackCard = memo(function RemoteTrackCard({ item, own }: { it
 
 export const MixCard = memo(function MixCard({ mix, onPlay, inGrid }: { mix: DailyMix; onPlay: () => void; inGrid?: boolean }) {
   const t = useT()
+  const { title, subtitle } = mixText(mix, t)
   return (
     <MediaCard
       art={
         <div className="relative">
           <CoverCollage urls={mix.cover_urls.length ? mix.cover_urls : mix.tracks.map((x) => x.thumbnail_url)} size="md" />
           <div className={`absolute inset-x-0 bottom-0 h-1 ${ACCENT_BAR[mix.accent]}`} />
-          <span className="absolute left-2 bottom-2.5 font-pixel text-lg uppercase tracking-widest text-ink-hi [text-shadow:0_1px_6px_rgba(0,0,0,0.9)]">
-            {mix.title}
+          {/* Clear of the play button, which sits over the bottom-right corner. */}
+          <span className="absolute left-2 right-16 bottom-2.5 line-clamp-2 font-pixel text-lg uppercase leading-none tracking-widest text-ink-hi [text-shadow:0_1px_6px_rgba(0,0,0,0.9)]">
+            {title}
           </span>
         </div>
       }
-      title={mix.title}
-      subtitle={mix.subtitle}
+      title={title}
+      subtitle={subtitle}
       to={`/mixes/${encodeURIComponent(mix.id)}`}
       onPlay={onPlay}
-      playLabel={`${t('common.play')}: ${mix.title}`}
+      playLabel={`${t('common.play')}: ${title}`}
       inGrid={inGrid}
     />
   )

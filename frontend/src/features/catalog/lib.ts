@@ -1,4 +1,5 @@
-import type { CatalogAccent, ExternalCatalogItem, LibraryItem } from '@/shared/api/types'
+import type { CatalogAccent, DailyMix, ExternalCatalogItem, LibraryItem } from '@/shared/api/types'
+import type { TFn } from '@/shared/i18n'
 
 /** Map an external (undownloaded) candidate to a player item that streams via
  * the preview proxy. The sentinel codec 'preview' tells the player to use
@@ -42,4 +43,25 @@ export const ACCENT: Record<
     grad: 'from-violet/40 via-hot/20 to-cool/20',
     glow: 'hover:shadow-[var(--shadow-glow-cool)]',
   },
+}
+
+/** The server names its mixes in English; the fixed kinds get the UI's words.
+ *  A taste-group mix keeps its artists as the subtitle. */
+export function mixText(mix: DailyMix, t: TFn): { title: string; subtitle: string } {
+  switch (mix.kind) {
+    case 'on_repeat':
+      return { title: t('mix.onRepeat'), subtitle: t('mix.onRepeatSub') }
+    case 'deep_cuts':
+      return { title: t('mix.deepCuts'), subtitle: t('mix.deepCutsSub') }
+    case 'rediscover':
+      return { title: t('mix.rediscover'), subtitle: t('mix.rediscoverSub') }
+    case 'discovery':
+      return { title: t('mix.discovery'), subtitle: t('mix.discoverySub') }
+    case 'cluster': {
+      const n = /(\d+)$/.exec(mix.title)?.[1]
+      return { title: n ? t('mix.daily', { n }) : mix.title, subtitle: mix.subtitle }
+    }
+    default:
+      return { title: mix.title, subtitle: mix.subtitle }
+  }
 }
