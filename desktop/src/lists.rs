@@ -83,6 +83,8 @@ impl App {
             dl: 0,
             pct: 0,
             dl_error: SharedString::default(),
+            tag: SharedString::default(),
+            tag_kind: SharedString::default(),
         }
     }
 

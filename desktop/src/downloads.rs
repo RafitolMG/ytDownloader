@@ -45,7 +45,9 @@ impl App {
     }
 
     /// Download (and own) a song that's only on YouTube Music.
-    pub fn download_track(self: &Rc<Self>, t: &Track) {
+    /// `own` false adds it to the shared catalog without making it yours
+    /// (a mix or a radio's songs).
+    pub fn download_track(self: &Rc<Self>, t: &Track, own: bool) {
         if matches!(self.download_state(&t.video_id), 1 | 2) {
             return;
         }
@@ -55,7 +57,7 @@ impl App {
         let api = self.api();
         self.fetch(
             async move {
-                let r = api.call(reqwest::Method::POST, "/api/download", Some(json!({ "url": url, "format_code": "mp3-320", "as_file": false, "own": true }))).await?;
+                let r = api.call(reqwest::Method::POST, "/api/download", Some(json!({ "url": url, "format_code": "mp3-320", "as_file": false, "own": own }))).await?;
                 Ok(r.get("job_id").and_then(|v| v.as_str()).unwrap_or("").to_string())
             },
             move |app, r| match r {
@@ -128,6 +130,34 @@ impl App {
             let running = app.downloads.borrow().by_video.values().any(|d| d.phase == 1);
             if !running && active == 0 {
                 app.downloads.borrow_mut().timer = None;
+            }
+        });
+    }
+}
+
+impl App {
+    /// Songs fetched from a mix or a radio join the catalog, not your library.
+    pub fn owns_downloads(&self) -> bool {
+        !matches!(self.current().page.as_str(), "mix" | "radio")
+    }
+
+    pub fn wire_downloads(self: &Rc<Self>, ui: &AppWindow) {
+        let weak = Rc::downgrade(self);
+        ui.global::<Act>().on_download(move |list, i| {
+            if let Some(app) = weak.upgrade() {
+                let t = app.lists.borrow().get(list.as_str()).and_then(|l| l.tracks.get(i as usize).cloned());
+                if let Some(t) = t {
+                    app.download_track(&t, app.owns_downloads());
+                }
+            }
+        });
+        let weak = Rc::downgrade(self);
+        ui.global::<Cards>().on_download(move |list, i| {
+            if let Some(app) = weak.upgrade() {
+                let t = app.lists.borrow().get(list.as_str()).and_then(|l| l.tracks.get(i as usize).cloned());
+                if let Some(t) = t {
+                    app.download_track(&t, app.owns_downloads());
+                }
             }
         });
     }

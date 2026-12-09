@@ -60,6 +60,10 @@ export struct TrackItem {
     dl: int,
     pct: int,
     dl-error: string,
+    // A small boxed word after the artist (why radio picked it), and its
+    // colour: favorite, discovery or plain.
+    tag: string,
+    tag-kind: string,
 }
 
 // What's playing, for every row and card that lights up with it.

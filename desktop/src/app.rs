@@ -51,6 +51,8 @@ pub struct App {
     pub downloads: RefCell<crate::downloads::Downloads>,
     pub coll: RefCell<crate::pages::collection::CollState>,
     pub editing: RefCell<crate::pages::playlist::EditState>,
+    /// The song a radio starts from, when known before the feed answers.
+    pub radio_seed: RefCell<Option<Track>>,
     pub clipboard: RefCell<Option<Option<arboard::Clipboard>>>,
     toast_actions: RefCell<HashMap<i32, Box<dyn Fn(&Rc<App>)>>>,
 }
@@ -88,6 +90,7 @@ impl App {
             downloads: RefCell::default(),
             coll: RefCell::default(),
             editing: RefCell::default(),
+            radio_seed: RefCell::default(),
             clipboard: RefCell::new(None),
             toast_actions: RefCell::default(),
         });
@@ -102,6 +105,7 @@ impl App {
         app.wire_menu(ui);
         app.wire_coll(ui);
         app.wire_playlist(ui);
+        app.wire_downloads(ui);
         app.player_init();
         app.check_session();
         app
@@ -461,6 +465,9 @@ impl App {
             "liked" => self.load_liked(route),
             "playlist" => self.load_playlist(route),
             "album" => self.load_album(route),
+            "artist" => self.load_artist(route),
+            "mix" => self.load_mix(route),
+            "radio" => self.load_radio(route, 0),
             _ => {}
         }
     }
@@ -469,7 +476,7 @@ impl App {
     pub fn reload_page(self: &Rc<Self>) {
         let route = self.current();
         match route.page.as_str() {
-            "liked" | "playlist" | "album" => self.load_page(&route),
+            "liked" | "playlist" | "album" | "artist" | "mix" => self.load_page(&route),
             "home" => self.load_home(false, false),
             _ => {}
         }

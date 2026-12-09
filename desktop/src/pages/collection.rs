@@ -22,6 +22,9 @@ pub struct CollState {
     pub rest_label: Option<String>,
     /// What the big play key plays, when it isn't the rows (an album).
     pub queue: Option<Vec<Track>>,
+    pub artist: Option<crate::pages::artist::ArtistState>,
+    /// A radio's re-rolls.
+    pub roll: u32,
     /// What's on screen after the filter and the sort.
     pub shown: Vec<Track>,
     pub filter: String,
@@ -87,6 +90,8 @@ impl App {
         on!(on_more, |app, x, y| app.playlist_menu(x, y));
         on!(on_artist, |app, name| app.go("artist", &name));
         on!(on_retry, |app| app.reload_page());
+        on!(on_expand, |app| app.artist_expand());
+        on!(on_reroll, |app| app.radio_reroll());
         let weak = Rc::downgrade(self);
         ui.global::<Rows>().on_window(move |list, first| {
             if let Some(app) = weak.upgrade() {
@@ -128,6 +133,17 @@ impl App {
         g.set_numbered(true);
         g.set_art(CardItem::default());
         g.set_artists(ModelRc::default());
+        g.set_rows_title(SharedString::default());
+        g.set_rows_more(SharedString::default());
+        g.set_cards(ModelRc::default());
+        g.set_cards_title(SharedString::default());
+        g.set_cards_loading(false);
+        g.set_remote_loading(false);
+        g.set_empty_artist(false);
+        g.set_badge(SharedString::default());
+        g.set_can_reroll(false);
+        g.set_rerolling(false);
+        g.set_description(SharedString::default());
         g.set_meta_cool(SharedString::default());
         g.set_warn(SharedString::default());
         g.set_note(SharedString::default());
@@ -235,7 +251,7 @@ impl App {
         let rest: Vec<Track> = self.coll.borrow().rest.clone();
         let n = rest.iter().filter(|t| matches!(self.download_state(&t.video_id), 0 | 3)).count();
         for t in rest.iter().filter(|t| self.download_state(&t.video_id) == 0 || self.download_state(&t.video_id) == 3) {
-            self.download_track(t);
+            self.download_track(t, self.owns_downloads());
         }
         if n > 0 {
             self.toast(&self.tp("entity.queuedCount", &[("n", &n.to_string())]));

@@ -20,6 +20,7 @@ export component EntityHeader inherits Rectangle {
     callback link(string);
     // a last meta item in cyan (an album: "2 not downloaded")
     in property <string> meta-cool;
+    in property <string> badge;
     in property <string> accent: "violet";
     // spills over the page padding, like the web's negative margins
     in property <length> bleed;
@@ -36,13 +37,25 @@ export component EntityHeader inherits Rectangle {
             transparent 50%, transparent 100%);
     }
     col := VerticalLayout {
-        padding-top: Theme.md ? 8px : 8px;
-        padding-bottom: 20px;
+        padding-top: 8px;
+        // pb-5 plus the header's mb-6
+        padding-bottom: 44px;
         spacing: 20px;
         HorizontalLayout {
             spacing: 20px;
             alignment: start;
-            CardArt { card: root.art; side: root.side; drop-shadow-blur: 50px; drop-shadow-offset-y: 18px; drop-shadow-color: #0000008c; }
+            Rectangle {
+                width: root.side; height: root.side;
+                CardArt { card: root.art; side: root.side; drop-shadow-blur: 50px; drop-shadow-offset-y: 18px; drop-shadow-color: #0000008c; }
+                // "RADIO" over the seed's cover
+                if root.badge != "": Rectangle {
+                    x: 8px; y: parent.height - self.height - 8px;
+                    width: badge-text.preferred-width + 16px; height: 22px;
+                    border-radius: 2px; border-width: 1px; border-color: Theme.cool;
+                    background: #0d0420bf;
+                    badge-text := Text { text: root.badge.to-uppercase(); font-family: Theme.pixel; font-size: 16px; letter-spacing: 2.4px; color: Theme.cool; }
+                }
+            }
             VerticalLayout {
                 alignment: end;
                 horizontal-stretch: 1;
@@ -55,7 +68,10 @@ export component EntityHeader inherits Rectangle {
                     Text { x: -2px; width: parent.width; text: root.title; font-size: root.title-size; font-weight: 800; letter-spacing: -0.02 * root.title-size; color: #00f0ff73; wrap: word-wrap; overflow: elide; max-height: 3.3 * root.title-size; }
                     main := Text { width: parent.width; text: root.title; font-size: root.title-size; font-weight: 800; letter-spacing: -0.02 * root.title-size; color: Theme.ink-hi; wrap: word-wrap; overflow: elide; max-height: 3.3 * root.title-size; }
                 }
-                if root.description != "": Text { text: root.description; font-size: 14px; color: Theme.ink-mid; wrap: word-wrap; overflow: elide; max-height: 40px; }
+                if root.description != "": VerticalLayout {
+                    padding-top: 8px;
+                    Text { text: root.description; font-size: 14px; color: Theme.ink-mid; wrap: word-wrap; overflow: elide; max-height: 40px; }
+                }
                 if root.meta.length > 0 || root.links.length > 0 || root.meta-cool != "": HorizontalLayout {
                     padding-top: 8px;
                     spacing: 6px;

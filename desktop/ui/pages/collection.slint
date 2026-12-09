@@ -4,7 +4,7 @@ import { Icons } from "../icons.slint";
 import { Player, TrackItem, CardItem, Nav } from "../state.slint";
 import { Button, Variant, IconButton, PlayFab, Chip, Icon } from "../widgets/base.slint";
 import { Page } from "../widgets/page.slint";
-import { Section, Notice, RowSkeletons } from "../widgets/cards.slint";
+import { Section, Notice, RowSkeletons, Shelf, CardSkeletons } from "../widgets/cards.slint";
 import { TrackRow } from "../widgets/tracks.slint";
 import { EntityHeader, FilterField, TrackRows } from "../widgets/collection.slint";
 
@@ -21,6 +21,11 @@ export global Coll {
     in property <[string]> meta;
     in property <[string]> artists;
     in property <string> meta-cool;
+    in property <string> badge;
+    // roll again (a radio)
+    in property <bool> can-reroll;
+    in property <bool> rerolling;
+    callback reroll();
     callback artist(string);
     // a heads-up above the list (album: another edition), with a retry
     in property <string> warn;
@@ -55,6 +60,17 @@ export global Coll {
     in property <string> empty-title;
     in property <string> empty-hint;
     in property <bool> empty-liked;
+    in property <bool> empty-artist;
+    // a title over the rows, and a key to show them all (an artist)
+    in property <string> rows-title;
+    in property <string> rows-more;
+    callback expand();
+    // a shelf of cards after the rows (an artist's albums)
+    in property <string> cards-title;
+    in property <string> cards-list;
+    in property <[CardItem]> cards;
+    in property <bool> cards-loading;
+    in property <bool> remote-loading;
     // the owner's own playlist
     in property <bool> owner;
     in property <bool> reordering;
@@ -80,6 +96,7 @@ export component CollectionPage inherits Page {
         meta: Coll.meta;
         links: Coll.artists;
         meta-cool: Coll.meta-cool;
+        badge: Coll.badge;
         link(name) => { Coll.artist(name); }
         if Coll.reordering: Button {
             variant: Variant.primary; icon: Icons.check; text: T.tr("common.done");
@@ -98,6 +115,11 @@ export component CollectionPage inherits Page {
         if Coll.radio-seed != "": Button {
             variant: Variant.ghost; icon: Icons.radio; text: Theme.sm ? T.tr("entity.radio") : "";
             clicked => { Coll.radio(); }
+        }
+        if Coll.can-reroll: IconButton {
+            size: "lg"; icon: Icons.refresh-cw; icon-size: 20px; label: T.tr("home.reroll");
+            enabled: !Coll.rerolling;
+            clicked => { Coll.reroll(); }
         }
         if Coll.rest > 0: Button {
             variant: Variant.cool; icon: Coll.rest-done ? Icons.check : Icons.cloud-download; busy: Coll.rest-busy;
@@ -145,6 +167,7 @@ export component CollectionPage inherits Page {
         }
     }
 
+    if !Coll.loading && Coll.count > 0 && Coll.rows-title != "": Section { title: Coll.rows-title; padding-bottom: 12px; }
     if !Coll.loading && Coll.count > 0: TrackRows {
         list: Coll.list;
         rows: Coll.rows;
@@ -155,21 +178,48 @@ export component CollectionPage inherits Page {
         scroll-top: -root.scroll-y - self.y;
     }
 
+    if !Coll.loading && Coll.rows-more != "": HorizontalLayout {
+        alignment: start;
+        padding-top: 8px;
+        Rectangle {
+            width: more-text.preferred-width + 16px;
+            height: 28px;
+            more-text := Text {
+                text: Coll.rows-more.to-uppercase(); font-family: Theme.pixel; font-size: 14px; letter-spacing: 1.4px;
+                color: more-touch.has-hover ? Theme.cool : Theme.ink-lo;
+            }
+            more-touch := TouchArea { mouse-cursor: pointer; clicked => { Coll.expand(); } }
+        }
+    }
+    if !Coll.loading && (Coll.cards-loading || Coll.cards.length > 0): Section {
+        title: Coll.cards-title;
+        padding-top: Coll.count > 0 ? 32px : 0px;
+        padding-bottom: 0px;
+        if Coll.cards-loading: CardSkeletons { }
+        if !Coll.cards-loading: Shelf { cards: Coll.cards; list: Coll.cards-list; }
+    }
+
     if !Coll.loading && Coll.total > 0 && Coll.count == 0: Notice {
         title: T.p("search.noResults", "q", Coll.filter);
     }
 
-    if !Coll.loading && Coll.remote-rows.length > 0: Section {
+    if !Coll.loading && Coll.remote-loading: Section {
         title: Coll.remote-title;
         note: Coll.remote-note;
-        padding-top: Coll.count > 0 ? 32px : 0px;
+        padding-top: Coll.count > 0 || Coll.cards.length > 0 ? 32px : 0px;
+        RowSkeletons { count: 4; }
+    }
+    if !Coll.loading && !Coll.remote-loading && Coll.remote-rows.length > 0: Section {
+        title: Coll.remote-title;
+        note: Coll.remote-note;
+        padding-top: Coll.count > 0 || Coll.cards.length > 0 ? 32px : 0px;
         for r[i] in Coll.remote-rows: TrackRow {
             item: r; list: Coll.remote-list; index: i; number: Coll.remote-numbered ? Coll.count + i + 1 : 0;
         }
     }
 
-    if !Coll.loading && Coll.error == "" && Coll.total == 0 && Coll.remote-rows.length == 0 && Coll.empty-title != "": Notice {
-        icon: Coll.empty-liked ? Icons.heart : Icons.list-music; title: Coll.empty-title; hint: Coll.empty-hint;
-        Button { variant: Variant.primary; icon: Icons.search; text: T.tr("nav.search"); clicked => { Nav.go("search", ""); } }
+    if !Coll.loading && Coll.error == "" && Coll.total == 0 && Coll.remote-rows.length == 0 && Coll.cards.length == 0 && !Coll.remote-loading && !Coll.cards-loading && Coll.empty-title != "": Notice {
+        icon: Coll.empty-liked ? Icons.heart : Coll.empty-artist ? Icons.mic-vocal : Icons.list-music; title: Coll.empty-title; hint: Coll.empty-hint;
+        if !Coll.empty-artist: Button { variant: Variant.primary; icon: Icons.search; text: T.tr("nav.search"); clicked => { Nav.go("search", ""); } }
     }
 }

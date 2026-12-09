@@ -112,9 +112,17 @@ export component TrackRow inherits Rectangle {
                     }
                     if !(root.item.remote && (root.item.dl == 1 || root.item.dl == 3)): Text {
                         text: root.item.sub; font-size: 13px; color: Theme.ink-lo; overflow: elide;
-                        horizontal-stretch: root.item.sub2 == "" ? 1 : 0;
+                        horizontal-stretch: root.item.sub2 == "" && root.item.tag == "" ? 1 : 0;
                     }
                     if root.item.sub2 != "": Text { text: root.item.sub2; font-size: 13px; color: Theme.ink-lo.with-alpha(0.8); overflow: elide; horizontal-stretch: 1; }
+                    if root.item.tag != "": Rectangle {
+                        property <color> ink: root.item.tag-kind == "favorite" ? Theme.hot-ink : root.item.tag-kind == "discovery" ? Theme.cool : Theme.ink-mid;
+                        width: tag-text.preferred-width + 12px; height: 17px; y: 1px;
+                        border-radius: 2px; border-width: 1px;
+                        border-color: root.item.tag-kind == "favorite" ? Theme.hot.with-alpha(0.45) : root.item.tag-kind == "discovery" ? Theme.cool.with-alpha(0.45) : #c9a8ff4d;
+                        tag-text := Text { text: root.item.tag.to-uppercase(); font-family: Theme.pixel; font-size: 14px; letter-spacing: 1.1px; color: parent.ink; }
+                    }
+                    if root.item.tag != "": Rectangle { horizontal-stretch: 1; }
                 }
             }
         }

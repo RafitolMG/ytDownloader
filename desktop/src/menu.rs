@@ -212,10 +212,13 @@ impl App {
                 let artist = if t.album_artist.is_empty() { &t.artist } else { &t.album_artist };
                 self.go("album", &format!("find\n{}\n{}", t.album, artist));
             }
-            Action::Radio => self.go("radio", &t.video_id),
+            Action::Radio => {
+                *self.radio_seed.borrow_mut() = Some(t.clone());
+                self.go("radio", &t.video_id);
+            }
             Action::Share => self.copy_link(&format!("https://music.youtube.com/watch?v={}", t.video_id)),
             Action::Preview => self.play_tracks(vec![t], 0, String::new(), None),
-            Action::Download => self.download_track(&t),
+            Action::Download => self.download_track(&t, self.owns_downloads()),
             Action::Remove(id) => self.remove_from_playlist(&id, &t),
         }
     }
