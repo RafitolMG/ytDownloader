@@ -1257,10 +1257,9 @@ svg.lucide {
 /* ============================================================
    Search / library
    ============================================================ */
-.search-bar {
-  position: sticky;
-  top: calc(3.5rem + env(safe-area-inset-top));
-  z-index: 20;
+/* The prompt bar: search, and the login fields. */
+.search-bar,
+.login-field {
   display: flex;
   align-items: center;
   gap: 0.75rem;
@@ -1272,7 +1271,13 @@ svg.lucide {
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
   transition: border-color 0.15s, box-shadow 0.15s;
 }
-.search-bar:focus-within {
+.search-bar {
+  position: sticky;
+  top: calc(3.5rem + env(safe-area-inset-top));
+  z-index: 20;
+}
+.search-bar:focus-within,
+.login-field:focus-within {
   border-color: var(--color-cool);
   box-shadow:
     0 0 0 3px rgba(0, 240, 255, 0.14),
@@ -1404,16 +1409,30 @@ svg.lucide {
   justify-content: center;
   padding: 2rem 1.25rem;
 }
-.login-card {
+.login-form {
   width: 100%;
   max-width: 24rem;
-  padding: 2rem 1.5rem;
-  border-radius: var(--radius-md);
-  background: rgba(26, 10, 46, 0.88);
-  border: 1px solid rgba(181, 55, 242, 0.3);
-  box-shadow:
-    0 30px 80px rgba(0, 0, 0, 0.55),
-    0 0 60px rgba(255, 41, 117, 0.08);
+}
+.login-logo {
+  font-size: 3.5rem;
+}
+@media (min-width: 768px) {
+  .login-logo {
+    font-size: 4.5rem;
+  }
+}
+.login-field {
+  padding-right: 1rem;
+}
+.login-input {
+  min-width: 0;
+  flex: 1;
+  background: transparent;
+  font-family: var(--font-pixel);
+  font-size: 1.5rem;
+  color: var(--color-ink-hi);
+  caret-color: var(--color-cool);
+  outline: none;
 }
 .settings-card {
   margin-bottom: 1rem;

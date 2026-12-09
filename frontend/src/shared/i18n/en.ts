@@ -365,7 +365,6 @@ export const en: Dict = {
   'login.submitting': 'Signing in…',
   'login.failed': 'Wrong username or password',
   'login.error': "Couldn't sign in",
-  'login.tagline': 'Your music, your server',
 
   // — added with the redesign —
   'capture.importPlaylist': 'Add to library',
