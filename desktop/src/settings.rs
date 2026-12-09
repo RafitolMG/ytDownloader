@@ -22,11 +22,13 @@ pub struct Settings {
     /// Library cards: 0 recent, 1 name, 2 count.
     #[serde(default)]
     pub library_sort: usize,
+    #[serde(default)]
+    pub recent_searches: Vec<String>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { server: DEFAULT_SERVER.into(), lang: "auto".into(), session: None, volume: 1.0, muted: false, liked_sort: 0, library_sort: 0 }
+        Settings { server: DEFAULT_SERVER.into(), lang: "auto".into(), session: None, volume: 1.0, muted: false, liked_sort: 0, library_sort: 0, recent_searches: vec![] }
     }
 }
 

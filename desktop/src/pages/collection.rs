@@ -23,6 +23,7 @@ pub struct CollState {
     /// What the big play key plays, when it isn't the rows (an album).
     pub queue: Option<Vec<Track>>,
     pub artist: Option<crate::pages::artist::ArtistState>,
+    pub explore: Option<crate::pages::explore::ExploreState>,
     /// A radio's re-rolls.
     pub roll: u32,
     /// A YouTube Music playlist: its url and title, to import it.
@@ -92,7 +93,14 @@ impl App {
         on!(on_more, |app, x, y| app.playlist_menu(x, y));
         on!(on_artist, |app, name| app.go("artist", &name));
         on!(on_retry, |app| app.reload_page());
-        on!(on_expand, |app| app.artist_expand());
+        on!(on_expand, |app| {
+            if app.coll.borrow().explore.is_some() {
+                app.explore_expand(false)
+            } else {
+                app.artist_expand()
+            }
+        });
+        on!(on_expand_remote, |app| app.explore_expand(true));
         on!(on_reroll, |app| app.radio_reroll());
         on!(on_extra, |app| app.ytm_import());
         let weak = Rc::downgrade(self);
@@ -161,6 +169,11 @@ impl App {
         g.set_rest_done(false);
         g.set_preview(false);
         g.set_can_play(false);
+        g.set_rows_more_top(false);
+        g.set_remote_from(-1);
+        g.set_remote_more(SharedString::default());
+        g.set_shelves(ModelRc::default());
+        g.set_empty_plain(false);
         gen
     }
 
@@ -210,7 +223,9 @@ impl App {
         };
         let all = self.coll.borrow().tracks.clone();
         self.coll_meta(vec![self.tp("common.tracks", &[("n", &total.to_string())]), self.total_duration(&all).unwrap_or_default()]);
-        let show_album = from.as_ref().map(|r| r.page != "album").unwrap_or(true);
+        // the web leaves the album out on an album and on a playlist (its rows
+        // come without one)
+        let show_album = from.as_ref().map(|r| r.page != "album" && r.page != "playlist").unwrap_or(true);
         let items: Vec<TrackItem> = shown.iter().map(|t| self.track_item(t, show_album)).collect();
         let count = items.len();
         let model = self.set_long_rows(LIST, shown, items, label, from, menu);

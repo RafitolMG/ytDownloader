@@ -54,6 +54,7 @@ pub struct App {
     /// The song a radio starts from, when known before the feed answers.
     pub radio_seed: RefCell<Option<Track>>,
     pub lib: RefCell<crate::pages::library::LibState>,
+    pub search: RefCell<crate::pages::search::SearchState>,
     pub clipboard: RefCell<Option<Option<arboard::Clipboard>>>,
     toast_actions: RefCell<HashMap<i32, Box<dyn Fn(&Rc<App>)>>>,
 }
@@ -93,6 +94,7 @@ impl App {
             editing: RefCell::default(),
             radio_seed: RefCell::default(),
             lib: RefCell::default(),
+            search: RefCell::default(),
             clipboard: RefCell::new(None),
             toast_actions: RefCell::default(),
         });
@@ -109,6 +111,7 @@ impl App {
         app.wire_playlist(ui);
         app.wire_downloads(ui);
         app.wire_library(ui);
+        app.wire_search(ui);
         app.player_init();
         app.check_session();
         app
@@ -476,6 +479,8 @@ impl App {
             "radio" => self.load_radio(route, 0),
             "library" => self.load_library(route),
             "explore-playlist" => self.load_ytm_playlist(route),
+            "search" => self.load_search(route),
+            "explore" => self.load_explore(route),
             _ => {}
         }
     }

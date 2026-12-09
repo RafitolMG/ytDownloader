@@ -6,7 +6,13 @@ import { Button, Variant, IconButton, PlayFab, Chip, Icon } from "../widgets/bas
 import { Page } from "../widgets/page.slint";
 import { Section, Notice, RowSkeletons, Shelf, CardSkeletons } from "../widgets/cards.slint";
 import { TrackRow } from "../widgets/tracks.slint";
-import { EntityHeader, FilterField, TrackRows } from "../widgets/collection.slint";
+import { EntityHeader, FilterField, TrackRows, RowList } from "../widgets/collection.slint";
+
+export struct ShelfData {
+    title: string,
+    list: string,
+    cards: [CardItem],
+}
 
 // One collection on screen: liked songs, a playlist, an album, a mix, a radio.
 export global Coll {
@@ -70,7 +76,18 @@ export global Coll {
     // a title over the rows, and a key to show them all (an artist)
     in property <string> rows-title;
     in property <string> rows-more;
+    // the key goes next to the title instead of under the rows (explore)
+    in property <bool> rows-more-top;
     callback expand();
+    // the YouTube Music rows: numbered from here (-1: after the rows),
+    // and folded like the rows
+    in property <int> remote-from: -1;
+    in property <string> remote-more;
+    callback expand-remote();
+    // more shelves at the end (explore: its playlists and albums)
+    in property <[ShelfData]> shelves;
+    // the empty notice without icon or search key
+    in property <bool> empty-plain;
     // a shelf of cards after the rows (an artist's albums)
     in property <string> cards-title;
     in property <string> cards-list;
@@ -180,7 +197,11 @@ export component CollectionPage inherits Page {
         }
     }
 
-    if !Coll.loading && Coll.count > 0 && Coll.rows-title != "": Section { title: Coll.rows-title; padding-bottom: 12px; }
+    if !Coll.loading && Coll.count > 0 && Coll.rows-title != "": Section {
+        title: Coll.rows-title; padding-bottom: 12px;
+        text-action: Coll.rows-more-top ? Coll.rows-more : "";
+        text-act => { Coll.expand(); }
+    }
     if !Coll.loading && Coll.count > 0: TrackRows {
         list: Coll.list;
         rows: Coll.rows;
@@ -191,7 +212,7 @@ export component CollectionPage inherits Page {
         scroll-top: -root.scroll-y - self.y;
     }
 
-    if !Coll.loading && Coll.rows-more != "": HorizontalLayout {
+    if !Coll.loading && Coll.rows-more != "" && !Coll.rows-more-top: HorizontalLayout {
         alignment: start;
         padding-top: 8px;
         Rectangle {
@@ -206,7 +227,7 @@ export component CollectionPage inherits Page {
     }
     if !Coll.loading && (Coll.cards-loading || Coll.cards.length > 0): Section {
         title: Coll.cards-title;
-        padding-top: Coll.count > 0 ? 32px : 0px;
+        padding-top: Coll.count > 0 ? (Coll.rows-title != "" ? 36px : 32px) : 0px;
         padding-bottom: 0px;
         if Coll.cards-loading: CardSkeletons { }
         if !Coll.cards-loading: Shelf { cards: Coll.cards; list: Coll.cards-list; }
@@ -219,20 +240,30 @@ export component CollectionPage inherits Page {
     if !Coll.loading && Coll.remote-loading: Section {
         title: Coll.remote-title;
         note: Coll.remote-note;
-        padding-top: Coll.count > 0 || Coll.cards.length > 0 ? 32px : 0px;
+        padding-top: Coll.count > 0 || Coll.cards.length > 0 ? (Coll.rows-title != "" ? 36px : 32px) : 0px;
         RowSkeletons { count: 4; }
     }
     if !Coll.loading && !Coll.remote-loading && Coll.remote-rows.length > 0: Section {
         title: Coll.remote-title;
         note: Coll.remote-note;
-        padding-top: Coll.count > 0 || Coll.cards.length > 0 ? 32px : 0px;
-        for r[i] in Coll.remote-rows: TrackRow {
-            item: r; list: Coll.remote-list; index: i; number: Coll.remote-numbered ? Coll.count + i + 1 : 0;
+        padding-top: Coll.count > 0 || Coll.cards.length > 0 ? (Coll.rows-title != "" ? 36px : 32px) : 0px;
+        text-action: Coll.remote-more;
+        text-act => { Coll.expand-remote(); }
+        RowList {
+            rows: Coll.remote-rows; list: Coll.remote-list;
+            number-from: Coll.remote-numbered ? (Coll.remote-from >= 0 ? Coll.remote-from : Coll.count) : -1;
+        }
+    }
+    if !Coll.loading: VerticalLayout {
+        padding-top: Coll.remote-rows.length == 0 && Coll.count > 0 && Coll.shelves.length > 0 ? 36px : 0px;
+        for sh in Coll.shelves: Section {
+            title: sh.title;
+            Shelf { cards: sh.cards; list: sh.list; }
         }
     }
 
-    if !Coll.loading && Coll.error == "" && Coll.total == 0 && Coll.remote-rows.length == 0 && Coll.cards.length == 0 && !Coll.remote-loading && !Coll.cards-loading && Coll.empty-title != "": Notice {
-        icon: Coll.empty-liked ? Icons.heart : Coll.empty-artist ? Icons.mic-vocal : Icons.list-music; title: Coll.empty-title; hint: Coll.empty-hint;
-        if !Coll.empty-artist: Button { variant: Variant.primary; icon: Icons.search; text: T.tr("nav.search"); clicked => { Nav.go("search", ""); } }
+    if !Coll.loading && Coll.error == "" && Coll.total == 0 && Coll.remote-rows.length == 0 && Coll.cards.length == 0 && Coll.shelves.length == 0 && !Coll.remote-loading && !Coll.cards-loading && Coll.empty-title != "": Notice {
+        icon: Coll.empty-plain ? @image-url("") : Coll.empty-liked ? Icons.heart : Coll.empty-artist ? Icons.mic-vocal : Icons.list-music; title: Coll.empty-title; hint: Coll.empty-hint;
+        if !Coll.empty-artist && !Coll.empty-plain: Button { variant: Variant.primary; icon: Icons.search; text: T.tr("nav.search"); clicked => { Nav.go("search", ""); } }
     }
 }

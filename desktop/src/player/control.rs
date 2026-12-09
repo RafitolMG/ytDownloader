@@ -272,6 +272,8 @@ impl App {
                 self.ui().global::<Coll>().set_filter(arg.into());
                 self.ui().global::<Coll>().invoke_filtered(arg.into());
             }
+            "tab" => self.ui().global::<Srch>().invoke_pick_tab(arg.into()),
+            "scroll" => self.ui().global::<Nav>().set_debug_scroll(arg.parse::<f32>().unwrap_or(0.0)),
             _ => {}
         }
     }
@@ -887,6 +889,7 @@ impl App {
     pub fn player_changed(self: &Rc<Self>) {
         self.sync_player();
         self.coll_sync_playing();
+        self.search_sync_playing();
         let ui = self.ui();
         let g = ui.global::<Player>();
         if g.get_queue_open() || g.get_now_open() {

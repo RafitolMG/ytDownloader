@@ -98,15 +98,20 @@ export component MediaCard inherits Rectangle {
         }
         col := VerticalLayout {
             x: 8px; y: 8px; width: root.side;
+            height: self.preferred-height;
             spacing: 8px;
             art := CardArt { card: root.card; side: root.side; }
+            // the web's line boxes: 20px title, 2px, 19.5px subtitle
             VerticalLayout {
-                spacing: 0px;
+                spacing: 2px;
+                alignment: start;
                 Text {
+                    height: 20px; vertical-alignment: center;
                     text: root.card.title; font-size: 14px; font-weight: 600; color: Theme.ink-hi; overflow: elide;
                     horizontal-alignment: root.card.kind == "artist" ? center : left;
                 }
                 if root.card.sub != "": Text {
+                    height: 19.5px; vertical-alignment: center;
                     text: root.card.sub; font-size: 13px; color: Theme.ink-lo; overflow: elide;
                     horizontal-alignment: root.card.kind == "artist" ? center : left;
                 }
@@ -148,10 +153,15 @@ export component MediaCard inherits Rectangle {
 export component Shelf inherits Rectangle {
     in property <[CardItem]> cards;
     in property <string> list;
-    height: CardSize.shelf + 64px;
+    // as tall as the web's; the list runs a little past it so a card's
+    // hover glow isn't cut
+    height: CardSize.shelf + 53.5px;
     property <length> step: CardSize.shelf + 16px;
     property <length> content: cards.length * step - 16px;
+    // 4px of room above the cards for their hover glow, outside the shelf
     flick := Flickable {
+        y: -4px;
+        height: CardSize.shelf + 70px;
         interactive: false;
         content-width: max(root.width, root.content);
         content-x: 0px;
@@ -192,8 +202,11 @@ export component Section inherits VerticalLayout {
     in property <bool> action-busy;
     in property <image> action-icon: Icons.refresh-cw;
     in property <string> action-label;
+    // a word at the right of the title ("show less", "see all (12)")
+    in property <string> text-action;
     callback see-all();
     callback act();
+    callback text-act();
     spacing: 12px;
     padding-bottom: 36px;
     HorizontalLayout {
@@ -202,19 +215,34 @@ export component Section inherits VerticalLayout {
             horizontal-stretch: 1;
             alignment: end;
             spacing: 2px;
+            // line boxes as tall as the web's (1.5 line-height)
             TouchArea {
+                height: Theme.md ? 33.6px : 30px;
                 mouse-cursor: root.link ? pointer : default;
                 clicked => { if root.link { root.see-all(); } }
-                Text { width: parent.width; text: root.title; font-size: 22px; font-weight: 750; letter-spacing: -0.2px; color: Theme.ink-hi; overflow: elide; }
+                Text {
+                    width: parent.width; height: parent.height; vertical-alignment: center;
+                    text: root.title; font-size: Theme.md ? 22.4px : 20px; font-weight: 750; letter-spacing: -0.01 * self.font-size; color: Theme.ink-hi; overflow: elide;
+                }
             }
-            if root.note != "": Text { text: root.note; font-size: 14px; color: Theme.ink-lo; overflow: elide; horizontal-alignment: left; }
+            if root.note != "": Text { height: 20px; vertical-alignment: center; text: root.note; font-size: 14px; color: Theme.ink-lo; overflow: elide; horizontal-alignment: left; }
         }
         if root.action: IconButton {
             y: parent.height - self.height;
             icon: root.action-icon; label: root.action-label; enabled: !root.action-busy; icon-size: 18px;
             clicked => { root.act(); }
         }
-        if root.link && !root.action: TouchArea {
+        if root.text-action != "": TouchArea {
+            width: ta.preferred-width;
+            mouse-cursor: pointer;
+            clicked => { root.text-act(); }
+            ta := Text {
+                y: parent.height - self.height;
+                text: root.text-action.to-uppercase(); font-family: Theme.pixel; font-size: 14px; letter-spacing: 1.4px;
+                color: parent.has-hover ? Theme.cool : Theme.ink-lo;
+            }
+        }
+        if root.link && !root.action && root.text-action == "": TouchArea {
             mouse-cursor: pointer;
             clicked => { root.see-all(); }
             see := Text {

@@ -1,5 +1,5 @@
 import { Theme } from "../theme.slint";
-import { Player } from "../state.slint";
+import { Player, Nav } from "../state.slint";
 
 // The violet → magenta scrollbar of the web, on any Flickable.
 export component ScrollBar inherits Rectangle {
@@ -49,6 +49,8 @@ export component Page inherits Rectangle {
     in property <length> content-max: 1312px;
     in-out property <length> scroll-y <=> flick.content-y;
     out property <length> visible-height: flick.height;
+    property <length> debug-scroll: Nav.debug-scroll;
+    changed debug-scroll => { flick.viewport-y = -min(self.debug-scroll, max(0px, flick.viewport-height - flick.height)); }
     flick := Flickable {
         content-height: body.preferred-height;
         body := VerticalLayout {
@@ -76,22 +78,25 @@ export component PageTitle inherits Rectangle {
     in property <string> text;
     in property <string> tail; // dimmer suffix (", name")
     in property <length> font-size: Theme.sm ? 36px : 30px;
-    height: row.preferred-height;
+    // the web's line box (text-4xl: 40px, text-3xl: 36px); Inter's own
+    // is ~1.21 of the size, so the text is lifted to center in it
+    property <length> box: root.font-size * (root.font-size >= 36px ? 1.111 : 1.2);
+    property <length> lift: (self.box - 1.213 * root.font-size) / 2;
+    height: self.box;
     horizontal-stretch: 1;
     row := HorizontalLayout {
         alignment: start;
         Rectangle {
             width: main.preferred-width;
-            height: main.preferred-height;
-            Text { x: 2px; text: root.text; font-size: root.font-size; font-weight: 800; letter-spacing: -0.02 * root.font-size; color: #ff29758c; }
-            Text { x: -2px; text: root.text; font-size: root.font-size; font-weight: 800; letter-spacing: -0.02 * root.font-size; color: #00f0ff73; }
-            main := Text { text: root.text; font-size: root.font-size; font-weight: 800; letter-spacing: -0.02 * root.font-size; color: Theme.ink-hi; }
+            Text { x: 2px; y: root.lift; text: root.text; font-size: root.font-size; font-weight: 800; letter-spacing: -0.02 * root.font-size; color: #ff29758c; }
+            Text { x: -2px; y: root.lift; text: root.text; font-size: root.font-size; font-weight: 800; letter-spacing: -0.02 * root.font-size; color: #00f0ff73; }
+            main := Text { y: root.lift; text: root.text; font-size: root.font-size; font-weight: 800; letter-spacing: -0.02 * root.font-size; color: Theme.ink-hi; }
         }
         if root.tail != "": Rectangle {
             width: tl.preferred-width;
-            Text { x: 2px; text: root.tail; font-size: root.font-size; font-weight: 800; letter-spacing: -0.02 * root.font-size; color: #ff29758c; }
-            Text { x: -2px; text: root.tail; font-size: root.font-size; font-weight: 800; letter-spacing: -0.02 * root.font-size; color: #00f0ff73; }
-            tl := Text { text: root.tail; font-size: root.font-size; font-weight: 800; letter-spacing: -0.02 * root.font-size; color: Theme.ink-mid; }
+            Text { x: 2px; y: root.lift; text: root.tail; font-size: root.font-size; font-weight: 800; letter-spacing: -0.02 * root.font-size; color: #ff29758c; }
+            Text { x: -2px; y: root.lift; text: root.tail; font-size: root.font-size; font-weight: 800; letter-spacing: -0.02 * root.font-size; color: #00f0ff73; }
+            tl := Text { y: root.lift; text: root.tail; font-size: root.font-size; font-weight: 800; letter-spacing: -0.02 * root.font-size; color: Theme.ink-mid; }
         }
     }
 }

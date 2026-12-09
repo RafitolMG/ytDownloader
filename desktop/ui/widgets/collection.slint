@@ -45,7 +45,6 @@ export component EntityHeader inherits Rectangle {
         spacing: 20px;
         HorizontalLayout {
             spacing: 20px;
-            alignment: start;
             Rectangle {
                 width: root.side; height: root.side;
                 CardArt { card: root.art; side: root.side; drop-shadow-blur: 50px; drop-shadow-offset-y: 18px; drop-shadow-color: #0000008c; }
@@ -62,20 +61,27 @@ export component EntityHeader inherits Rectangle {
                 alignment: end;
                 horizontal-stretch: 1;
                 spacing: 0;
-                Text { text: root.kicker; font-size: 14px; font-weight: 600; color: Theme.ink-mid; }
+                // the web's lines are 20px tall for 14px text: center in them
+                Text { height: 20px; vertical-alignment: center; text: root.kicker; font-size: 14px; font-weight: 600; color: Theme.ink-mid; }
                 Rectangle { height: 4px; }
                 Rectangle {
-                    height: main.preferred-height;
-                    Text { x: 2px; width: parent.width; text: root.title; font-size: root.title-size; font-weight: 800; letter-spacing: -0.02 * root.title-size; color: #ff29758c; wrap: word-wrap; overflow: elide; max-height: 3.3 * root.title-size; }
-                    Text { x: -2px; width: parent.width; text: root.title; font-size: root.title-size; font-weight: 800; letter-spacing: -0.02 * root.title-size; color: #00f0ff73; wrap: word-wrap; overflow: elide; max-height: 3.3 * root.title-size; }
-                    main := Text { width: parent.width; text: root.title; font-size: root.title-size; font-weight: 800; letter-spacing: -0.02 * root.title-size; color: Theme.ink-hi; wrap: word-wrap; overflow: elide; max-height: 3.3 * root.title-size; }
+                    // line-height 1.05 like the web; Inter's own is ~1.21, so
+                    // the box loses that much and the text is lifted half of it
+                    // (between lines of a long title the gap stays Inter's)
+                    property <length> spare: 0.163 * root.title-size;
+                    height: main.preferred-height - self.spare;
+                    Text { x: 2px; y: -parent.spare / 2; width: parent.width; height: parent.height + parent.spare; text: root.title; font-size: root.title-size; font-weight: 800; letter-spacing: -0.02 * root.title-size; color: #ff29758c; wrap: word-wrap; overflow: elide; }
+                    Text { x: -2px; y: -parent.spare / 2; width: parent.width; height: parent.height + parent.spare; text: root.title; font-size: root.title-size; font-weight: 800; letter-spacing: -0.02 * root.title-size; color: #00f0ff73; wrap: word-wrap; overflow: elide; }
+                    main := Text { y: -parent.spare / 2; width: parent.width; height: parent.height + parent.spare; text: root.title; font-size: root.title-size; font-weight: 800; letter-spacing: -0.02 * root.title-size; color: Theme.ink-hi; wrap: word-wrap; overflow: elide; max-height: 3.3 * root.title-size; }
                 }
                 if root.description != "": VerticalLayout {
-                    padding-top: 8px;
+                    padding-top: 9.5px;
+                    padding-bottom: 1.5px;
                     Text { text: root.description; font-size: 14px; color: Theme.ink-mid; wrap: word-wrap; overflow: elide; max-height: 40px; }
                 }
                 if root.meta.length > 0 || root.links.length > 0 || root.meta-cool != "": HorizontalLayout {
-                    padding-top: 8px;
+                    padding-top: 9.5px;
+                    padding-bottom: 1.5px;
                     spacing: 6px;
                     alignment: start;
                     if root.meta-lead != "": Text { text: root.meta-lead; font-size: 14px; font-weight: 600; color: Theme.ink-hi; }
@@ -178,24 +184,44 @@ export component TrackRows inherits Rectangle {
     height: root.count * 60px;
     property <int> first: max(0, floor(root.scroll-top / 60px));
     changed first => { Rows.window(root.list, root.first); }
+    // rows bleed 8px out on both sides, as the web's -mx-2 does
     if root.reorder: Rectangle {
+        x: -8px; width: root.width + 16px;
         for r in root.rows: ReorderRow {
             y: r.pos * 60px;
-            width: root.width;
+            width: parent.width;
             item: r;
             count: root.count;
             move(a, b) => { root.move(a, b); }
         }
     }
     if !root.reorder: Rectangle {
+        x: -8px; width: root.width + 16px;
     for r in root.rows: TrackRow {
         y: r.pos * 60px;
-        width: root.width;
+        width: parent.width;
         item: r;
         list: root.list;
         index: r.pos;
         number: root.numbered ? r.pos + 1 : 0;
         show-duration: root.show-duration;
     }
+    }
+}
+
+// A short list of rows, all drawn; numbered from number-from + 1 when it's
+// zero or more. Bleeds 8px out on both sides like TrackRows.
+export component RowList inherits Rectangle {
+    in property <[TrackItem]> rows;
+    in property <string> list;
+    in property <int> number-from: -1;
+    height: lay.preferred-height;
+    lay := VerticalLayout {
+        x: -8px;
+        width: root.width + 16px;
+        for r[i] in root.rows: TrackRow {
+            item: r; list: root.list; index: i;
+            number: root.number-from >= 0 ? root.number-from + i + 1 : 0;
+        }
     }
 }

@@ -24,6 +24,8 @@ export global Nav {
     in property <string> page: "home";
     in property <string> arg;
     in property <bool> can-back;
+    // debug builds: scroll the page this far down (YTDL_DO scroll:N)
+    in property <length> debug-scroll;
     callback go(/* page */ string, /* arg */ string);
     callback back();
 }
