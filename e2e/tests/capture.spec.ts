@@ -248,6 +248,14 @@ test.describe('playlists', () => {
 
     await page.getByRole('link', { name: 'Open Liked Songs' }).click()
     await expectLiked(page, plTracks.map((t) => t.title))
+
+    // The copy keeps the original's name and description, and links back to it.
+    await page.goto('/library')
+    await page.getByRole('main').getByRole('link', { name: new RegExp(`^Private ${pl.title} \\d+ songs?$`) }).click()
+    const header = page.getByRole('main').locator('header')
+    await expect(header.getByRole('heading', { name: pl.title, level: 1 })).toBeVisible()
+    await expect(header.getByText(pl.description!, { exact: true })).toBeVisible()
+    await expect(header.getByRole('link', { name: 'YouTube' })).toHaveAttribute('href', plUrl)
   })
 
   test('download a playlist as a zip', async ({ page }) => {

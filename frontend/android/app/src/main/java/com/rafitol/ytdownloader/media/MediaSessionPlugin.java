@@ -1,0 +1,192 @@
+package com.rafitol.ytdownloader.media;
+
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.os.Handler;
+import android.os.Looper;
+import android.support.v4.media.MediaDescriptionCompat;
+import android.support.v4.media.session.MediaSessionCompat;
+import android.support.v4.media.session.PlaybackStateCompat;
+import android.util.Base64;
+
+import com.getcapacitor.JSArray;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * The WebView player's side of PlaybackService: it reports what is playing and
+ * gets the media commands back, as action callbacks (play, pause, next…) and as
+ * events (browse, playFromId, playFromSearch, skipToQueueItem).
+ */
+@CapacitorPlugin(name = "MediaSession")
+public class MediaSessionPlugin extends Plugin {
+    /** Launch extra: started by PlaybackService, keep the app in the background. */
+    public static final String EXTRA_BACKGROUND = "com.rafitol.ytdownloader.media.BACKGROUND";
+
+    private final Map<String, PluginCall> handlers = new ConcurrentHashMap<>();
+    private final Handler main = new Handler(Looper.getMainLooper());
+
+    @Override
+    public void load() {
+        main.post(() -> PlaybackService.attach(this));
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        main.post(() -> {
+            PlaybackService.detach(this);
+            // The WebView and its audio are gone.
+            NowPlaying.state = PlaybackStateCompat.STATE_NONE;
+            PlaybackService.stateChanged(getContext());
+        });
+    }
+
+    // ── From the PlaybackService (main thread) ──────────────────────────────
+
+    boolean fireAction(String action, JSObject data) {
+        PluginCall call = handlers.get(action);
+        if (call == null) return false;
+        data.put("action", action);
+        call.resolve(data);
+        return true;
+    }
+
+    /** Kept until JS listens, so a command that started the app isn't lost. */
+    void fireEvent(String event, JSObject data) {
+        notifyListeners(event, data, true);
+    }
+
+    // ── From JS ─────────────────────────────────────────────────────────────
+
+    @PluginMethod
+    public void setMetadata(PluginCall call) {
+        String title = call.getString("title", "");
+        String artist = call.getString("artist", "");
+        String album = call.getString("album", "");
+        Bitmap artwork = decodeArtwork(call.getArray("artwork"));
+        main.post(() -> {
+            NowPlaying.title = title == null ? "" : title;
+            NowPlaying.artist = artist == null ? "" : artist;
+            NowPlaying.album = album == null ? "" : album;
+            NowPlaying.artwork = artwork;
+            PlaybackService.metadataChanged();
+        });
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void setPlaybackState(PluginCall call) {
+        String value = call.getString("playbackState", "none");
+        int state = "playing".equals(value) ? PlaybackStateCompat.STATE_PLAYING
+                : "paused".equals(value) ? PlaybackStateCompat.STATE_PAUSED
+                : PlaybackStateCompat.STATE_NONE;
+        main.post(() -> {
+            NowPlaying.state = state;
+            PlaybackService.stateChanged(getContext());
+        });
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void setPositionState(PluginCall call) {
+        long duration = Math.round(call.getDouble("duration", 0.0) * 1000);
+        long position = Math.round(call.getDouble("position", 0.0) * 1000);
+        float rate = call.getFloat("playbackRate", 1f);
+        main.post(() -> {
+            boolean durationChanged = duration != NowPlaying.durationMs;
+            NowPlaying.durationMs = duration;
+            NowPlaying.positionMs = position;
+            NowPlaying.speed = rate == 0f ? 1f : rate;
+            if (durationChanged) PlaybackService.metadataChanged();
+            else PlaybackService.stateChanged(getContext());
+        });
+        call.resolve();
+    }
+
+    @PluginMethod(returnType = PluginMethod.RETURN_CALLBACK)
+    public void setActionHandler(PluginCall call) {
+        String action = call.getString("action");
+        if (action == null) {
+            call.reject("action is required");
+            return;
+        }
+        call.setKeepAlive(true);
+        PluginCall previous = handlers.put(action, call);
+        if (previous != null) getBridge().releaseCall(previous);
+    }
+
+    @PluginMethod
+    public void removeActionHandler(PluginCall call) {
+        PluginCall previous = handlers.remove(call.getString("action", ""));
+        if (previous != null) getBridge().releaseCall(previous);
+        call.resolve();
+    }
+
+    /** The upcoming songs, for Android Auto's queue view. Ids are queue positions. */
+    @PluginMethod
+    public void setQueue(PluginCall call) {
+        JSArray items = call.getArray("items", new JSArray());
+        long active = call.getData().optLong("activeId", MediaSessionCompat.QueueItem.UNKNOWN_ID);
+        List<MediaSessionCompat.QueueItem> queue = new ArrayList<>();
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject item = items.optJSONObject(i);
+            if (item == null) continue;
+            MediaDescriptionCompat.Builder d = new MediaDescriptionCompat.Builder()
+                    .setMediaId("queue:" + item.optLong("id"))
+                    .setTitle(item.optString("title"))
+                    .setSubtitle(item.optString("subtitle"));
+            List<String> art = PlaybackService.strings(item.optJSONArray("art"));
+            if (!art.isEmpty()) d.setIconUri(ArtworkProvider.uriFor(getContext(), art));
+            queue.add(new MediaSessionCompat.QueueItem(d.build(), item.optLong("id")));
+        }
+        main.post(() -> {
+            NowPlaying.queue = queue;
+            NowPlaying.activeQueueId = active;
+            PlaybackService.queueChanged();
+        });
+        call.resolve();
+    }
+
+    /** JS's answer to a "browse" event; without items it couldn't load them. */
+    @PluginMethod
+    public void browseResult(PluginCall call) {
+        String requestId = call.getString("requestId");
+        JSONArray items = call.getArray("items", null);
+        if (requestId != null) main.post(() -> PlaybackService.deliverBrowse(requestId, items));
+        call.resolve();
+    }
+
+    /**
+     * Only `data:` URLs: the JS side never hands over a network URL (a fetch on
+     * this thread could hang or fail with no network).
+     */
+    private static Bitmap decodeArtwork(JSArray artwork) {
+        if (artwork == null) return null;
+        for (int i = 0; i < artwork.length(); i++) {
+            JSONObject a = artwork.optJSONObject(i);
+            String src = a == null ? null : a.optString("src");
+            if (src == null || !src.startsWith("data:")) continue;
+            int comma = src.indexOf(";base64,");
+            if (comma < 0) continue;
+            try {
+                byte[] bytes = Base64.decode(src.substring(comma + 8), Base64.DEFAULT);
+                Bitmap bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+                if (bitmap != null) return bitmap;
+            } catch (IllegalArgumentException ignored) {
+                // malformed base64
+            }
+        }
+        return null;
+    }
+}

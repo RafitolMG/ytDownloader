@@ -1013,6 +1013,7 @@
    "id": "PLQU9dbp72AfvutEskNXkyqb0f31mx5MXA",
    "title": "Road Trip Anthems 2024",
    "channel": "Highway Curator",
+   "description": "Windows down, volume up.",
    "track_ids": [
     "q2R7rxgLr_9",
     "x-a8TvvHU6m",
@@ -1028,6 +1029,7 @@
   {
    "id": "IVcacPQLCNTNg90wzM2q3m",
    "name": "Weekend Wishlist",
+   "description": "Songs for a slow Saturday &amp; <a href=\"spotify:playlist:37i9dQZF1DXcBWIGoYBM5M\">friends</a>",
    "tracks": [
     {
      "title": "Verano Eterno",

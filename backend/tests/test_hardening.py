@@ -156,10 +156,13 @@ def test_retry_replays_a_tracklist_import_from_its_stored_source(monkeypatch):
     calls = []
     _retry(monkeypatch, _job_row(
         url=routes._TRACKLIST_IMPORT_URL, is_playlist=1, import_source="Artist - Title",
+        playlist_title="Late night jazz",
     ), calls)
 
     assert [c[0] for c in calls] == ["start_tracklist_import"]
     assert calls[0][1].source == "Artist - Title"
+    # A pasted list's name only ever came from the client.
+    assert calls[0][1].name == "Late night jazz"
 
 
 def test_retry_of_an_unreplayable_import_says_so(monkeypatch):

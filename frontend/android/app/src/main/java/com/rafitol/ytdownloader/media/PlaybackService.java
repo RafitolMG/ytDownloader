@@ -1,0 +1,509 @@
+package com.rafitol.ytdownloader.media;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.ServiceInfo;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.Process;
+import android.os.SystemClock;
+import android.support.v4.media.MediaBrowserCompat.MediaItem;
+import android.support.v4.media.MediaDescriptionCompat;
+import android.support.v4.media.MediaMetadataCompat;
+import android.support.v4.media.session.MediaSessionCompat;
+import android.support.v4.media.session.PlaybackStateCompat;
+import android.util.Log;
+
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+import androidx.core.app.NotificationCompat;
+import androidx.core.app.ServiceCompat;
+import androidx.core.content.ContextCompat;
+import androidx.media.MediaBrowserServiceCompat;
+import androidx.media.app.NotificationCompat.MediaStyle;
+import androidx.media.session.MediaButtonReceiver;
+import androidx.media.utils.MediaConstants;
+
+import com.getcapacitor.JSObject;
+import com.rafitol.ytdownloader.R;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+/**
+ * The app's media session, exposed as a MediaBrowserService so Android Auto
+ * lists the app, browses its playlists and shows the full player.
+ *
+ * Playback itself stays in the WebView: commands go to JS through
+ * MediaSessionPlugin, and so do browse requests, which JS answers with the same
+ * data the app shows. When the WebView isn't running (Android Auto woke the
+ * process), browsing answers with the last results, and playing asks the user
+ * to open the app on the phone: Android doesn't let a service start it.
+ *
+ * While something is loaded the service runs in the foreground: that is what
+ * keeps the WebView's audio alive with the screen off.
+ */
+public class PlaybackService extends MediaBrowserServiceCompat {
+    private static final String TAG = "PlaybackService";
+
+    static final String ACTION_FOREGROUND = "com.rafitol.ytdownloader.media.FOREGROUND";
+    static final String ROOT_ID = "root";
+    private static final String CHANNEL_ID = "playback";
+    private static final int NOTIFICATION_ID = 1;
+    private static final long BROWSE_TIMEOUT_MS = 12_000;
+    private static final long IDLE_FOREGROUND_MS = 20_000;
+    private static final int MAX_ITEMS = 300;
+
+    /** Android Auto, Assistant and the system; anything else gets no browse tree. */
+    private static final Set<String> TRUSTED_CALLERS = new HashSet<>(Arrays.asList(
+            "com.google.android.projection.gearhead",
+            "com.google.android.carassistant",
+            "com.google.android.googlequicksearchbox"));
+
+    private static final long ACTIONS = PlaybackStateCompat.ACTION_PLAY
+            | PlaybackStateCompat.ACTION_PAUSE
+            | PlaybackStateCompat.ACTION_PLAY_PAUSE
+            | PlaybackStateCompat.ACTION_STOP
+            | PlaybackStateCompat.ACTION_SEEK_TO
+            | PlaybackStateCompat.ACTION_SKIP_TO_NEXT
+            | PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS
+            | PlaybackStateCompat.ACTION_SKIP_TO_QUEUE_ITEM
+            | PlaybackStateCompat.ACTION_PLAY_FROM_MEDIA_ID
+            | PlaybackStateCompat.ACTION_PLAY_FROM_SEARCH;
+
+    private static final Handler main = new Handler(Looper.getMainLooper());
+
+    @Nullable private static PlaybackService instance;
+    @Nullable private static MediaSessionPlugin plugin;
+    /** A command that arrived while the WebView was down; replayed when it attaches. */
+    @Nullable private static String pendingEvent;
+    @Nullable private static JSObject pendingData;
+    /** Something was asked for with no WebView to play it. */
+    private static boolean needsApp;
+
+    private MediaSessionCompat session;
+    private boolean foreground;
+    /** Set when a media command starts the service ahead of the player; until
+     *  then a 'none' from a WebView that is still booting doesn't stop it. */
+    private long keepForegroundUntil;
+    private final Map<String, BrowseRequest> browseRequests = new HashMap<>();
+    /** Lists answered from the cache, to refresh once the app answers again. */
+    private final Set<String> staleParents = new HashSet<>();
+
+    private static final class BrowseRequest {
+        final String parentId;
+        final Result<List<MediaItem>> result;
+
+        BrowseRequest(String parentId, Result<List<MediaItem>> result) {
+            this.parentId = parentId;
+            this.result = result;
+        }
+    }
+
+    // ── Called by the plugin (main thread) ──────────────────────────────────
+
+    static void attach(MediaSessionPlugin p) {
+        plugin = p;
+        needsApp = false;
+        if (pendingEvent != null) {
+            p.fireEvent(pendingEvent, pendingData);
+            pendingEvent = null;
+            pendingData = null;
+        }
+        if (instance != null) {
+            instance.refresh(false);
+            for (String parentId : instance.staleParents) instance.notifyChildrenChanged(parentId);
+            instance.staleParents.clear();
+        }
+    }
+
+    static void detach(MediaSessionPlugin p) {
+        if (plugin == p) plugin = null;
+    }
+
+    /** The player's state changed: start, refresh or stop the foreground service. */
+    static void stateChanged(Context context) {
+        if (NowPlaying.isActive()) {
+            if (instance == null || !instance.foreground) startForegroundService(context);
+        } else if (instance != null && instance.foreground
+                && SystemClock.elapsedRealtime() >= instance.keepForegroundUntil) {
+            instance.stopForegroundService();
+        }
+        if (instance != null) instance.refresh(false);
+    }
+
+    static void metadataChanged() {
+        if (instance != null) instance.refresh(true);
+    }
+
+    static void queueChanged() {
+        if (instance == null) return;
+        instance.session.setQueue(NowPlaying.queue.isEmpty() ? null : NowPlaying.queue);
+        instance.refresh(false);
+    }
+
+    static void deliverBrowse(String requestId, @Nullable JSONArray items) {
+        if (instance == null) return;
+        if (items == null) instance.answerFromCache(requestId);
+        else instance.answer(requestId, items);
+    }
+
+    private static void startForegroundService(Context context) {
+        try {
+            ContextCompat.startForegroundService(context,
+                    new Intent(context, PlaybackService.class).setAction(ACTION_FOREGROUND));
+        } catch (RuntimeException e) {
+            // Android 12+ refuses it from the background outside the media-command grace window.
+            Log.w(TAG, "could not start the foreground service", e);
+        }
+    }
+
+    // ── Service ─────────────────────────────────────────────────────────────
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        instance = this;
+        session = new MediaSessionCompat(this, "ytDownloader");
+        session.setCallback(callback);
+        session.setSessionActivity(openAppIntent());
+        session.setQueueTitle(getString(R.string.queue_title));
+        setSessionToken(session.getSessionToken());
+
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && nm != null) {
+            nm.createNotificationChannel(new NotificationChannel(
+                    CHANNEL_ID, getString(R.string.playback_channel), NotificationManager.IMPORTANCE_LOW));
+        }
+        if (!NowPlaying.queue.isEmpty()) session.setQueue(NowPlaying.queue);
+        refresh(true);
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent != null && ACTION_FOREGROUND.equals(intent.getAction())) {
+            // Must happen within seconds of startForegroundService, whatever the state.
+            goForeground();
+            if (!NowPlaying.isActive()) main.postDelayed(this::stopIfIdle, IDLE_FOREGROUND_MS + 500);
+        } else {
+            MediaButtonReceiver.handleIntent(session, intent);
+        }
+        return START_NOT_STICKY;
+    }
+
+    @Override
+    public void onDestroy() {
+        for (BrowseRequest r : browseRequests.values()) r.result.sendResult(new ArrayList<>());
+        browseRequests.clear();
+        session.setActive(false);
+        session.release();
+        if (instance == this) instance = null;
+        super.onDestroy();
+    }
+
+    private void goForeground() {
+        int type = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK : 0;
+        ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification(), type);
+        foreground = true;
+    }
+
+    private void stopIfIdle() {
+        if (!NowPlaying.isActive() && foreground
+                && SystemClock.elapsedRealtime() >= keepForegroundUntil) {
+            stopForegroundService();
+        }
+    }
+
+    private void stopForegroundService() {
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE);
+        foreground = false;
+        stopSelf(); // stays alive while Android Auto is bound
+    }
+
+    private void refresh(boolean metadata) {
+        if (metadata) {
+            session.setMetadata(new MediaMetadataCompat.Builder()
+                    .putString(MediaMetadataCompat.METADATA_KEY_TITLE, NowPlaying.title)
+                    .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, NowPlaying.artist)
+                    .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, NowPlaying.album)
+                    .putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, NowPlaying.artwork)
+                    .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, NowPlaying.durationMs)
+                    .build());
+        }
+        // No REWIND / FAST_FORWARD: with them Android Auto shows ±10 s buttons
+        // instead of previous/next, as for a podcast.
+        PlaybackStateCompat.Builder state = new PlaybackStateCompat.Builder()
+                .setActions(ACTIONS)
+                .setActiveQueueItemId(NowPlaying.activeQueueId);
+        if (needsApp) {
+            // Android Auto shows the message with a button that opens the app.
+            Bundle extras = new Bundle();
+            extras.putString(MediaConstants.PLAYBACK_STATE_EXTRAS_KEY_ERROR_RESOLUTION_ACTION_LABEL,
+                    getString(R.string.open_app));
+            extras.putParcelable(MediaConstants.PLAYBACK_STATE_EXTRAS_KEY_ERROR_RESOLUTION_ACTION_INTENT,
+                    openAppIntent());
+            state.setState(PlaybackStateCompat.STATE_ERROR, 0, 0f)
+                    .setErrorMessage(PlaybackStateCompat.ERROR_CODE_APP_ERROR, getString(R.string.open_app_to_play))
+                    .setExtras(extras);
+        } else {
+            state.setState(NowPlaying.state, NowPlaying.positionMs, NowPlaying.speed);
+        }
+        session.setPlaybackState(state.build());
+        session.setActive(NowPlaying.isActive() || needsApp);
+
+        if (foreground) {
+            NotificationManager nm = getSystemService(NotificationManager.class);
+            if (nm != null) nm.notify(NOTIFICATION_ID, buildNotification());
+        }
+    }
+
+    private Notification buildNotification() {
+        boolean playing = NowPlaying.state == PlaybackStateCompat.STATE_PLAYING;
+        String title = NowPlaying.title.isEmpty() ? getString(R.string.app_name) : NowPlaying.title;
+        return new NotificationCompat.Builder(this, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_stat_music)
+                .setContentTitle(title)
+                .setContentText(NowPlaying.artist)
+                .setSubText(NowPlaying.album.isEmpty() ? null : NowPlaying.album)
+                .setLargeIcon(NowPlaying.artwork)
+                .setContentIntent(openAppIntent())
+                .setDeleteIntent(MediaButtonReceiver.buildMediaButtonPendingIntent(
+                        this, PlaybackStateCompat.ACTION_STOP))
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setOnlyAlertOnce(true)
+                .setSilent(true)
+                .addAction(R.drawable.ic_media_previous, getString(R.string.media_previous),
+                        MediaButtonReceiver.buildMediaButtonPendingIntent(
+                                this, PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS))
+                .addAction(playing ? R.drawable.ic_media_pause : R.drawable.ic_media_play,
+                        getString(playing ? R.string.media_pause : R.string.media_play),
+                        MediaButtonReceiver.buildMediaButtonPendingIntent(
+                                this, PlaybackStateCompat.ACTION_PLAY_PAUSE))
+                .addAction(R.drawable.ic_media_next, getString(R.string.media_next),
+                        MediaButtonReceiver.buildMediaButtonPendingIntent(
+                                this, PlaybackStateCompat.ACTION_SKIP_TO_NEXT))
+                .setStyle(new MediaStyle()
+                        .setMediaSession(session.getSessionToken())
+                        .setShowActionsInCompactView(0, 1, 2))
+                .build();
+    }
+
+    private PendingIntent openAppIntent() {
+        Intent intent = getPackageManager().getLaunchIntentForPackage(getPackageName());
+        if (intent == null) intent = new Intent();
+        intent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        return PendingIntent.getActivity(this, 0, intent,
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+    }
+
+    /** Starts the app without bringing it to the front, so its WebView can play. */
+    private void startAppInBackground() {
+        Intent intent = getPackageManager().getLaunchIntentForPackage(getPackageName());
+        if (intent == null) return;
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
+        intent.putExtra(MediaSessionPlugin.EXTRA_BACKGROUND, true);
+        try {
+            startActivity(intent);
+        } catch (RuntimeException e) {
+            Log.w(TAG, "could not start the app", e);
+        }
+    }
+
+    // ── Commands ────────────────────────────────────────────────────────────
+
+    private final MediaSessionCompat.Callback callback = new MediaSessionCompat.Callback() {
+        @Override
+        public void onPlay() {
+            if (!action("play", null)) event("playFromSearch", query(""));
+        }
+
+        @Override
+        public void onPause() {
+            action("pause", null);
+        }
+
+        @Override
+        public void onSkipToNext() {
+            action("nexttrack", null);
+        }
+
+        @Override
+        public void onSkipToPrevious() {
+            action("previoustrack", null);
+        }
+
+        @Override
+        public void onStop() {
+            action("stop", null);
+        }
+
+        @Override
+        public void onSeekTo(long pos) {
+            JSObject data = new JSObject();
+            data.put("seekTime", pos / 1000.0);
+            action("seekto", data);
+        }
+
+        @Override
+        public void onSkipToQueueItem(long id) {
+            JSObject data = new JSObject();
+            data.put("id", id);
+            event("skipToQueueItem", data);
+        }
+
+        @Override
+        public void onPlayFromMediaId(String mediaId, Bundle extras) {
+            JSObject data = new JSObject();
+            data.put("mediaId", mediaId);
+            event("playFromId", data);
+        }
+
+        @Override
+        public void onPlayFromSearch(String q, Bundle extras) {
+            event("playFromSearch", query(q));
+        }
+    };
+
+    private static JSObject query(@Nullable String q) {
+        JSObject data = new JSObject();
+        data.put("query", q == null ? "" : q);
+        return data;
+    }
+
+    /** Runs a JS action handler; false when the WebView has none yet. */
+    private boolean action(String name, @Nullable JSObject data) {
+        MediaSessionPlugin p = plugin;
+        return p != null && p.fireAction(name, data == null ? new JSObject() : data);
+    }
+
+    /** A request to start playing something; kept for the app if it isn't running. */
+    private void event(String name, JSObject data) {
+        MediaSessionPlugin p = plugin;
+        if (p != null) {
+            // Media commands come with a short grace period for starting a
+            // foreground service from the background; use it before JS plays.
+            keepForegroundUntil = SystemClock.elapsedRealtime() + IDLE_FOREGROUND_MS;
+            if (!foreground) startForegroundService(this);
+            p.fireEvent(name, data);
+            return;
+        }
+        pendingEvent = name;
+        pendingData = data;
+        needsApp = true;
+        refresh(false);
+        startAppInBackground(); // only allowed before Android 10
+    }
+
+    // ── Browsing ────────────────────────────────────────────────────────────
+
+    @Nullable
+    @Override
+    public BrowserRoot onGetRoot(@NonNull String clientPackageName, int clientUid, @Nullable Bundle rootHints) {
+        // No playback resumption from the system media controls: it would need
+        // the WebView without the user opening the app.
+        if (rootHints != null && rootHints.getBoolean(BrowserRoot.EXTRA_RECENT)) return null;
+        boolean trusted = clientUid == Process.myUid()
+                || clientUid == Process.SYSTEM_UID
+                || TRUSTED_CALLERS.contains(clientPackageName);
+        if (!trusted) return null;
+        Bundle extras = new Bundle();
+        extras.putBoolean("android.media.browse.CONTENT_STYLE_SUPPORTED", true);
+        extras.putInt("android.media.browse.CONTENT_STYLE_BROWSABLE_HINT", 2); // grid
+        extras.putInt("android.media.browse.CONTENT_STYLE_PLAYABLE_HINT", 1); // list
+        return new BrowserRoot(ROOT_ID, extras);
+    }
+
+    @Override
+    public void onLoadChildren(@NonNull String parentId, @NonNull Result<List<MediaItem>> result) {
+        result.detach();
+        String requestId = UUID.randomUUID().toString();
+        browseRequests.put(requestId, new BrowseRequest(parentId, result));
+        MediaSessionPlugin p = plugin;
+        if (p == null) {
+            answerFromCache(requestId);
+            return;
+        }
+        p.fireEvent("browse", browseEvent(requestId, parentId));
+        main.postDelayed(() -> answerFromCache(requestId), BROWSE_TIMEOUT_MS);
+    }
+
+    private static JSObject browseEvent(String requestId, String parentId) {
+        JSObject data = new JSObject();
+        data.put("requestId", requestId);
+        data.put("parentId", parentId);
+        return data;
+    }
+
+    private void answer(String requestId, JSONArray items) {
+        BrowseRequest r = browseRequests.remove(requestId);
+        if (r == null) return; // timed out and answered from the cache already
+        cache().edit().putString(r.parentId, items.toString()).apply();
+        r.result.sendResult(toMediaItems(items));
+    }
+
+    private void answerFromCache(String requestId) {
+        BrowseRequest r = browseRequests.remove(requestId);
+        if (r == null) return;
+        staleParents.add(r.parentId);
+        String json = cache().getString(r.parentId, null);
+        List<MediaItem> items = new ArrayList<>();
+        if (json != null) {
+            try {
+                items = toMediaItems(new JSONArray(json));
+            } catch (JSONException e) {
+                Log.w(TAG, "bad cached browse result", e);
+            }
+        }
+        r.result.sendResult(items);
+    }
+
+    private SharedPreferences cache() {
+        return getSharedPreferences("android_auto_browse", MODE_PRIVATE);
+    }
+
+    private List<MediaItem> toMediaItems(JSONArray items) {
+        List<MediaItem> out = new ArrayList<>();
+        for (int i = 0; i < items.length() && out.size() < MAX_ITEMS; i++) {
+            JSONObject item = items.optJSONObject(i);
+            if (item == null || item.optString("id").isEmpty()) continue;
+            MediaDescriptionCompat.Builder d = new MediaDescriptionCompat.Builder()
+                    .setMediaId(item.optString("id"))
+                    .setTitle(item.optString("title"));
+            String subtitle = item.optString("subtitle");
+            if (!subtitle.isEmpty()) d.setSubtitle(subtitle);
+            List<String> art = strings(item.optJSONArray("art"));
+            if (!art.isEmpty()) d.setIconUri(ArtworkProvider.uriFor(this, art));
+            int flags = item.optBoolean("playable") ? MediaItem.FLAG_PLAYABLE : MediaItem.FLAG_BROWSABLE;
+            out.add(new MediaItem(d.build(), flags));
+        }
+        return out;
+    }
+
+    static List<String> strings(@Nullable JSONArray array) {
+        List<String> out = new ArrayList<>();
+        if (array == null) return out;
+        for (int i = 0; i < array.length(); i++) {
+            String s = array.optString(i);
+            if (!s.isEmpty()) out.add(s);
+        }
+        return out;
+    }
+}

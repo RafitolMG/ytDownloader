@@ -1,13 +1,15 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowDown, ArrowUp, ArrowUpDown, Check, Ellipsis, FileDown, GripVertical, ListMusic, Pencil, Search, Share2, Trash2, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, ArrowUpDown, Check, Ellipsis, FileDown, GripVertical, ImageOff, ImagePlus, ListMusic, Pencil, Search, Share2, Trash2, X } from 'lucide-react'
 import { API_BASE, api } from '@/shared/api/client'
 import type { PlaylistDetail, PlaylistTrackRow, PlaylistVisibility } from '@/shared/api/types'
 import { useOffline } from '@/features/offline/OfflineProvider'
 import { OfflineDownloadButton } from '@/features/offline/OfflineDownloadButton'
 import { offlineIndex } from '@/features/offline/offlineIndex'
 import { VisibilityPicker } from '@/features/playlists/CreatePlaylistSheet'
+import { PlaylistArt, collageCovers } from '@/features/playlists/PlaylistArt'
+import { prepareCover } from '@/features/playlists/prepareCover'
 import { CollectionActions } from '@/features/tracks/CollectionBody'
 import { useCollectionPlayback, useDurationText, usePlayFrom } from '@/features/tracks/play'
 import { VirtualTrackList } from '@/features/tracks/VirtualTrackList'
@@ -24,6 +26,7 @@ import { withGlyphs } from '@/shared/ui/InlineGlyphs'
 import { useToast } from '@/shared/ui/ToastProvider'
 
 const keyOf = (t: { video_id: string; codec: string; bitrate: string }) => `${t.video_id}/${t.codec}/${t.bitrate}`
+const localCover = (t: PlaylistTrackRow) => offlineIndex.getCover(t.video_id) ?? t.thumbnail_url
 const fold = (s: string | null | undefined) =>
   (s ?? '')
     .toLocaleLowerCase()
@@ -127,16 +130,19 @@ function Loaded({ playlist }: { playlist: PlaylistDetail }) {
   }
 
   const shareUrl = `${API_BASE || window.location.origin}/playlists/${id}`
-  const cover = playlist.cover_url ? (
-    <Cover src={playlist.cover_url} size="lg" eager />
-  ) : order.length >= 4 ? (
-    <CoverCollage urls={order.slice(0, 4).map((x) => offlineIndex.getCover(x.video_id) ?? x.thumbnail_url)} size="lg" />
-  ) : order[0] ? (
-    <Cover src={order[0].thumbnail_url} size="lg" eager />
-  ) : (
-    <div className="aspect-square rounded-md cover-placeholder flex items-center justify-center text-ink-hi/80">
-      <ListMusic className="size-16" />
-    </div>
+  const covers = useMemo(() => collageCovers(order, localCover), [order])
+  const cover = (
+    <PlaylistArt
+      cover={playlist.cover_url}
+      covers={covers}
+      size="lg"
+      eager
+      fallback={
+        <div className="aspect-square rounded-md cover-placeholder flex items-center justify-center text-ink-hi/80">
+          <ListMusic className="size-16" />
+        </div>
+      }
+    />
   )
 
   return (
@@ -146,8 +152,12 @@ function Loaded({ playlist }: { playlist: PlaylistDetail }) {
         art={cover}
         kicker={`${t('entity.playlist')} · ${playlist.visibility === 'public' ? t('common.public') : t('common.private')}`}
         title={playlist.name}
-        description={playlist.description ? <PlaylistNote text={playlist.description} /> : undefined}
-        meta={[t('common.tracks', { n: order.length }), duration(order.map((x) => x.duration_sec))]}
+        description={playlist.description || undefined}
+        meta={[
+          t('common.tracks', { n: order.length }),
+          duration(order.map((x) => x.duration_sec)),
+          playlist.source_url && <SourceLink url={playlist.source_url} />,
+        ]}
         actions={
           <>
             {order.length > 0 && !reordering && (
@@ -257,7 +267,7 @@ function Loaded({ playlist }: { playlist: PlaylistDetail }) {
         />
       )}
 
-      {editing && <EditSheet playlist={playlist} onClose={() => setEditing(false)} />}
+      {editing && <EditSheet playlist={playlist} covers={covers} onClose={() => setEditing(false)} />}
       {deleting && <DeleteSheet playlist={playlist} onClose={() => setDeleting(false)} />}
     </div>
   )
@@ -323,15 +333,23 @@ function ReorderList({ tracks, onMove }: { tracks: PlaylistTrackRow[]; onMove: (
   )
 }
 
-function EditSheet({ playlist, onClose }: { playlist: PlaylistDetail; onClose: () => void }) {
+/** `undefined` keeps the current cover, `null` drops it, a string is a new one. */
+type CoverDraft = string | null | undefined
+
+function EditSheet({ playlist, covers, onClose }: { playlist: PlaylistDetail; covers: string[]; onClose: () => void }) {
   const t = useT()
   const qc = useQueryClient()
   const toast = useToast()
   const [name, setName] = useState(playlist.name)
   const [description, setDescription] = useState(playlist.description ?? '')
   const [visibility, setVisibility] = useState<PlaylistVisibility>(playlist.visibility)
+  const [cover, setCover] = useState<CoverDraft>(undefined)
   const save = useMutation({
-    mutationFn: () => api.updatePlaylist(playlist.id, { name: name.trim(), description: description.trim() || null, visibility }),
+    mutationFn: async () => {
+      if (cover) await api.uploadPlaylistCover(playlist.id, cover)
+      else if (cover === null) await api.removePlaylistCover(playlist.id)
+      await api.updatePlaylist(playlist.id, { name: name.trim(), description: description.trim() || null, visibility })
+    },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['playlist', playlist.id] })
       qc.invalidateQueries({ queryKey: ['playlists'] })
@@ -349,13 +367,14 @@ function EditSheet({ playlist, onClose }: { playlist: PlaylistDetail; onClose: (
           if (name.trim() && !save.isPending) save.mutate()
         }}
       >
+        <CoverPicker current={playlist.cover_url} covers={covers} draft={cover} onChange={setCover} />
         <label className="flex flex-col gap-1.5">
           <span className="field-label">{t('playlist.name')}</span>
           <input className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={100} autoFocus />
         </label>
         <label className="flex flex-col gap-1.5">
           <span className="field-label">{t('playlist.description')}</span>
-          <textarea className="input !h-24 py-2 resize-none" value={description} onChange={(e) => setDescription(e.target.value)} maxLength={500} />
+          <textarea className="input !h-24 py-2 resize-none" value={description} onChange={(e) => setDescription(e.target.value)} maxLength={2000} />
         </label>
         <VisibilityPicker value={visibility} onChange={setVisibility} />
         <div className="flex justify-end gap-2">
@@ -366,6 +385,75 @@ function EditSheet({ playlist, onClose }: { playlist: PlaylistDetail; onClose: (
         </div>
       </form>
     </Sheet>
+  )
+}
+
+function CoverPicker({
+  current,
+  covers,
+  draft,
+  onChange,
+}: {
+  current: string | null
+  covers: string[]
+  draft: CoverDraft
+  onChange: (next: CoverDraft) => void
+}) {
+  const t = useT()
+  const toast = useToast()
+  const input = useRef<HTMLInputElement>(null)
+  const [reading, setReading] = useState(false)
+  const shown = draft === undefined ? current : draft
+  const pick = async (file: File | undefined) => {
+    if (!file) return
+    setReading(true)
+    try {
+      onChange(await prepareCover(file))
+    } catch {
+      toast({ message: t('playlist.coverBad'), variant: 'err' })
+    } finally {
+      setReading(false)
+    }
+  }
+  return (
+    <div className="flex items-center gap-4">
+      <div className="w-28 shrink-0" role="img" aria-label={t('playlist.cover')}>
+        <PlaylistArt
+          cover={shown}
+          covers={covers}
+          size="md"
+          eager
+          fallback={
+            <div className="aspect-square rounded-sm cover-placeholder flex items-center justify-center text-ink-hi/80">
+              <ListMusic className="size-10" />
+            </div>
+          }
+        />
+      </div>
+      <div className="flex min-w-0 flex-col items-start gap-2">
+        <input
+          ref={input}
+          type="file"
+          accept="image/*"
+          className="sr-only"
+          tabIndex={-1}
+          aria-hidden
+          onChange={(e) => {
+            void pick(e.target.files?.[0])
+            e.target.value = ''
+          }}
+        />
+        <Button size="sm" icon={<ImagePlus className="size-4" />} busy={reading} onClick={() => input.current?.click()}>
+          {t('playlist.coverChange')}
+        </Button>
+        {shown && (
+          <Button size="sm" variant="ghost" icon={<ImageOff className="size-4" />} onClick={() => onChange(current ? null : undefined)}>
+            {t('playlist.coverRemove')}
+          </Button>
+        )}
+        <p className="text-[13px] text-ink-lo">{t('playlist.coverHint')}</p>
+      </div>
+    </div>
   )
 }
 
@@ -427,7 +515,7 @@ function OfflinePlaylist({ name, tracks }: { name: string; tracks: PlaylistTrack
     <div>
       <EntityHeader
         accent="cool"
-        art={<CoverCollage urls={tracks.slice(0, 4).map((x) => offlineIndex.getCover(x.video_id) ?? x.thumbnail_url)} size="lg" />}
+        art={<CoverCollage urls={collageCovers(tracks, localCover)} size="lg" />}
         kicker={t('library.offline')}
         title={name}
         meta={[t('common.tracks', { n: tracks.length })]}
@@ -444,23 +532,22 @@ const SOURCES: [RegExp, string][] = [
   [/(^|\.)spotify\.com$/, 'Spotify'],
 ]
 
-/** A playlist's description. Imports store "Imported from <url>": that one
- *  reads as where it came from, linked. */
-function PlaylistNote({ text }: { text: string | null | undefined }) {
+/** "Imported from YouTube", linked to the original playlist. */
+function SourceLink({ url }: { url: string }) {
   const t = useT()
-  const m = text?.match(/^Imported from (https?:\/\/\S+)$/)
-  if (!m) return text || null
-  let host = ''
+  let parsed: URL
   try {
-    host = new URL(m[1]).hostname.replace(/^www\./, '')
+    parsed = new URL(url)
   } catch {
-    return text
+    return null
   }
+  if (!/^https?:$/.test(parsed.protocol)) return null
+  const host = parsed.hostname.replace(/^www\./, '')
   const source = SOURCES.find(([re]) => re.test(host))?.[1] ?? host
   return (
     <>
       {t('playlist.importedFrom')}{' '}
-      <a href={m[1]} target="_blank" rel="noreferrer" className="focus-vis rounded-xs text-cool hover:underline">
+      <a href={url} target="_blank" rel="noreferrer" className="focus-vis rounded-xs text-cool hover:underline">
         {source}
       </a>
     </>

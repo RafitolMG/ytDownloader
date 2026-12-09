@@ -19,6 +19,10 @@ export function setNowPlaying(key: string | null, playing: boolean): void {
   listeners.forEach((l) => l())
 }
 
+export function getNowPlaying(): NowPlaying {
+  return state
+}
+
 function subscribe(cb: () => void): () => void {
   listeners.add(cb)
   return () => {

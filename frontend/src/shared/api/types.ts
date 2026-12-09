@@ -385,6 +385,9 @@ export type PlaylistSummary = {
   description: string | null
   visibility: PlaylistVisibility
   cover_url: string | null
+  /** Covers of the first distinct albums, for the collage when there's no cover_url. */
+  cover_urls: string[]
+  source_url: string | null
   created_at: string
   updated_at: string
   track_count: number
@@ -415,6 +418,8 @@ export type PlaylistDetail = {
   description: string | null
   visibility: PlaylistVisibility
   cover_url: string | null
+  /** Where an imported playlist came from. */
+  source_url: string | null
   created_at: string
   updated_at: string
   is_owner: boolean

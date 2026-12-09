@@ -10,12 +10,17 @@ import { readCoverDataUrl } from '@/features/offline/storage'
  * Chromium can load the URL (offline, WiFi-without-internet), and prepares the
  * ground for surfaces that read the native session (e.g. Android Auto later).
  *
- * Downscaled to keep the metadata payload small; cached per video.
+ * Android keeps up to 320dp of a session's artwork (~900 px on a 1080p phone)
+ * and the media card draws it at about that size, so a 512 px copy came out
+ * blurry. Capping the short side keeps square covers at 1080 and 16:9 frames
+ * whole, since the OS crops those itself.
  */
-const MAX_PX = 512
+const MAX_SHORT_SIDE = 1080
+// Each entry is a few hundred KB of base64; only recent tracks come back.
+const CACHE_SIZE = 16
 const cache = new Map<string, string>()
 
-/** Resolve a track's cover to a downscaled `data:` URL for the native media
+/** Resolve a track's cover to a `data:` URL for the native media
  *  session. Prefers a downloaded cover (works offline), else fetches the remote
  *  URL (native `fetch` is routed through CapacitorHttp, so no CORS/tainted
  *  canvas). Returns null on web or on any failure — callers fall back to the
@@ -42,7 +47,10 @@ export async function nativeCoverDataUrl(
       URL.revokeObjectURL(obj)
     }
   }
-  if (out) cache.set(videoId, out)
+  if (out) {
+    cache.set(videoId, out)
+    if (cache.size > CACHE_SIZE) cache.delete(cache.keys().next().value!)
+  }
   return out
 }
 
@@ -61,7 +69,7 @@ function downscale(src: string): Promise<string | null> {
   return new Promise((resolve) => {
     const img = new Image()
     img.onload = () => {
-      const scale = Math.min(1, MAX_PX / Math.max(img.naturalWidth, img.naturalHeight, 1))
+      const scale = Math.min(1, MAX_SHORT_SIDE / Math.max(1, Math.min(img.naturalWidth, img.naturalHeight)))
       const w = Math.max(1, Math.round(img.naturalWidth * scale))
       const h = Math.max(1, Math.round(img.naturalHeight * scale))
       const canvas = document.createElement('canvas')
@@ -71,7 +79,7 @@ function downscale(src: string): Promise<string | null> {
       if (!ctx) return resolve(null)
       ctx.drawImage(img, 0, 0, w, h)
       try {
-        resolve(canvas.toDataURL('image/jpeg', 0.85))
+        resolve(canvas.toDataURL('image/jpeg', 0.9))
       } catch {
         resolve(null)
       }

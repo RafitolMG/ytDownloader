@@ -357,6 +357,23 @@ test('queue, track and position survive a reload @mobile', async ({ page }) => {
   expect((await audioState(page)).time).toBeGreaterThanOrEqual(12)
 })
 
+test('picking the restored track again plays it from the start', async ({ page }) => {
+  await page.goto('/playlists/pl-late_night')
+  await catalogRow(page, lateNightTitles[1]).click()
+  await expectAudible(page)
+  const bar = playerBar(page)
+  await page.locator('audio').evaluate((a: HTMLAudioElement) => { a.currentTime = 12 })
+  await bar.pause.click()
+  await expect.poll(() => page.evaluate(() => Number(localStorage.getItem('ytdl.player.position')))).toBe(12)
+
+  await page.reload()
+  await expectNowPlaying(page, lateNightTitles[1])
+  await expect(bar.play).toBeVisible()
+  await catalogRow(page, lateNightTitles[1]).click()
+  await expectAudible(page)
+  expect((await audioState(page)).time).toBeLessThan(12)
+})
+
 test('now playing mirrors the queue, skips, and links back to where it plays from', async ({ page }) => {
   await playLateNight(page)
   await page.getByRole('complementary', { name: 'Primary navigation' }).getByRole('link', { name: 'Home' }).click()

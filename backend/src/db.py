@@ -16,7 +16,7 @@ import time
 import unicodedata
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
-from typing import Any, Iterator
+from typing import Any, Iterable, Iterator
 
 # ── Paths ─────────────────────────────────────────────────────────────────────
 
@@ -215,6 +215,7 @@ CREATE TABLE IF NOT EXISTS playlists (
     description  TEXT,
     visibility   TEXT NOT NULL DEFAULT 'private',  -- 'public' | 'private'
     cover_url    TEXT,
+    source_url   TEXT,                             -- where an import came from
     created_at   TEXT NOT NULL,
     updated_at   TEXT NOT NULL
 );
@@ -408,6 +409,27 @@ def _migrate_artists(conn: sqlite3.Connection) -> None:
     )
 
 
+def _migrate_playlist_source_url(conn: sqlite3.Connection) -> None:
+    # Imports wrote "Imported from <url>" as the description. The description
+    # now holds the original playlist's own, and the link gets its column.
+    cols = {row["name"] for row in conn.execute("PRAGMA table_info(playlists)")}
+    if "source_url" not in cols:
+        conn.execute("ALTER TABLE playlists ADD COLUMN source_url TEXT")
+    conn.execute(
+        """
+        UPDATE playlists
+           SET source_url = substr(description, 15), description = NULL
+         WHERE source_url IS NULL
+           AND description GLOB 'Imported from http*'
+           AND instr(substr(description, 15), ' ') = 0
+           AND instr(description, char(10)) = 0
+        """
+    )
+    conn.execute(
+        "UPDATE playlists SET description = NULL WHERE description = 'Imported via track-list import'"
+    )
+
+
 # (version, migration_fn) in apply order. Bump past `current` runs only the new ones.
 _MIGRATIONS: list[tuple[int, Any]] = [
     (1, _migrate_jobs_owner_id),
@@ -419,6 +441,7 @@ _MIGRATIONS: list[tuple[int, Any]] = [
     (7, _migrate_ytm_cache),
     (8, _migrate_ytm_sync),
     (9, _migrate_artists),
+    (10, _migrate_playlist_source_url),
 ]
 
 
@@ -1300,6 +1323,7 @@ def create_playlist(
     name: str,
     description: str | None = None,
     visibility: str = PLAYLIST_PRIVATE,
+    source_url: str | None = None,
 ) -> None:
     if visibility not in _VISIBILITIES:
         visibility = PLAYLIST_PRIVATE
@@ -1309,10 +1333,10 @@ def create_playlist(
             """
             INSERT INTO playlists (
                 id, owner_id, name, description, visibility,
-                cover_url, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, NULL, ?, ?)
+                cover_url, source_url, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?)
             """,
-            (playlist_id, owner_id, name, description, visibility, now, now),
+            (playlist_id, owner_id, name, description, visibility, source_url, now, now),
         )
 
 
@@ -1334,8 +1358,9 @@ def update_playlist(
     cover_url: str | None = None,
 ) -> bool:
     """Partial update. Returns True iff a row was modified — False means the
-    patch was empty. Raises ValueError on an invalid `visibility`; returning
-    False for that used to discard the valid fields alongside it."""
+    patch was empty. An empty `description` clears it. Raises ValueError on an
+    invalid `visibility`; returning False for that used to discard the valid
+    fields alongside it."""
     updates: list[str] = []
     params: list[Any] = []
     if name is not None:
@@ -1343,7 +1368,7 @@ def update_playlist(
         params.append(name)
     if description is not None:
         updates.append("description = ?")
-        params.append(description)
+        params.append(description or None)
     if visibility is not None:
         if visibility not in _VISIBILITIES:
             raise ValueError(f"invalid visibility: {visibility!r}")
@@ -1363,6 +1388,15 @@ def update_playlist(
             tuple(params),
         )
         return cur.rowcount > 0
+
+
+def set_playlist_cover(playlist_id: str, cover_url: str | None) -> None:
+    """Set or clear (None) a playlist's own cover."""
+    with _write() as conn:
+        conn.execute(
+            "UPDATE playlists SET cover_url = ?, updated_at = ? WHERE id = ?",
+            (cover_url, _now(), playlist_id),
+        )
 
 
 def delete_playlist(playlist_id: str) -> bool:
@@ -1407,7 +1441,7 @@ def list_playlists(
     rows = conn.execute(
         f"""
         SELECT p.id, p.owner_id, p.name, p.description, p.visibility,
-               p.cover_url, p.created_at, p.updated_at,
+               p.cover_url, p.source_url, p.created_at, p.updated_at,
                (SELECT COUNT(*) FROM playlist_tracks pt WHERE pt.playlist_id = p.id) AS track_count,
                (p.owner_id = ?) AS is_owner
           FROM playlists p
@@ -1417,7 +1451,66 @@ def list_playlists(
         """,
         tuple(params),
     ).fetchall()
-    return [dict(r) for r in rows]
+    items = [dict(r) for r in rows]
+    collages = _playlist_collages(conn, [it["id"] for it in items])
+    for it in items:
+        it["cover_urls"] = collages.get(it["id"], [])
+    return items
+
+
+COLLAGE_SIZE = 4
+# Only the head of a playlist is scanned: one that opens with 50 tracks of the
+# same album shows that album alone, like the detail page does.
+_COLLAGE_SCAN = 50
+
+
+def collage_covers(tracks: Iterable[dict[str, Any]], limit: int = COLLAGE_SIZE) -> list[str]:
+    """First `limit` covers of distinct albums, in playlist order. Tracks of one
+    album carry different thumbnail urls (one per video), so the album title is
+    the key; a track without one counts as its own album. The frontend's
+    `collageCovers` applies the same rule to the detail page."""
+    seen: set[str] = set()
+    out: list[str] = []
+    for t in tracks:
+        url = t.get("thumbnail_url")
+        if not url:
+            continue
+        album = (t.get("album") or "").strip().lower()
+        key = f"album:{album}" if album else f"url:{url}"
+        if key in seen or f"url:{url}" in seen:
+            continue
+        seen.update((key, f"url:{url}"))
+        out.append(url)
+        if len(out) == limit:
+            break
+    return out
+
+
+def _playlist_collages(conn: sqlite3.Connection, playlist_ids: list[str]) -> dict[str, list[str]]:
+    if not playlist_ids:
+        return {}
+    marks = ",".join("?" * len(playlist_ids))
+    rows = conn.execute(
+        f"""
+        SELECT playlist_id, album, thumbnail_url FROM (
+            SELECT pt.playlist_id, t.album, t.thumbnail_url,
+                   ROW_NUMBER() OVER (PARTITION BY pt.playlist_id ORDER BY pt.position) AS rn
+              FROM playlist_tracks pt
+              JOIN tracks t
+                ON t.video_id = pt.video_id
+               AND t.codec    = pt.codec
+               AND t.bitrate  = pt.bitrate
+             WHERE pt.playlist_id IN ({marks})
+        )
+         WHERE rn <= ?
+         ORDER BY playlist_id, rn
+        """,
+        (*playlist_ids, _COLLAGE_SCAN),
+    ).fetchall()
+    by_playlist: dict[str, list[dict[str, Any]]] = {}
+    for r in rows:
+        by_playlist.setdefault(r["playlist_id"], []).append(dict(r))
+    return {pid: collage_covers(tracks) for pid, tracks in by_playlist.items()}
 
 
 def list_playlist_tracks(playlist_id: str) -> list[dict[str, Any]]:

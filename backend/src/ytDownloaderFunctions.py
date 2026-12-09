@@ -731,6 +731,7 @@ def get_playlist_tracks(url):
     Shape:
       {
         'title': str,
+        'description': str | None,
         'count': int,
         'thumbnail_url': str | None,
         'tracks': [
@@ -793,6 +794,7 @@ def get_playlist_tracks(url):
 
     return {
         'title': info.get('title', 'Unknown Playlist'),
+        'description': info.get('description') or None,
         'count': len(tracks),
         'thumbnail_url': thumbnail,
         'tracks': tracks,

@@ -113,6 +113,11 @@ LIBRARY_DIR: str = _env("LIBRARY_DIR", _DEFAULT_LIBRARY_DIR)
 # datacenter IP, where the n-sig challenge is on the critical path of every fetch.
 YTDLP_CACHE_DIR: str = _env("YTDLP_CACHE_DIR", os.path.join(os.path.dirname(LIBRARY_DIR), "yt-dlp-cache"))
 
+# Covers users upload for their playlists, on the same persistent volume.
+PLAYLIST_COVERS_DIR: str = _env(
+    "PLAYLIST_COVERS_DIR", os.path.join(os.path.dirname(LIBRARY_DIR), "playlist-covers")
+)
+
 # yt-dlp cookies. YouTube blocks datacenter IPs (Coolify / VPS) without an
 # authenticated session, so prod deployments must provide a Netscape-format
 # cookies.txt exported from a logged-in browser.

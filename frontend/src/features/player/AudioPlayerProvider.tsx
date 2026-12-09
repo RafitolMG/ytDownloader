@@ -18,6 +18,7 @@ import {
   msSetMetadata,
   msSetPlaybackState,
   msSetPosition,
+  msSetQueue,
 } from './mediaSession'
 import { resolveArtworkUrl } from '@/shared/lib/thumbnail'
 import { nativeCoverDataUrl } from './nativeCover'
@@ -151,6 +152,8 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
   const [pos, setPos] = useState(-1)
   const [isPlaying, setIsPlaying] = useState(false)
   const [isBuffering, setIsBuffering] = useState(false)
+  // Bumped to load the current track again from the start.
+  const [reloads, setReloads] = useState(0)
   // position/duration live in the external playbackStore, not React state — see
   // playbackStore.ts. The <audio> element itself remains the source of truth and
   // is read directly where a precise current value is needed (seek, mediaSession).
@@ -250,6 +253,9 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
     // mount — we resume paused, then re-enable autoplay for later track changes.
     const autoplay = autoplayRef.current
     autoplayRef.current = true
+    // The resume point belongs to the restored track: another one started
+    // before it loaded (e.g. from Android Auto) begins at 0.
+    if (autoplay) pendingSeekRef.current = null
     setPlaybackTime({ position: 0, duration: NaN })
     const track = current
     const load = () => {
@@ -281,7 +287,7 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true
     }
-  }, [current && trackKey(current)])
+  }, [current && trackKey(current), reloads])
 
   // Record a play after ~20s of actual listening so skips don't pollute the
   // history that drives "recently played" and personalized daily mixes. The
@@ -326,6 +332,13 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
       autoRadioSeenRef.current.clear()
       const clamped = Math.max(0, Math.min(startAt, nextQueue.length - 1))
       const newOrder = buildOrder(nextQueue.length, clamped, shuffle)
+      autoplayRef.current = true
+      // Picking the paused track that's already loaded (e.g. the one restored on
+      // launch) doesn't change the current track: load it again so it plays.
+      const cur = currentRef.current
+      if (cur && trackKey(cur) === trackKey(nextQueue[clamped]) && audioRef.current?.paused) {
+        setReloads((n) => n + 1)
+      }
       setQueue(nextQueue)
       setOrder(newOrder)
       // When shuffled, buildOrder parks `startAt` at order[0] so pos=0 is the
@@ -839,8 +852,10 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
   // Registered once: each re-registration is a bridge round-trip on native.
   useEffect(() => {
     const at = () => audioRef.current?.currentTime ?? 0
-    msSetActionHandler('play', () => actions.togglePlay())
-    msSetActionHandler('pause', () => actions.togglePlay())
+    msSetActionHandler('play', () => {
+      if (audioRef.current?.paused) actions.togglePlay()
+    })
+    msSetActionHandler('pause', () => actions.pause())
     msSetActionHandler('previoustrack', () => actions.prev())
     msSetActionHandler('nexttrack', () => actions.next())
     // Scrubbing + skip from the notification / lock screen / OS now-playing.
@@ -859,6 +874,26 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
       }
     }
   }, [actions])
+
+  // What's coming up, for Android Auto's queue view. Ids are queue positions,
+  // so picking one there is a jumpTo.
+  useEffect(() => {
+    if (pos < 0) {
+      msSetQueue([], null)
+      return
+    }
+    const items = order.slice(pos, pos + 50).map((qi, k) => {
+      const t = queue[qi]
+      const cover = offlineIndex.getCover(t.video_id) ?? t.thumbnail_url
+      return {
+        id: pos + k,
+        title: t.title ?? t.video_id,
+        subtitle: t.artist ?? undefined,
+        art: cover ? [cover] : undefined,
+      }
+    })
+    msSetQueue(items, pos)
+  }, [queue, order, pos])
 
   useLayoutEffect(() => {
     setNowPlaying(

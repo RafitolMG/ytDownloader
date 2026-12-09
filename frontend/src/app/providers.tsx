@@ -1,8 +1,10 @@
+import { Capacitor } from '@capacitor/core'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { BrowserRouter } from 'react-router-dom'
 import type { ReactNode } from 'react'
 import { AuthProvider } from '@/features/auth/AuthProvider'
 import { AudioPlayerProvider } from '@/features/player/AudioPlayerProvider'
+import { AndroidAuto } from '@/features/player/AndroidAuto'
 import { OfflineProvider } from '@/features/offline/OfflineProvider'
 import { setJobsChangedHandler } from '@/shared/api/client'
 import { ToastProvider } from '@/shared/ui/ToastProvider'
@@ -31,7 +33,10 @@ export function AppProviders({ children }: { children: ReactNode }) {
             {/* ToastProvider wraps the player so the player can surface toasts
                 (e.g. a track that fails to load). Children get both contexts. */}
             <ToastProvider>
-              <AudioPlayerProvider>{children}</AudioPlayerProvider>
+              <AudioPlayerProvider>
+                {Capacitor.isNativePlatform() && <AndroidAuto />}
+                {children}
+              </AudioPlayerProvider>
             </ToastProvider>
           </OfflineProvider>
         </AuthProvider>

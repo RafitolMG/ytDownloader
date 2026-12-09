@@ -73,7 +73,7 @@ export default function HomePage() {
       <div className="mb-9 grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-3 xl:grid-cols-4">
         <QuickTile label={t('playlist.liked')} liked to="/playlists/liked" />
         {mine.slice(0, 5).map((p) => (
-          <QuickTile key={p.id} label={p.name} art={p.cover_url} to={playlistPath(p.id)} />
+          <QuickTile key={p.id} label={p.name} art={p.cover_url} covers={p.cover_urls} to={playlistPath(p.id)} />
         ))}
         {(mixes.data?.mixes ?? []).slice(0, Math.max(0, 7 - Math.min(5, mine.length))).map((m) => (
           <QuickTile

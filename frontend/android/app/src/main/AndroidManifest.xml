@@ -22,6 +22,40 @@
             </intent-filter>
         </activity>
 
+        <!-- Media session + Android Auto. Playback runs in the WebView; this
+             service keeps it alive in the background and lets Android Auto
+             browse and control it. -->
+        <service
+            android:name=".media.PlaybackService"
+            android:exported="true"
+            android:foregroundServiceType="mediaPlayback">
+            <intent-filter>
+                <action android:name="android.media.browse.MediaBrowserService" />
+                <action android:name="android.intent.action.MEDIA_BUTTON" />
+            </intent-filter>
+        </service>
+
+        <receiver
+            android:name="androidx.media.session.MediaButtonReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MEDIA_BUTTON" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Covers for Android Auto, which only takes content:// URIs. -->
+        <provider
+            android:name=".media.ArtworkProvider"
+            android:authorities="${applicationId}.artwork"
+            android:exported="true" />
+
+        <meta-data
+            android:name="com.google.android.gms.car.application"
+            android:resource="@xml/automotive_app_desc" />
+        <meta-data
+            android:name="com.google.android.gms.car.notification.SmallIcon"
+            android:resource="@drawable/ic_stat_music" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
@@ -40,10 +74,8 @@
     <uses-permission
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="28" />
-    <!-- Background audio: the media-session plugin runs a mediaPlayback
-         foreground service. FOREGROUND_SERVICE_MEDIA_PLAYBACK is required from
-         Android 14 (API 34) and the plugin (built for an older target) doesn't
-         declare it. -->
+    <!-- Background audio: PlaybackService is a mediaPlayback foreground
+         service (FOREGROUND_SERVICE_MEDIA_PLAYBACK from Android 14). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
 </manifest>

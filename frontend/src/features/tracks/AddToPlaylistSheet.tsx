@@ -5,7 +5,7 @@ import { api } from '@/shared/api/client'
 import { useT } from '@/shared/i18n'
 import { Sheet } from '@/shared/ui/Overlay'
 import { Button } from '@/shared/ui/Button'
-import { Cover } from '@/shared/ui/Cover'
+import { PlaylistArt } from '@/features/playlists/PlaylistArt'
 import { useToast } from '@/shared/ui/ToastProvider'
 
 type Key = { video_id: string; codec: string; bitrate: string }
@@ -105,13 +105,17 @@ export function AddToPlaylistSheet({ tracks, onClose }: { tracks: Key[]; onClose
                 onClick={() => add.mutate({ id: p.id, name: p.name })}
                 className="focus-vis w-full flex items-center gap-3 rounded-sm p-2 text-left hover:bg-violet/15 disabled:opacity-50"
               >
-                {p.cover_url ? (
-                  <Cover src={p.cover_url} size="sm" className="size-12 shrink-0" />
-                ) : (
-                  <span className="size-12 shrink-0 rounded-sm cover-placeholder inline-flex items-center justify-center text-ink-hi/80">
-                    <ListMusic className="size-5" />
-                  </span>
-                )}
+                <PlaylistArt
+                  cover={p.cover_url}
+                  covers={p.cover_urls}
+                  size="sm"
+                  className="size-12 shrink-0"
+                  fallback={
+                    <span className="size-12 shrink-0 rounded-sm cover-placeholder inline-flex items-center justify-center text-ink-hi/80">
+                      <ListMusic className="size-5" />
+                    </span>
+                  }
+                />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-sans font-semibold text-ink-hi">{p.name}</span>
                   <span className="block text-sm text-ink-lo">
