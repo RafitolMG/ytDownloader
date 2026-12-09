@@ -295,7 +295,6 @@ export const es = {
   'playlist.empty': 'Esta playlist está vacía',
   'playlist.emptyHint': 'Añade canciones desde el menú ⋯ de cualquier canción.',
   'playlist.likedEmpty': 'Aún no has guardado nada',
-  'playlist.likedEmptyHint': 'Toca ♥ en cualquier canción para guardarla aquí.',
   'playlist.export': 'Exportar',
   'playlist.edit': 'Editar playlist',
   'playlist.delete': 'Eliminar playlist',

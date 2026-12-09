@@ -286,7 +286,6 @@ export const en: Dict = {
   'playlist.empty': 'This playlist is empty',
   'playlist.emptyHint': 'Add songs from the ⋯ menu on any song.',
   'playlist.likedEmpty': 'Nothing saved yet',
-  'playlist.likedEmptyHint': 'Tap ♥ on any song to save it here.',
   'playlist.export': 'Export',
   'playlist.edit': 'Edit playlist',
   'playlist.delete': 'Delete playlist',
