@@ -71,7 +71,12 @@ export component NowPlaying inherits Rectangle {
                 }
             }
         }
-        Rectangle { width: 40px; }
+        TransportButton {
+            y: (parent.height - self.height) / 2 + 4px;
+            icon: Icons.ellipsis; icon-size: 24px; tip: T.tr("common.more");
+            enabled: !Player.remote;
+            clicked => { Player.menu(self.absolute-position.x + self.width - 264px, self.absolute-position.y + self.height + 6px); }
+        }
     }
 
     flick := Flickable {

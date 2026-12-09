@@ -118,6 +118,8 @@ export global Player {
     callback go-context();
     // minutes, 0 = when the song ends, -1 = off
     callback sleep(int);
+    // the song's ⋯ menu, from the now-playing view
+    callback menu(length, length);
 }
 
 // What a row or card asks for. `list` names the collection it was drawn from

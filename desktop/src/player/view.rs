@@ -63,6 +63,15 @@ impl App {
             }
         });
         let app = Rc::downgrade(self);
+        g.on_menu(move |x, y| {
+            if let Some(app) = app.upgrade() {
+                let t = app.player.borrow().queue.current().cloned();
+                if let Some(t) = t.filter(|t| t.playable()) {
+                    app.open_menu(t, Default::default(), x, y);
+                }
+            }
+        });
+        let app = Rc::downgrade(self);
         g.on_go_context(move || {
             if let Some(app) = app.upgrade() {
                 let from = app.player.borrow().from.clone();

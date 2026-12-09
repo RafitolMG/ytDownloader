@@ -411,6 +411,9 @@ impl App {
     }
 
     pub fn go(self: &Rc<Self>, page: &str, arg: &str) {
+        // Going somewhere from the now-playing view (a menu's "go to
+        // artist") shows the page.
+        self.ui().global::<Player>().set_now_open(false);
         let route = Route { page: page.into(), arg: arg.into() };
         {
             let mut stack = self.stack.borrow_mut();

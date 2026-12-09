@@ -246,6 +246,11 @@ impl App {
                 }
             }
             "plmenu" => self.playlist_menu(500.0, 330.0),
+            "nowmenu" => self.ui().global::<Player>().invoke_menu(990.0, 62.0),
+            "now" => {
+                self.ui().global::<Player>().set_now_open(true);
+                self.sync_queue();
+            }
             "pick" => self.ui().global::<Menu>().invoke_pick(arg.into()),
             "edit" => {
                 let p = self.coll.borrow().playlist.clone();
