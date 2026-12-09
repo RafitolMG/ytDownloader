@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowDownToLine, FileUp, Heart, ListMusic, Lock, Plus, Search, X } from 'lucide-react'
+import { ArrowDownToLine, FileUp, Heart, ListMusic, Lock, Plus } from 'lucide-react'
 import { api } from '@/shared/api/client'
 import type { CatalogSort, PlaylistSummary } from '@/shared/api/types'
 import { groupLibraryAlbums, groupLibraryArtists } from '@/features/albums/libraryAlbums'
@@ -15,6 +15,7 @@ import { VirtualTrackList } from '@/features/tracks/VirtualTrackList'
 import { catalogToLibrary, playlistRowToLibrary } from '@/shared/lib/libraryItem'
 import { useDebounced } from '@/shared/lib/useDebounced'
 import { useT } from '@/shared/i18n'
+import { FilterField } from '@/shared/ui/FilterField'
 import { Button, IconButton } from '@/shared/ui/Button'
 import { Cover } from '@/shared/ui/Cover'
 import { PlaylistArt } from '@/features/playlists/PlaylistArt'
@@ -74,21 +75,7 @@ export default function LibraryPage() {
         <Chips<Tab> label={t('library.title')} value={tab} onChange={setTab} options={tabs} className="flex-1" />
         {tab !== 'offline' && (
           <div className="flex items-center gap-2">
-            <label className="library-filter">
-              <Search className="size-4 shrink-0 text-ink-lo" />
-              <input
-                value={filter}
-                onChange={(e) => setFilter(e.target.value)}
-                placeholder={t('library.filterPlaceholder')}
-                aria-label={t('library.filter')}
-                className="min-w-0 flex-1 bg-transparent text-sm text-ink-hi placeholder:text-ink-lo outline-none"
-              />
-              {filter && (
-                <button type="button" onClick={() => setFilter('')} aria-label={t('search.clear')} className="text-ink-lo hover:text-ink-hi">
-                  <X className="size-4" />
-                </button>
-              )}
-            </label>
+            <FilterField value={filter} onChange={setFilter} placeholder={t('library.filterPlaceholder')} label={t('library.filter')} />
             {tab !== 'catalog' && (
               <select
                 value={sort}

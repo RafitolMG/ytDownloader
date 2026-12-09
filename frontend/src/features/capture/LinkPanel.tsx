@@ -231,9 +231,7 @@ export function LinkPanel({ link, onClose }: { link: string; onClose: () => void
 
       {c.phase === 'done' && (
         <div className="mt-5 flex flex-wrap items-center gap-3">
-          <span className="inline-flex size-9 items-center justify-center rounded-full bg-cool/15 text-cool">
-            <Check className="size-5" />
-          </span>
+          <Check className="size-6 shrink-0 text-cool" aria-hidden />
           <div className="min-w-0 flex-1">
             <p className="font-semibold text-ink-hi">
               {c.completedAsImport ? (c.meta.is_playlist ? t('capture.doneLibraryPlaylist') : t('capture.doneLibrary')) : t('capture.done')}

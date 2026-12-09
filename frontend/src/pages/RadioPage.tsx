@@ -80,7 +80,8 @@ export default function RadioPage() {
           return (
             <>
               {it.artist ?? t('common.unknownArtist')}
-              {r && <span className={`reason-tag is-${r}`}>{t(`radio.reason.${r}`)}</span>}
+              {/* Every song here is radio: only the other reasons are news. */}
+              {r && r !== 'radio' && <span className={`reason-tag is-${r}`}>{t(`radio.reason.${r}`)}</span>}
             </>
           )
         }}

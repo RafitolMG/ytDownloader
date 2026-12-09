@@ -44,7 +44,7 @@ export function MobileTopBar() {
       {isRoot ? (
         <Logo />
       ) : (
-        <button type="button" onClick={back} aria-label={t('nav.back')} className="focus-vis -ml-2 size-10 inline-flex items-center justify-center rounded-full text-ink-hi hover:bg-violet/15 active:bg-violet/20 md:ml-0 md:bg-page/60">
+        <button type="button" onClick={back} aria-label={t('nav.back')} className="focus-vis -ml-2 size-10 inline-flex items-center justify-center rounded-sm text-ink-hi hover:bg-violet/15 active:bg-violet/20 md:ml-0 md:bg-page/60">
           <ArrowLeft className="size-6" />
         </button>
       )}
@@ -56,7 +56,7 @@ export function MobileTopBar() {
           </span>
         )}
         {active > 0 && (
-          <NavLink to="/downloads" className="focus-vis relative size-10 md:hidden inline-flex items-center justify-center rounded-full text-cool" aria-label={t('nav.activeDownloads', { n: active })}>
+          <NavLink to="/downloads" className="focus-vis relative size-10 md:hidden inline-flex items-center justify-center rounded-sm text-cool" aria-label={t('nav.activeDownloads', { n: active })}>
             <Download className="size-5 animate-pulse" />
             <span className="side-badge">{active}</span>
           </NavLink>

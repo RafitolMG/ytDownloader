@@ -183,7 +183,7 @@ export const es = {
   'capture.audio': 'Audio',
   'capture.start': 'Descargar',
   'capture.abort': 'Cancelar',
-  'capture.done': 'Listo',
+  'capture.done': 'Guardado en tu dispositivo',
   'capture.doneLibrary': 'Ya está en tu biblioteca',
   'capture.doneLibraryPlaylist': 'Playlist añadida a tu biblioteca',
   'capture.openLiked': 'Ver Me gusta',

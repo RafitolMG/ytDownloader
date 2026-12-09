@@ -151,7 +151,7 @@ export default function NowPlayingView({ onClose }: { onClose: () => void }) {
               onClick={(e) => setSleepAnchor(e.currentTarget.getBoundingClientRect())}
               aria-label={t('player.sleepTimer')}
               title={t('player.sleepTimer')}
-              className={`focus-vis inline-flex h-10 items-center gap-2 rounded-full px-3 text-sm transition ${sleep ? 'text-cool bg-cool/10' : 'text-ink-lo hover:text-ink-hi'}`}
+              className={`focus-vis inline-flex h-10 items-center gap-2 rounded-sm px-2 font-pixel text-lg transition ${sleep ? 'text-cool drop-shadow-[0_0_6px_rgba(0,240,255,0.6)]' : 'text-ink-lo hover:text-ink-hi'}`}
             >
               <Moon className="size-[18px]" />
               {sleep && <SleepLabel />}
@@ -161,7 +161,7 @@ export default function NowPlayingView({ onClose }: { onClose: () => void }) {
               <Link
                 to={albumPath(cur.album, cur.album_artist ?? cur.artist)}
                 onClick={onClose}
-                className="focus-vis inline-flex h-10 items-center gap-2 rounded-full px-3 text-sm text-ink-lo hover:text-ink-hi"
+                className="focus-vis inline-flex h-10 items-center gap-2 rounded-sm px-2 text-sm text-ink-lo hover:text-ink-hi"
               >
                 <Disc3 className="size-[18px]" />
                 {t('entity.album')}

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowDown, ArrowUp, ArrowUpDown, Check, Ellipsis, FileDown, GripVertical, ImageOff, ImagePlus, ListMusic, Pencil, Search, Share2, Trash2, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, ArrowUpDown, Check, Ellipsis, FileDown, GripVertical, ImageOff, ImagePlus, ListMusic, Pencil, Search, Share2, Trash2 } from 'lucide-react'
 import { API_BASE, api } from '@/shared/api/client'
 import type { PlaylistDetail, PlaylistTrackRow, PlaylistVisibility } from '@/shared/api/types'
 import { useOffline } from '@/features/offline/OfflineProvider'
@@ -17,6 +17,7 @@ import { SAVE_LOCATION, saveTextToDevice, savesNatively } from '@/shared/lib/fil
 import { playlistRowToLibrary } from '@/shared/lib/libraryItem'
 import { useDebounced } from '@/shared/lib/useDebounced'
 import { useT } from '@/shared/i18n'
+import { FilterField } from '@/shared/ui/FilterField'
 import { Button, ButtonLink, IconButton } from '@/shared/ui/Button'
 import { Cover, CoverCollage } from '@/shared/ui/Cover'
 import { EntityHeader } from '@/shared/ui/EntityHeader'
@@ -228,21 +229,7 @@ function Loaded({ playlist }: { playlist: PlaylistDetail }) {
       )}
 
       {order.length > 12 && !reordering && (
-        <label className="library-filter mb-4 sm:!w-72">
-          <Search className="size-4 shrink-0 text-ink-lo" />
-          <input
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-            placeholder={t('playlist.filter')}
-            aria-label={t('playlist.filter')}
-            className="min-w-0 flex-1 bg-transparent text-sm text-ink-hi placeholder:text-ink-lo outline-none"
-          />
-          {filter && (
-            <button type="button" onClick={() => setFilter('')} aria-label={t('search.clear')} className="text-ink-lo hover:text-ink-hi">
-              <X className="size-4" />
-            </button>
-          )}
-        </label>
+        <FilterField value={filter} onChange={setFilter} placeholder={t('playlist.filter')} label={t('playlist.filter')} className="mb-4 sm:!w-72" />
       )}
 
       {order.length === 0 ? (

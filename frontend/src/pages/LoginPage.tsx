@@ -94,12 +94,11 @@ export default function LoginPage() {
           </div>
         )}
 
-        {/* An unlit key until both fields are filled, lit once it can sign in. */}
         <Button
           type="submit"
-          variant={ready ? 'primary' : 'secondary'}
+          variant="primary"
           size="lg"
-          className="mt-2 w-full disabled:opacity-80"
+          className="mt-2 w-full"
           icon={<LogIn className="size-5" aria-hidden />}
           busy={busy}
           disabled={!ready}

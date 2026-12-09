@@ -65,7 +65,7 @@ export const RemoteTrackCard = memo(function RemoteTrackCard({ item, own }: { it
         disabled={dl.isPending || dl.isDone}
         aria-label={`${dl.isDone ? t('track.downloaded') : t('track.download')}: ${item.title ?? item.video_id}`}
         title={dl.isDone ? t('track.downloaded') : t('track.download')}
-        className="focus-vis absolute left-2 top-2 size-8 rounded-full inline-flex items-center justify-center bg-page/80 text-cool border border-cool/40 backdrop-blur-sm hover:bg-page disabled:opacity-100"
+        className="focus-vis absolute left-2 top-2 size-8 rounded-sm inline-flex items-center justify-center bg-page/80 text-cool border border-cool/40 backdrop-blur-sm hover:bg-page disabled:opacity-100"
       >
         {dl.isDone ? (
           <Check className="size-4" />

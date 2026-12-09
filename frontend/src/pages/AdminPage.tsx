@@ -5,6 +5,7 @@ import { api } from '@/shared/api/client'
 import type { AdminSystem, AdminTrack, AdminTrackSort, AdminUser } from '@/shared/api/types'
 import { usePlayerActions } from '@/features/player/AudioPlayerProvider'
 import { JobItem } from '@/features/queue/JobItem'
+import { Avatar } from '@/app/shell/ProfileMenu'
 import { fmtDuration } from '@/shared/lib/format'
 import { fmtNumber, fmtRelative, useT, type MsgKey } from '@/shared/i18n'
 import { Button } from '@/shared/ui/Button'
@@ -117,11 +118,11 @@ function UsersView() {
     <ul className="track-list">
       {users.map((u: AdminUser) => (
         <li key={u.user_id} className="track-row !cursor-default">
-          <span className="avatar size-10 shrink-0 text-base">{(u.username || '?').charAt(0).toUpperCase()}</span>
+          <Avatar name={u.username || '?'} className="size-10 shrink-0 text-base" />
           <div className="min-w-0 flex-1 py-1.5">
             <div className="flex items-center gap-2">
               <span className="track-title">{u.username || u.user_id}</span>
-              {u.role === 'ADMIN' && <span className="job-status is-error">{t('admin.role.admin')}</span>}
+              {u.role === 'ADMIN' && <span className="font-pixel text-base uppercase leading-tight tracking-widest text-hot-ink">{t('admin.role.admin')}</span>}
             </div>
             <div className="truncate text-[13px] text-ink-lo">
               {[t('admin.userLibrary', { n: u.library_count }), t('common.plays', { n: u.play_count }), u.last_seen_at ? t('admin.lastSeen', { when: fmtRelative(u.last_seen_at) }) : null]
