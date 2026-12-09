@@ -9,6 +9,7 @@ Gateway pattern (JWT never leaves the server).
 ```
 backend/     FastAPI on :8000 — yt-dlp + ffmpeg + SQLite queue + HomeAuth gateway
 frontend/    Vite + React + TS + Tailwind v4 on :5273
+desktop/     Tauri (Rust) app for Windows, macOS and Linux
 scripts/     dev-up.sh / dev-down.sh
 ```
 
@@ -140,11 +141,30 @@ prefix is enough to keep the upgrade headers. No special label required.
 > created on first boot). Mounting `/app/data` to a volume is what makes the
 > queue persistent — without it, every redeploy starts with an empty history.
 
+## Desktop app
+
+`desktop/` is a Tauri shell around the live site: the window opens
+<https://ytdl.rafitolmg.dev>, so every web deploy reaches it with no rebuild. The
+Rust side adds what a webview lacks: a start page that waits for the server,
+saving files to Downloads (`save_url` / `save_text`, granted to that origin only)
+and external links in the browser.
+
+```bash
+cd desktop && npm ci
+YTDL_URL=http://127.0.0.1:5273 npm run dev   # against a local stack
+npm run build                                 # installers for this OS
+```
+
+Linux needs `webkit2gtk-4.1` to build. The `desktop` workflow builds all three
+systems on every change; pushing a `desktop-vX.Y.Z` tag (matching
+`tauri.conf.json`) publishes the release that `/app` links to.
+
 ## Stack
 
 - **Backend**: Python 3.14 + FastAPI + httpx + yt-dlp + ffmpeg + SQLite (WAL).
 - **Frontend**: React 19 + Vite + TypeScript + Tailwind v4 + react-query.
 - **Auth**: HomeAuth (external) via server-to-server JWT validation.
+- **Desktop**: Tauri 2 (Rust) over the system webview.
 
 
 ## Licencia
