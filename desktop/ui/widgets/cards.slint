@@ -158,6 +158,8 @@ export component Shelf inherits Rectangle {
     height: CardSize.shelf + 53.5px;
     property <length> step: CardSize.shelf + 16px;
     property <length> content: cards.length * step - 16px;
+    // Watches the pointer for the arrows; events still reach the cards.
+    hover := TouchArea {
     // 4px of room above the cards for their hover glow, outside the shelf
     flick := Flickable {
         y: -4px;
@@ -173,23 +175,21 @@ export component Shelf inherits Rectangle {
             for c[i] in root.cards: MediaCard { card: c; list: root.list; index: i; }
         }
     }
-    hover := TouchArea {
-        // Only watches the pointer for the arrows; clicks fall through to the cards.
-        enabled: false;
-    }
-    if flick.content-x < 0px: arrow-l := Rectangle {
+    // on the web they show while the pointer is over the shelf
+    if hover.has-hover && flick.content-x < 0px: arrow-l := Rectangle {
         x: -20px; y: CardSize.shelf / 2 - 16px; width: 40px; height: 40px;
         border-radius: 2px; background: #1a0a2ef2; border-width: 1px; border-color: Theme.border;
         drop-shadow-blur: 16px; drop-shadow-offset-y: 4px; drop-shadow-color: #00000080;
         Icon { source: Icons.chevron-left; tint: Theme.ink-hi; size: 20px; }
         TouchArea { mouse-cursor: pointer; clicked => { flick.content-x = min(0px, flick.content-x + root.width * 0.85); } }
     }
-    if flick.content-x > root.width - flick.content-width + 1px: Rectangle {
+    if hover.has-hover && flick.content-x > root.width - flick.content-width + 1px: Rectangle {
         x: root.width - 20px; y: CardSize.shelf / 2 - 16px; width: 40px; height: 40px;
         border-radius: 2px; background: #1a0a2ef2; border-width: 1px; border-color: Theme.border;
         drop-shadow-blur: 16px; drop-shadow-offset-y: 4px; drop-shadow-color: #00000080;
         Icon { source: Icons.chevron-right; tint: Theme.ink-hi; size: 20px; }
         TouchArea { mouse-cursor: pointer; clicked => { flick.content-x = max(root.width - flick.content-width, flick.content-x - root.width * 0.85); } }
+    }
     }
 }
 

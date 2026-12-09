@@ -59,6 +59,7 @@ pub struct App {
     pub jobs: RefCell<crate::pages::jobs::JobsState>,
     pub import: RefCell<crate::pages::import::ImportState>,
     pub prefs: RefCell<crate::pages::prefs::PrefsState>,
+    pub stats: RefCell<crate::pages::stats::StatsState>,
     pub clipboard: RefCell<Option<Option<arboard::Clipboard>>>,
     toast_actions: RefCell<HashMap<i32, Box<dyn Fn(&Rc<App>)>>>,
 }
@@ -103,6 +104,7 @@ impl App {
             jobs: RefCell::default(),
             import: RefCell::default(),
             prefs: RefCell::default(),
+            stats: RefCell::default(),
             clipboard: RefCell::new(None),
             toast_actions: RefCell::default(),
         });
@@ -124,6 +126,7 @@ impl App {
         app.wire_jobs(ui);
         app.wire_import(ui);
         app.wire_prefs(ui);
+        app.wire_stats(ui);
         app.player_init();
         app.check_session();
         app
@@ -503,6 +506,7 @@ impl App {
             "downloads" => self.load_downloads(),
             "import" => self.import_render(),
             "settings" => self.load_settings(),
+            "stats" => self.load_stats(),
             _ => {}
         }
     }

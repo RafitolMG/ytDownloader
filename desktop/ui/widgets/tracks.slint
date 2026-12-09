@@ -126,6 +126,10 @@ export component TrackRow inherits Rectangle {
                 }
             }
         }
+        if root.item.trail != "": Text {
+            text: root.item.trail; font-family: Theme.pixel; font-size: 18px; color: Theme.ink-mid;
+            vertical-alignment: center;
+        }
         if !root.item.remote: like := RowKey {
             icon: root.item.liked ? Icons.heart-filled : Icons.heart;
             tint: root.item.liked ? Theme.hot : self.hovered ? Theme.ink-hi : Theme.ink-lo;

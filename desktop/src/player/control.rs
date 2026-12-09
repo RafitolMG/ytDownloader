@@ -278,6 +278,7 @@ impl App {
             "capvideo" => self.ui().global::<Cap>().invoke_pick_video(arg.parse::<i32>().unwrap_or(0)),
             "capstart" => self.ui().global::<Cap>().invoke_start(),
             "go" => self.go(arg, ""),
+            "period" => self.ui().global::<St>().invoke_pick_period(arg.into()),
             "keys" => self.ui().global::<Nav>().set_shortcuts_open(true),
             "ytm" => self.ui().global::<Prefs>().invoke_set_ytm(arg == "on"),
             "impsrc" => self.ui().global::<Imp>().set_source(arg.replace('|', "\n").into()),

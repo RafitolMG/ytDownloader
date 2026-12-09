@@ -99,6 +99,6 @@ Screens of `frontend/src/pages` and the shell; tick when the native one matches.
 - [x] Explore
 - [x] Explore playlist
 - [x] Import
-- [ ] Stats
+- [x] Stats
 - [x] Settings
 - [ ] Admin

@@ -87,6 +87,7 @@ impl App {
             dl_error: SharedString::default(),
             tag: SharedString::default(),
             tag_kind: SharedString::default(),
+            trail: SharedString::default(),
         }
     }
 
