@@ -9,7 +9,7 @@ export global CardSize {
     out property <length> shelf: Theme.xl ? 192px : 176px;
 }
 
-component CardArt inherits Rectangle {
+export component CardArt inherits Rectangle {
     in property <CardItem> card;
     in property <length> side;
     property <int> px: side / 1px;

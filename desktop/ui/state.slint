@@ -44,6 +44,8 @@ export global Toasts {
 // One song as every list draws it: downloaded (plays from the server) or a
 // YouTube Music result (`remote`: previews, the cloud button downloads it).
 export struct TrackItem {
+    // place in its list (rows of long lists come a window at a time)
+    pos: int,
     key: string,
     id: string,
     title: string,
@@ -168,4 +170,10 @@ export global QueueState {
     callback jump(int);
     callback remove(int);
     callback save(string);
+}
+
+// Long lists send only the rows around the view; the list asks for more as
+// it scrolls (`first`: first row in view).
+export global Rows {
+    callback window(/* list */ string, /* first */ int);
 }

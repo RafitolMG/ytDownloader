@@ -1,0 +1,337 @@
+//! A playlist's own actions: its ⋯ menu, edit (name, description,
+//! visibility, cover), new playlist, delete, reorder, export.
+
+use crate::app::{App, Route};
+use crate::*;
+use serde_json::json;
+use slint::{ComponentHandle, SharedString};
+use std::rc::Rc;
+
+#[derive(Default)]
+pub struct EditState {
+    /// The playlist being edited; None while creating one.
+    pub id: Option<String>,
+    /// A picked cover as a JPEG data URL; `drop` removes the current one.
+    pub cover: Option<String>,
+    pub drop: bool,
+}
+
+/// A picked image as a square JPEG data URL of at most 1080 px (the API
+/// takes up to a million characters), and a preview of it.
+fn prepare_cover(bytes: &[u8]) -> Result<(String, slint::SharedPixelBuffer<slint::Rgba8Pixel>), String> {
+    use base64::Engine;
+    let img = image::load_from_memory(bytes).map_err(|e| e.to_string())?;
+    let side = img.width().min(img.height());
+    if side == 0 {
+        return Err("empty image".into());
+    }
+    let sq = img.crop_imm((img.width() - side) / 2, (img.height() - side) / 2, side, side);
+    let out = side.min(1080);
+    let sq = if out < side { sq.resize_exact(out, out, image::imageops::FilterType::CatmullRom) } else { sq };
+    let rgb = sq.to_rgb8();
+    for quality in [88u8, 75, 60] {
+        let mut buf = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut buf, quality).encode_image(&rgb).map_err(|e| e.to_string())?;
+        let data = format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(&buf));
+        if data.len() <= 1_000_000 {
+            let preview = sq.resize(224, 224, image::imageops::FilterType::Triangle).to_rgba8();
+            let px = slint::SharedPixelBuffer::clone_from_slice(preview.as_raw(), preview.width(), preview.height());
+            return Ok((data, px));
+        }
+    }
+    Err("image too large".into())
+}
+
+impl App {
+    pub fn wire_playlist(self: &Rc<Self>, ui: &AppWindow) {
+        let g = ui.global::<PlEdit>();
+        macro_rules! on {
+            ($set:ident, |$app:ident| $body:expr) => {{
+                let weak = Rc::downgrade(self);
+                g.$set(move || {
+                    if let Some($app) = weak.upgrade() {
+                        $body;
+                    }
+                });
+            }};
+        }
+        on!(on_close, |app| app.ui().global::<PlEdit>().set_open(false));
+        on!(on_close_delete, |app| app.ui().global::<PlEdit>().set_deleting(false));
+        on!(on_save, |app| app.playlist_save());
+        on!(on_pick_cover, |app| app.pick_cover());
+        on!(on_drop_cover, |app| {
+            let ui = app.ui();
+            let g = ui.global::<PlEdit>();
+            let mut e = app.editing.borrow_mut();
+            if e.cover.is_some() {
+                e.cover = None;
+                g.set_has_draft(false);
+            } else {
+                e.drop = true;
+                let mut art = g.get_art();
+                art.cover = SharedString::default();
+                g.set_art(art);
+            }
+        });
+        on!(on_confirm_delete, |app| app.playlist_delete());
+        let weak = Rc::downgrade(self);
+        ui.global::<Lists>().on_new_playlist(move || {
+            if let Some(app) = weak.upgrade() {
+                app.open_edit(None);
+            }
+        });
+        let c = ui.global::<Coll>();
+        let weak = Rc::downgrade(self);
+        c.on_move(move |from, to| {
+            if let Some(app) = weak.upgrade() {
+                app.playlist_move(from as usize, to as usize);
+            }
+        });
+        let weak = Rc::downgrade(self);
+        c.on_done_reorder(move || {
+            if let Some(app) = weak.upgrade() {
+                app.ui().global::<Coll>().set_reordering(false);
+            }
+        });
+    }
+
+    /// The ⋯ key on a playlist page.
+    pub fn playlist_menu(self: &Rc<Self>, x: f32, y: f32) {
+        let Some(p) = self.coll.borrow().playlist.clone() else { return };
+        let n = self.coll.borrow().tracks.len();
+        let mut entries: Vec<MenuEntry> = vec![];
+        let add = |entries: &mut Vec<MenuEntry>, id: &str, icon: &str, text: String, danger: bool| {
+            entries.push(MenuEntry { id: id.into(), icon: icon.into(), text: text.into(), enabled: true, danger, ..Default::default() });
+        };
+        if p.is_owner {
+            add(&mut entries, "pl-edit", "pencil", self.t("playlist.edit"), false);
+            if n > 1 {
+                add(&mut entries, "pl-reorder", "arrow-up-down", self.t("playlist.reorder"), false);
+            }
+        }
+        if p.visibility == "public" {
+            add(&mut entries, "pl-link", "share-2", self.t("common.copyLink"), false);
+        }
+        if n > 0 {
+            add(&mut entries, "pl-export", "file-down", self.t("playlist.export"), false);
+        }
+        if p.is_owner {
+            entries.push(MenuEntry { divider: true, ..Default::default() });
+            add(&mut entries, "pl-delete", "trash-2", self.t("playlist.delete"), true);
+        }
+        self.open_menu_entries(entries, x, y);
+    }
+
+    pub fn playlist_action(self: &Rc<Self>, id: &str) {
+        let Some(p) = self.coll.borrow().playlist.clone() else { return };
+        match id {
+            "pl-edit" => self.open_edit(Some(&p)),
+            "pl-reorder" => {
+                let ui = self.ui();
+                let g = ui.global::<Coll>();
+                g.set_filter(SharedString::default());
+                self.coll.borrow_mut().filter.clear();
+                self.coll_render();
+                g.set_reordering(true);
+            }
+            "pl-link" => {
+                let base = self.settings.borrow().server.trim_end_matches('/').to_string();
+                self.copy_link(&format!("{base}/playlists/{}", p.id));
+            }
+            "pl-export" => self.playlist_export(),
+            "pl-delete" => {
+                let ui = self.ui();
+                let g = ui.global::<PlEdit>();
+                g.set_delete_name(p.name.clone().into());
+                g.set_delete_busy(false);
+                g.set_deleting(true);
+            }
+            _ => {}
+        }
+    }
+
+    pub fn open_edit(self: &Rc<Self>, p: Option<&model::PlaylistDetail>) {
+        *self.editing.borrow_mut() = EditState { id: p.map(|p| p.id.clone()), ..Default::default() };
+        let ui = self.ui();
+        let g = ui.global::<PlEdit>();
+        g.set_creating(p.is_none());
+        g.set_name(p.map(|p| p.name.clone()).unwrap_or_default().into());
+        g.set_description(p.map(|p| p.description.clone()).unwrap_or_default().into());
+        g.set_public(p.map(|p| p.visibility == "public").unwrap_or(false));
+        g.set_art(ui.global::<Coll>().get_art());
+        g.set_has_draft(false);
+        g.set_busy(false);
+        g.set_picking(false);
+        g.set_open(true);
+    }
+
+    fn pick_cover(self: &Rc<Self>) {
+        self.ui().global::<PlEdit>().set_picking(true);
+        let title = self.t("playlist.cover");
+        self.fetch(
+            async move {
+                let file = rfd::AsyncFileDialog::new().set_title(&title).add_filter("Image", &["jpg", "jpeg", "png", "webp", "gif", "bmp"]).pick_file().await;
+                let Some(file) = file else { return Ok(None) };
+                let bytes = file.read().await;
+                Ok(Some(tokio::task::spawn_blocking(move || prepare_cover(&bytes)).await.map_err(|e| api::ApiError { status: 0, message: e.to_string() })?))
+            },
+            |app, r| {
+                let ui = app.ui();
+                let g = ui.global::<PlEdit>();
+                g.set_picking(false);
+                match r {
+                    Ok(Some(Ok((data, px)))) => {
+                        app.editing.borrow_mut().cover = Some(data);
+                        g.set_draft(slint::Image::from_rgba8(px));
+                        g.set_has_draft(true);
+                    }
+                    Ok(Some(Err(_))) => app.toast_error(&app.t("playlist.coverBad")),
+                    _ => {}
+                }
+            },
+        );
+    }
+
+    fn playlist_save(self: &Rc<Self>) {
+        let ui = self.ui();
+        let g = ui.global::<PlEdit>();
+        let name = g.get_name().trim().to_string();
+        if name.is_empty() {
+            return;
+        }
+        let description = g.get_description().trim().to_string();
+        let visibility = if g.get_public() { "public" } else { "private" };
+        let (id, cover, drop) = {
+            let e = self.editing.borrow();
+            (e.id.clone(), e.cover.clone(), e.drop)
+        };
+        g.set_busy(true);
+        let api = self.api();
+        match id {
+            None => self.fetch(
+                async move {
+                    let body = json!({ "name": name, "description": if description.is_empty() { None } else { Some(description) }, "visibility": visibility });
+                    let r = api.call(reqwest::Method::POST, "/api/playlists", Some(body)).await?;
+                    Ok(r.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string())
+                },
+                |app, r| {
+                    app.ui().global::<PlEdit>().set_busy(false);
+                    match r {
+                        Ok(id) => {
+                            app.ui().global::<PlEdit>().set_open(false);
+                            app.toast(&app.t("playlist.created"));
+                            app.refresh_lists();
+                            app.go("playlist", &id);
+                        }
+                        Err(e) => app.api_error(&e),
+                    }
+                },
+            ),
+            Some(id) => self.fetch(
+                async move {
+                    let path = format!("/api/playlists/{}", api::enc(&id));
+                    if let Some(image) = cover {
+                        api.call(reqwest::Method::PUT, &format!("{path}/cover"), Some(json!({ "image": image }))).await?;
+                    } else if drop {
+                        api.call(reqwest::Method::DELETE, &format!("{path}/cover"), None).await?;
+                    }
+                    let body = json!({ "name": name, "description": if description.is_empty() { None } else { Some(description) }, "visibility": visibility });
+                    api.call(reqwest::Method::PATCH, &path, Some(body)).await?;
+                    Ok(id)
+                },
+                |app, r| {
+                    app.ui().global::<PlEdit>().set_busy(false);
+                    match r {
+                        Ok(id) => {
+                            app.ui().global::<PlEdit>().set_open(false);
+                            app.toast(&app.t("playlist.saved"));
+                            app.covers.forget_prefix(&format!("/api/playlists/{id}/cover"));
+                            app.refresh_lists();
+                            app.playlist_changed(&id);
+                        }
+                        Err(e) => app.api_error(&e),
+                    }
+                },
+            ),
+        }
+    }
+
+    fn playlist_delete(self: &Rc<Self>) {
+        let Some(id) = self.coll.borrow().playlist.as_ref().map(|p| p.id.clone()) else { return };
+        self.ui().global::<PlEdit>().set_delete_busy(true);
+        let api = self.api();
+        self.fetch(async move { api.call(reqwest::Method::DELETE, &format!("/api/playlists/{}", api::enc(&id)), None).await }, |app, r| {
+            let ui = app.ui();
+            let g = ui.global::<PlEdit>();
+            g.set_delete_busy(false);
+            match r {
+                Ok(_) => {
+                    g.set_deleting(false);
+                    app.toast(&app.t("playlist.deleted"));
+                    app.refresh_lists();
+                    app.replace_route(Route { page: "library".into(), arg: String::new() });
+                }
+                Err(e) => app.api_error(&e),
+            }
+        });
+    }
+
+    fn playlist_move(self: &Rc<Self>, from: usize, to: usize) {
+        let (id, next) = {
+            let mut c = self.coll.borrow_mut();
+            let n = c.tracks.len();
+            if from >= n || to >= n || from == to {
+                return;
+            }
+            let t = c.tracks.remove(from);
+            c.tracks.insert(to, t);
+            (c.playlist.as_ref().map(|p| p.id.clone()), c.tracks.clone())
+        };
+        self.coll_render();
+        let Some(id) = id else { return };
+        let order: Vec<_> = next.iter().map(|x| json!({ "video_id": x.video_id, "codec": x.codec, "bitrate": x.bitrate })).collect();
+        let api = self.api();
+        self.fetch(
+            async move { api.call(reqwest::Method::PATCH, &format!("/api/playlists/{}/order", api::enc(&id)), Some(json!({ "order": order }))).await },
+            |app, r| {
+                if r.is_err() {
+                    app.toast_error(&app.t("common.error"));
+                    app.reload_page();
+                }
+            },
+        );
+    }
+
+    fn playlist_export(self: &Rc<Self>) {
+        let Some(p) = self.coll.borrow().playlist.clone() else { return };
+        let tracks = self.coll.borrow().tracks.clone();
+        let data = json!({
+            "name": p.name,
+            "description": if p.description.is_empty() { None } else { Some(&p.description) },
+            "tracks": tracks.iter().map(|x| json!({ "video_id": x.video_id, "codec": x.codec, "bitrate": x.bitrate, "title": x.title, "artist": x.artist })).collect::<Vec<_>>(),
+        });
+        let mut name: String = p.name.chars().map(|c| if c.is_alphanumeric() || c == '.' || c == '-' || c == '_' { c } else { '_' }).collect();
+        name.truncate(80);
+        if name.trim_matches('_').is_empty() {
+            name = "playlist".into();
+        }
+        let file = format!("{name}.json");
+        let text = serde_json::to_string_pretty(&data).unwrap_or_default();
+        self.fetch(
+            async move {
+                let mut dialog = rfd::AsyncFileDialog::new().set_file_name(&file).add_filter("JSON", &["json"]);
+                if let Some(dir) = dirs::download_dir() {
+                    dialog = dialog.set_directory(dir);
+                }
+                let Some(handle) = dialog.save_file().await else { return Ok(None) };
+                handle.write(text.as_bytes()).await.map_err(|e| api::ApiError { status: 0, message: e.to_string() })?;
+                Ok(Some(handle.path().display().to_string()))
+            },
+            |app, r| match r {
+                Ok(Some(path)) => app.toast(&app.tp("playlist.exported", &[("where", &path)])),
+                Ok(None) => {}
+                Err(e) => app.toast_error(&e.message),
+            },
+        );
+    }
+}

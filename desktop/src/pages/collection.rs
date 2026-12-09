@@ -1,0 +1,454 @@
+//! Collection pages: liked songs, a playlist, an album, a mix, a radio. One
+//! Slint page (`CollectionPage`) fed through the `Coll` global.
+
+use crate::app::{App, Route};
+use crate::lists::MenuOpts;
+use crate::model::{PlaylistDetail, Track};
+use crate::*;
+use slint::{ComponentHandle, ModelRc, SharedString};
+use std::rc::Rc;
+
+pub const LIST: &str = "coll";
+pub const REMOTE: &str = "coll-remote";
+
+#[derive(Default)]
+pub struct CollState {
+    pub route: Option<Route>,
+    /// Downloaded songs in their own order, and those still on YouTube Music.
+    pub tracks: Vec<Track>,
+    pub remote: Vec<Track>,
+    /// What's on screen after the filter and the sort.
+    pub shown: Vec<Track>,
+    pub filter: String,
+    pub sort: usize,
+    pub label: String,
+    pub menu: MenuOpts,
+    pub playlist: Option<PlaylistDetail>,
+    /// Bumped per load, so a late answer for another page is dropped.
+    pub gen: u64,
+}
+
+/// Lowercase without accents, for the filter.
+pub fn fold(s: &str) -> String {
+    s.chars()
+        .flat_map(char::to_lowercase)
+        .map(|c| match c {
+            'á' | 'à' | 'ä' | 'â' | 'ã' => 'a',
+            'é' | 'è' | 'ë' | 'ê' => 'e',
+            'í' | 'ì' | 'ï' | 'î' => 'i',
+            'ó' | 'ò' | 'ö' | 'ô' | 'õ' => 'o',
+            'ú' | 'ù' | 'ü' | 'û' => 'u',
+            'ñ' => 'n',
+            'ç' => 'c',
+            c => c,
+        })
+        .collect()
+}
+
+impl App {
+    pub fn wire_coll(self: &Rc<Self>, ui: &AppWindow) {
+        let c = ui.global::<Coll>();
+        macro_rules! on {
+            ($set:ident, |$app:ident $(, $arg:ident)*| $body:expr) => {{
+                let weak = Rc::downgrade(self);
+                c.$set(move |$($arg),*| {
+                    if let Some($app) = weak.upgrade() {
+                        $body;
+                    }
+                });
+            }};
+        }
+        on!(on_play, |app| app.coll_play(false));
+        on!(on_shuffle, |app| app.coll_play(true));
+        on!(on_radio, |app| {
+            let seed = app.ui().global::<Coll>().get_radio_seed();
+            app.go("radio", &seed);
+        });
+        on!(on_filtered, |app, text| {
+            app.coll.borrow_mut().filter = text.to_string();
+            app.coll_render();
+        });
+        on!(on_sorted, |app, i| {
+            app.coll.borrow_mut().sort = i as usize;
+            let liked = app.coll.borrow().route.as_ref().map(|r| r.page == "liked").unwrap_or(false);
+            if liked {
+                let mut s = app.settings.borrow_mut();
+                s.liked_sort = i as usize;
+                s.save();
+            }
+            app.coll_render();
+        });
+        on!(on_download_rest, |app| app.coll_download_rest());
+        on!(on_more, |app, x, y| app.playlist_menu(x, y));
+        let weak = Rc::downgrade(self);
+        ui.global::<Rows>().on_window(move |list, first| {
+            if let Some(app) = weak.upgrade() {
+                app.row_window(&list, first.max(0) as usize);
+            }
+        });
+    }
+
+    /// Start a fresh collection page: clears the last one's rows.
+    fn coll_begin(self: &Rc<Self>, route: &Route) -> u64 {
+        let gen = {
+            let mut c = self.coll.borrow_mut();
+            let gen = c.gen + 1;
+            *c = CollState { route: Some(route.clone()), gen, ..Default::default() };
+            gen
+        };
+        let ui = self.ui();
+        let g = ui.global::<Coll>();
+        g.set_loading(true);
+        g.set_error(SharedString::default());
+        g.set_kind(route.page.clone().into());
+        g.set_title(SharedString::default());
+        g.set_description(SharedString::default());
+        g.set_kicker(SharedString::default());
+        g.set_meta(ModelRc::default());
+        g.set_rows(ModelRc::default());
+        g.set_count(0);
+        g.set_total(0);
+        g.set_remote_rows(ModelRc::default());
+        g.set_rest(0);
+        g.set_filter(SharedString::default());
+        g.set_filterable(false);
+        g.set_sorts(ModelRc::default());
+        g.set_owner(false);
+        g.set_radio_seed(SharedString::default());
+        g.set_empty_title(SharedString::default());
+        g.set_empty_hint(SharedString::default());
+        g.set_empty_liked(false);
+        g.set_numbered(true);
+        g.set_art(CardItem::default());
+        gen
+    }
+
+    fn coll_current(&self, gen: u64) -> bool {
+        self.coll.borrow().gen == gen
+    }
+
+    /// "1 h 12 min" / "47 min" for a list of songs.
+    pub fn total_duration(&self, tracks: &[Track]) -> Option<String> {
+        let total: f64 = tracks.iter().filter_map(|t| t.duration_sec).sum();
+        if total <= 0.0 {
+            return None;
+        }
+        let h = (total / 3600.0).floor() as i64;
+        let m = ((total % 3600.0) / 60.0).round() as i64;
+        Some(if h > 0 {
+            self.tp("common.hoursMinutes", &[("h", &h.to_string()), ("m", &m.to_string())])
+        } else {
+            self.tp("common.minutes", &[("n", &m.to_string())])
+        })
+    }
+
+    fn coll_meta(&self, parts: Vec<String>) {
+        let parts: Vec<String> = parts.into_iter().filter(|p| !p.is_empty()).collect();
+        self.ui().global::<Coll>().set_meta(crate::lists::strings(&parts));
+    }
+
+    /// Apply filter and sort, and hand the rows to the page.
+    pub fn coll_render(self: &Rc<Self>) {
+        let (shown, label, from, menu, total) = {
+            let mut c = self.coll.borrow_mut();
+            let f = fold(c.filter.trim());
+            let mut shown: Vec<Track> = if f.is_empty() {
+                c.tracks.clone()
+            } else {
+                c.tracks.iter().filter(|t| fold(&format!("{} {} {}", t.title, t.artist, t.album)).contains(&f)).cloned().collect()
+            };
+            if c.route.as_ref().map(|r| r.page == "liked").unwrap_or(false) {
+                match c.sort {
+                    1 => shown.sort_by_key(|t| fold(&t.title)),
+                    2 => shown.sort_by_key(|t| fold(&t.artist)),
+                    _ => shown.sort_by(|a, b| b.added_at.cmp(&a.added_at)),
+                }
+            }
+            c.shown = shown.clone();
+            (shown, c.label.clone(), c.route.clone(), c.menu.clone(), c.tracks.len())
+        };
+        let all = self.coll.borrow().tracks.clone();
+        self.coll_meta(vec![self.tp("common.tracks", &[("n", &total.to_string())]), self.total_duration(&all).unwrap_or_default()]);
+        let show_album = from.as_ref().map(|r| r.page != "album").unwrap_or(true);
+        let items: Vec<TrackItem> = shown.iter().map(|t| self.track_item(t, show_album)).collect();
+        let count = items.len();
+        let model = self.set_long_rows(LIST, shown, items, label, from, menu);
+        let ui = self.ui();
+        let g = ui.global::<Coll>();
+        g.set_rows(model);
+        g.set_count(count as i32);
+        g.set_total(total as i32);
+        g.set_list(LIST.into());
+        self.coll_sync_playing();
+    }
+
+    /// Light the big play button while this collection plays.
+    pub fn coll_sync_playing(&self) {
+        let here = self.coll.borrow().route.clone();
+        let (from, playing) = {
+            let p = self.player.borrow();
+            (p.from.clone(), p.is_playing())
+        };
+        let ui = self.ui();
+        ui.global::<Coll>().set_playing(here.is_some() && from == here && playing);
+    }
+
+    fn coll_play(self: &Rc<Self>, shuffle: bool) {
+        let (mut tracks, label, from) = {
+            let c = self.coll.borrow();
+            let t = if c.shown.is_empty() { c.remote.clone() } else { c.shown.clone() };
+            (t, c.label.clone(), c.route.clone())
+        };
+        if tracks.is_empty() {
+            return;
+        }
+        if shuffle {
+            use rand::seq::SliceRandom;
+            tracks.shuffle(&mut rand::rng());
+        }
+        self.play_tracks(tracks, 0, label, from);
+    }
+
+    fn coll_download_rest(self: &Rc<Self>) {
+        let rest: Vec<Track> = self.coll.borrow().remote.clone();
+        for t in rest.iter().filter(|t| self.download_state(&t.video_id) == 0 || self.download_state(&t.video_id) == 3) {
+            self.download_track(t);
+        }
+        self.coll_rest_text();
+    }
+
+    /// The "download the rest" key: count, progress or done.
+    pub fn coll_rest_text(&self) {
+        let ui = self.ui();
+        let g = ui.global::<Coll>();
+        let rest = self.coll.borrow().remote.clone();
+        let n = rest.len();
+        let done = rest.iter().filter(|t| self.download_state(&t.video_id) == 2).count();
+        let running = rest.iter().filter(|t| self.download_state(&t.video_id) == 1).count();
+        g.set_rest(n as i32);
+        g.set_rest_busy(running > 0);
+        let text = if n > 0 && done == n {
+            self.t("entity.allDownloaded")
+        } else if running > 0 {
+            self.tp("entity.downloadingCount", &[("done", &done.to_string()), ("n", &n.to_string())])
+        } else {
+            self.tp("entity.downloadAll", &[("n", &n.to_string())])
+        };
+        g.set_rest_text(text.into());
+    }
+
+    fn coll_remote(&self, remote: Vec<Track>, title: String, note: String) {
+        let items: Vec<TrackItem> = remote
+            .iter()
+            .map(|t| {
+                let mut it = self.track_item(t, false);
+                let st = self.downloads.borrow().by_video.get(&t.video_id).cloned();
+                if let Some(d) = st {
+                    it.dl = d.phase;
+                    it.pct = d.pct;
+                    it.dl_error = d.error.into();
+                }
+                it
+            })
+            .collect();
+        let (label, from) = {
+            let c = self.coll.borrow();
+            (c.label.clone(), c.route.clone())
+        };
+        let model = self.set_rows(REMOTE, remote.clone(), items, label, from);
+        self.coll.borrow_mut().remote = remote;
+        let ui = self.ui();
+        let g = ui.global::<Coll>();
+        g.set_remote_list(REMOTE.into());
+        g.set_remote_rows(model);
+        g.set_remote_title(title.into());
+        g.set_remote_note(note.into());
+        self.coll_rest_text();
+    }
+
+    // ── liked songs ──
+    pub fn load_liked(self: &Rc<Self>, route: &Route) {
+        let gen = self.coll_begin(route);
+        let sort = self.settings.borrow().liked_sort.min(2);
+        {
+            let mut c = self.coll.borrow_mut();
+            c.label = self.t("playlist.liked");
+            c.sort = sort;
+        }
+        let ui = self.ui();
+        let g = ui.global::<Coll>();
+        g.set_art(CardItem { kind: "liked".into(), ..Default::default() });
+        g.set_accent("hot".into());
+        g.set_kicker(self.t("entity.playlist").into());
+        g.set_title(self.t("playlist.liked").into());
+        g.set_description(self.t("playlist.likedSub").into());
+        g.set_sort(sort as i32);
+        g.set_sorts(crate::lists::strings(&[self.t("library.sort.recent"), self.t("library.sort.title"), self.t("library.sort.artist")]));
+        g.set_empty_title(self.t("playlist.likedEmpty").into());
+        g.set_empty_hint(self.t("playlist.emptyHint").into());
+        g.set_empty_liked(true);
+        let lib = self.library.borrow().clone();
+        match lib {
+            Some(items) => self.liked_loaded(gen, items),
+            None => {
+                let api = self.api();
+                self.fetch(async move { api.library().await }, move |app, r| {
+                    if !app.coll_current(gen) {
+                        return;
+                    }
+                    match r {
+                        Ok(lib) => {
+                            *app.liked.borrow_mut() = lib.items.iter().map(crate::lists::key).collect();
+                            *app.library.borrow_mut() = Some(lib.items.clone());
+                            app.liked_loaded(gen, lib.items);
+                        }
+                        Err(e) => app.coll_failed(&e),
+                    }
+                });
+            }
+        }
+    }
+
+    fn liked_loaded(self: &Rc<Self>, gen: u64, items: Vec<Track>) {
+        if !self.coll_current(gen) {
+            return;
+        }
+        self.coll.borrow_mut().tracks = items.clone();
+        let ui = self.ui();
+        let g = ui.global::<Coll>();
+        g.set_can_play(!items.is_empty());
+        g.set_filterable(true);
+        g.set_loading(false);
+        self.coll_render();
+    }
+
+    fn coll_failed(self: &Rc<Self>, e: &api::ApiError) {
+        let ui = self.ui();
+        let g = ui.global::<Coll>();
+        g.set_loading(false);
+        g.set_error(self.t("common.loadError").into());
+        if e.status == 401 {
+            self.api_error(e);
+        }
+    }
+
+    // ── a playlist ──
+    pub fn load_playlist(self: &Rc<Self>, route: &Route) {
+        let gen = self.coll_begin(route);
+        let id = route.arg.clone();
+        let api = self.api();
+        self.fetch(
+            async move { api.get::<PlaylistDetail>(&format!("/api/playlists/{}", api::enc(&id))).await },
+            move |app, r| {
+                if !app.coll_current(gen) {
+                    return;
+                }
+                match r {
+                    Ok(p) => app.playlist_loaded(p),
+                    Err(e) => app.coll_failed(&e),
+                }
+            },
+        );
+    }
+
+    fn playlist_loaded(self: &Rc<Self>, p: PlaylistDetail) {
+        let covers: Vec<String> = {
+            let mut seen = std::collections::HashSet::new();
+            p.tracks.iter().filter(|t| !t.thumbnail_url.is_empty() && seen.insert(if t.album.is_empty() { t.video_id.clone() } else { t.album.clone() })).take(4).map(|t| t.thumbnail_url.clone()).collect()
+        };
+        let visibility = self.t(if p.visibility == "public" { "common.public" } else { "common.private" });
+        let ui = self.ui();
+        let g = ui.global::<Coll>();
+        g.set_art(CardItem {
+            kind: "playlist".into(),
+            cover: p.cover_url.clone().into(),
+            covers: crate::lists::strings(&covers),
+            ..Default::default()
+        });
+        g.set_accent("violet".into());
+        g.set_kicker(format!("{} · {visibility}", self.t("entity.playlist")).into());
+        g.set_title(p.name.clone().into());
+        g.set_description(p.description.clone().into());
+        g.set_can_play(!p.tracks.is_empty());
+        g.set_filterable(p.tracks.len() > 12);
+        g.set_owner(true); // the ⋯ menu: copy link and export are for everyone
+        g.set_empty_title(self.t("playlist.empty").into());
+        g.set_empty_hint(if p.is_owner { self.t("playlist.emptyHint") } else { String::new() }.into());
+        g.set_loading(false);
+        {
+            let mut c = self.coll.borrow_mut();
+            c.label = p.name.clone();
+            c.tracks = p.tracks.clone();
+            c.menu = MenuOpts { remove_from: p.is_owner.then(|| p.id.clone()), ..Default::default() };
+            c.playlist = Some(p);
+        }
+        self.coll_render();
+    }
+
+    /// A playlist changed elsewhere (added to from a menu): reload if shown.
+    pub fn playlist_changed(self: &Rc<Self>, id: &str) {
+        let here = self.coll.borrow().route.clone();
+        if let Some(r) = here.filter(|r| r.page == "playlist" && r.arg == id) {
+            if self.current() == r {
+                self.load_playlist(&r);
+            }
+        }
+    }
+
+    pub fn remove_from_playlist(self: &Rc<Self>, id: &str, t: &Track) {
+        let before: Option<Vec<Track>> = {
+            let c = self.coll.borrow();
+            c.playlist.as_ref().filter(|p| p.id == id).map(|_| c.tracks.clone())
+        };
+        let key = crate::lists::key(t);
+        if let Some(before) = &before {
+            self.coll.borrow_mut().tracks = before.iter().filter(|x| crate::lists::key(x) != key).cloned().collect();
+            self.coll_render();
+        }
+        let api = self.api();
+        let path = format!("/api/playlists/{}/tracks/{}/{}/{}", api::enc(id), api::enc(&t.video_id), api::enc(&t.codec), api::enc(&t.bitrate));
+        let pid = id.to_string();
+        let track = t.clone();
+        self.fetch(async move { api.call(reqwest::Method::DELETE, &path, None).await }, move |app, r| match r {
+            Ok(_) => {
+                app.refresh_lists();
+                app.toast_action(&app.t("playlist.removed"), &app.t("playlist.undo"), {
+                    let pid = pid.clone();
+                    let track = track.clone();
+                    let before = before.clone();
+                    move |app| app.undo_remove(&pid, &track, before.clone())
+                });
+            }
+            Err(e) => {
+                if let Some(before) = before {
+                    app.coll.borrow_mut().tracks = before;
+                    app.coll_render();
+                }
+                app.api_error(&e);
+            }
+        });
+    }
+
+    fn undo_remove(self: &Rc<Self>, id: &str, t: &Track, before: Option<Vec<Track>>) {
+        let api = self.api();
+        let pid = id.to_string();
+        let key = serde_json::json!({ "video_id": t.video_id, "codec": t.codec, "bitrate": t.bitrate });
+        let order: Option<Vec<serde_json::Value>> = before.map(|b| b.iter().map(|x| serde_json::json!({ "video_id": x.video_id, "codec": x.codec, "bitrate": x.bitrate })).collect());
+        self.fetch(
+            async move {
+                api.call(reqwest::Method::POST, &format!("/api/playlists/{}/tracks", api::enc(&pid)), Some(key)).await?;
+                if let Some(order) = order {
+                    api.call(reqwest::Method::PATCH, &format!("/api/playlists/{}/order", api::enc(&pid)), Some(serde_json::json!({ "order": order }))).await?;
+                }
+                Ok(pid)
+            },
+            |app, r| match r {
+                Ok(pid) => {
+                    app.refresh_lists();
+                    app.playlist_changed(&pid);
+                }
+                Err(e) => app.api_error(&e),
+            },
+        );
+    }
+}

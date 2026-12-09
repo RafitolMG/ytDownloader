@@ -204,6 +204,70 @@ impl App {
                 }
                 _ => {}
             }
+            // YTDL_ROUTE=page[:arg], once the session is checked.
+            if let Ok(route) = std::env::var("YTDL_ROUTE") {
+                let weak = Rc::downgrade(self);
+                slint::Timer::single_shot(Duration::from_millis(1500), move || {
+                    if let Some(app) = weak.upgrade() {
+                        let (page, arg) = route.split_once(':').unwrap_or((&route, ""));
+                        app.go(page, arg);
+                    }
+                });
+            }
+            // YTDL_DO=menu|addto|plmenu|edit|sort:N|filter:text, after the route.
+            if let Ok(what) = std::env::var("YTDL_DO") {
+                let weak = Rc::downgrade(self);
+                for (i, step) in what.split(';').map(str::to_string).enumerate() {
+                    let weak = weak.clone();
+                    slint::Timer::single_shot(Duration::from_millis(3000 + 800 * i as u64), move || {
+                        if let Some(app) = weak.upgrade() {
+                            app.debug_do(&step);
+                        }
+                    });
+                }
+            }
+        }
+    }
+
+    #[cfg(debug_assertions)]
+    fn debug_do(self: &Rc<Self>, what: &str) {
+        let (cmd, arg) = what.split_once(':').unwrap_or((what, ""));
+        let first = self.coll.borrow().shown.first().cloned();
+        let opts = self.coll.borrow().menu.clone();
+        match cmd {
+            "menu" => {
+                if let Some(t) = first {
+                    self.open_menu(t, opts, 900.0, 440.0);
+                }
+            }
+            "addto" => {
+                if let Some(t) = first {
+                    self.open_add_to(vec![t]);
+                }
+            }
+            "plmenu" => self.playlist_menu(500.0, 330.0),
+            "pick" => self.ui().global::<Menu>().invoke_pick(arg.into()),
+            "edit" => {
+                let p = self.coll.borrow().playlist.clone();
+                self.open_edit(p.as_ref());
+            }
+            "new" => self.open_edit(None),
+            "sort" => self.ui().global::<Coll>().invoke_sorted(arg.parse().unwrap_or(0)),
+            "move" => {
+                let (a, b) = arg.split_once(',').unwrap_or(("0", "1"));
+                self.ui().global::<Coll>().invoke_move(a.parse().unwrap_or(0), b.parse().unwrap_or(1));
+            }
+            "undo" => {
+                let id = slint::Model::iter(&*self.toasts).last().map(|t| t.id);
+                if let Some(id) = id {
+                    self.ui().global::<Toasts>().invoke_act(id);
+                }
+            }
+            "filter" => {
+                self.ui().global::<Coll>().set_filter(arg.into());
+                self.ui().global::<Coll>().invoke_filtered(arg.into());
+            }
+            _ => {}
         }
     }
 
@@ -817,6 +881,7 @@ impl App {
 
     pub fn player_changed(self: &Rc<Self>) {
         self.sync_player();
+        self.coll_sync_playing();
         let ui = self.ui();
         let g = ui.global::<Player>();
         if g.get_queue_open() || g.get_now_open() {

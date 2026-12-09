@@ -1,0 +1,145 @@
+import { Theme } from "../theme.slint";
+import { T } from "../i18n.slint";
+import { Icons } from "../icons.slint";
+import { Player, TrackItem, CardItem, Nav } from "../state.slint";
+import { Button, Variant, IconButton, PlayFab, Chip } from "../widgets/base.slint";
+import { Page } from "../widgets/page.slint";
+import { Section, Notice, RowSkeletons } from "../widgets/cards.slint";
+import { TrackRow } from "../widgets/tracks.slint";
+import { EntityHeader, FilterField, TrackRows } from "../widgets/collection.slint";
+
+// One collection on screen: liked songs, a playlist, an album, a mix, a radio.
+export global Coll {
+    in property <string> kind;
+    in property <bool> loading;
+    in property <string> error;
+    in property <CardItem> art;
+    in property <string> accent: "violet";
+    in property <string> kicker;
+    in property <string> title;
+    in property <string> description;
+    in property <[string]> meta;
+    // the downloaded songs (a window of them: see TrackRows)
+    in property <string> list;
+    in property <[TrackItem]> rows;
+    in property <int> count;
+    in property <int> total;
+    in property <bool> numbered: true;
+    in property <bool> playing;
+    in property <bool> preview; // nothing downloaded: play previews
+    in property <bool> can-play;
+    in property <string> radio-seed;
+    // filter and sort, for the long ones
+    in property <bool> filterable;
+    in-out property <string> filter;
+    in property <[string]> sorts;
+    in property <int> sort;
+    // songs still on YouTube Music
+    in property <string> remote-list;
+    in property <[TrackItem]> remote-rows;
+    in property <string> remote-title;
+    in property <string> remote-note;
+    in property <int> rest;
+    in property <bool> rest-busy;
+    in property <string> rest-text;
+    in property <string> empty-title;
+    in property <string> empty-hint;
+    in property <bool> empty-liked;
+    // the owner's own playlist
+    in property <bool> owner;
+    in property <bool> reordering;
+    callback move(int, int);
+    callback done-reorder();
+    callback play();
+    callback shuffle();
+    callback radio();
+    callback filtered(string);
+    callback sorted(int);
+    callback download-rest();
+    callback more(length, length);
+}
+
+export component CollectionPage inherits Page {
+    EntityHeader {
+        bleed: Theme.page-pad;
+        art: Coll.art;
+        accent: Coll.accent;
+        kicker: Coll.kicker;
+        title: Coll.title;
+        description: Coll.description;
+        meta: Coll.meta;
+        if Coll.reordering: Button {
+            variant: Variant.primary; icon: Icons.check; text: T.tr("common.done");
+            clicked => { Coll.done-reorder(); }
+        }
+        if Coll.can-play && !Coll.reordering: PlayFab {
+            size: "xl";
+            playing: Coll.playing;
+            clicked => { if Coll.playing { Player.toggle(); } else { Coll.play(); } }
+        }
+        if Coll.can-play && !Coll.reordering: IconButton {
+            size: "lg"; icon: Icons.shuffle; icon-size: 24px; label: T.tr("common.shuffle");
+            enabled: Coll.count + Coll.remote-rows.length >= 2;
+            clicked => { Coll.shuffle(); }
+        }
+        if Coll.radio-seed != "": Button {
+            variant: Variant.ghost; icon: Icons.radio; text: Theme.sm ? T.tr("entity.radio") : "";
+            clicked => { Coll.radio(); }
+        }
+        if Coll.rest > 0: Button {
+            variant: Variant.cool; icon: Icons.cloud-download; busy: Coll.rest-busy;
+            text: Coll.rest-text;
+            clicked => { Coll.download-rest(); }
+        }
+        if Coll.owner && !Coll.reordering: IconButton {
+            icon: Icons.ellipsis; label: T.tr("common.more");
+            clicked => { Coll.more(self.absolute-position.x, self.absolute-position.y + self.height + 6px); }
+        }
+    }
+
+    if Coll.loading: RowSkeletons { count: 8; }
+    if !Coll.loading && Coll.error != "": Notice { error: true; icon: Icons.triangle-alert; title: Coll.error; }
+
+    if !Coll.loading && Coll.filterable && Coll.total > 0 && !Coll.reordering: HorizontalLayout {
+        padding-bottom: 16px;
+        spacing: 12px;
+        alignment: start;
+        FilterField {
+            placeholder: T.tr("playlist.filter");
+            text <=> Coll.filter;
+            edited(v) => { Coll.filtered(v); }
+        }
+        if Coll.sorts.length > 0: HorizontalLayout {
+            spacing: 8px;
+            for s[i] in Coll.sorts: Chip { text: s; on: i == Coll.sort; clicked => { Coll.sorted(i); } }
+        }
+    }
+
+    if !Coll.loading && Coll.count > 0: TrackRows {
+        list: Coll.list;
+        rows: Coll.rows;
+        count: Coll.count;
+        numbered: Coll.numbered;
+        reorder: Coll.reordering;
+        move(a, b) => { Coll.move(a, b); }
+        scroll-top: -root.scroll-y - self.y;
+    }
+
+    if !Coll.loading && Coll.total > 0 && Coll.count == 0: Notice {
+        title: T.p("search.noResults", "q", Coll.filter);
+    }
+
+    if !Coll.loading && Coll.remote-rows.length > 0: Section {
+        title: Coll.remote-title;
+        note: Coll.remote-note;
+        padding-top: Coll.count > 0 ? 32px : 0px;
+        for r[i] in Coll.remote-rows: TrackRow {
+            item: r; list: Coll.remote-list; index: i; number: Coll.count + i + 1;
+        }
+    }
+
+    if !Coll.loading && Coll.error == "" && Coll.total == 0 && Coll.remote-rows.length == 0 && Coll.empty-title != "": Notice {
+        icon: Coll.empty-liked ? Icons.heart : Icons.list-music; title: Coll.empty-title; hint: Coll.empty-hint;
+        Button { variant: Variant.primary; icon: Icons.search; text: T.tr("nav.search"); clicked => { Nav.go("search", ""); } }
+    }
+}

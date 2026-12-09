@@ -23,6 +23,9 @@ open = "5"
 url = "2"
 rodio = { version = "0.23", default-features = false, features = ["playback", "symphonia-mp3", "symphonia-aac", "symphonia-isomp4", "symphonia-flac", "symphonia-vorbis", "symphonia-ogg", "symphonia-wav"] }
 rand = "0.9"
+rfd = "0.18"
+base64 = "0.22"
+arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }
 souvlaki = { version = "0.9", default-features = false, features = ["use_zbus"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 

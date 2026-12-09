@@ -1,0 +1,167 @@
+import { Theme } from "../theme.slint";
+import { T } from "../i18n.slint";
+import { Icons } from "../icons.slint";
+import { TrackItem, CardItem, Rows } from "../state.slint";
+import { Icon, IconButton } from "base.slint";
+import { Cover } from "cover.slint";
+import { CardArt } from "cards.slint";
+import { TrackRow } from "tracks.slint";
+
+// The header every collection page shares (EntityHeader): art, kicker, the
+// big chromatic title, a line of description, the meta line, then actions.
+export component EntityHeader inherits Rectangle {
+    in property <CardItem> art;
+    in property <string> kicker;
+    in property <string> title;
+    in property <string> description;
+    in property <[string]> meta;
+    in property <string> accent: "violet";
+    // spills over the page padding, like the web's negative margins
+    in property <length> bleed;
+    property <length> side: Theme.md ? 224px : Theme.sm ? 208px : 192px;
+    property <length> title-size: Theme.lg ? 60px : Theme.sm ? 48px : 32px;
+    height: col.preferred-height;
+    Rectangle {
+        x: -root.bleed;
+        y: Theme.md ? -32px : -8px;
+        width: root.width + 2 * root.bleed;
+        height: root.height - self.y;
+        background: @linear-gradient(180deg,
+            (root.accent == "hot" ? Theme.hot.with-alpha(0.35) : root.accent == "cool" ? Theme.cool.with-alpha(0.25) : Theme.violet.with-alpha(0.4)) 0%,
+            transparent 50%, transparent 100%);
+    }
+    col := VerticalLayout {
+        padding-top: Theme.md ? 8px : 8px;
+        padding-bottom: 20px;
+        spacing: 20px;
+        HorizontalLayout {
+            spacing: 20px;
+            alignment: start;
+            CardArt { card: root.art; side: root.side; drop-shadow-blur: 50px; drop-shadow-offset-y: 18px; drop-shadow-color: #0000008c; }
+            VerticalLayout {
+                alignment: end;
+                horizontal-stretch: 1;
+                spacing: 0;
+                Text { text: root.kicker; font-size: 14px; font-weight: 600; color: Theme.ink-mid; }
+                Rectangle { height: 4px; }
+                Rectangle {
+                    height: main.preferred-height;
+                    Text { x: 2px; width: parent.width; text: root.title; font-size: root.title-size; font-weight: 800; letter-spacing: -0.02 * root.title-size; color: #ff29758c; wrap: word-wrap; overflow: elide; max-height: 3.3 * root.title-size; }
+                    Text { x: -2px; width: parent.width; text: root.title; font-size: root.title-size; font-weight: 800; letter-spacing: -0.02 * root.title-size; color: #00f0ff73; wrap: word-wrap; overflow: elide; max-height: 3.3 * root.title-size; }
+                    main := Text { width: parent.width; text: root.title; font-size: root.title-size; font-weight: 800; letter-spacing: -0.02 * root.title-size; color: Theme.ink-hi; wrap: word-wrap; overflow: elide; max-height: 3.3 * root.title-size; }
+                }
+                if root.description != "": Text { text: root.description; font-size: 14px; color: Theme.ink-mid; wrap: word-wrap; overflow: elide; max-height: 40px; }
+                if root.meta.length > 0: HorizontalLayout {
+                    padding-top: 8px;
+                    spacing: 6px;
+                    alignment: start;
+                    for m[i] in root.meta: HorizontalLayout {
+                        spacing: 6px;
+                        if i > 0: Text { text: "·"; font-size: 14px; color: Theme.ink-lo; }
+                        Text { text: m; font-size: 14px; color: Theme.ink-mid; }
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            cross-axis-alignment: center;
+            @children
+        }
+    }
+}
+
+// `.library-filter`: the "> filter" field over a list.
+export component FilterField inherits Rectangle {
+    in property <string> placeholder;
+    in-out property <string> text;
+    callback edited(string);
+    width: 240px;
+    height: 36px;
+    border-radius: 2px;
+    background: #2d1b4e8c;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.cool : Theme.border;
+    HorizontalLayout {
+        padding-left: 12px; padding-right: 10px; spacing: 8px;
+        Text { text: ">"; font-family: Theme.pixel; font-size: 18px; color: Theme.hot; vertical-alignment: center; }
+        Rectangle {
+            horizontal-stretch: 1;
+            clip: true;
+            input := TextInput {
+                width: parent.width;
+                text <=> root.text;
+                font-family: Theme.pixel; font-size: 18px; color: Theme.ink-hi;
+                vertical-alignment: center; single-line: true;
+                edited => { root.edited(self.text); }
+            }
+            if root.text == "": Text { width: parent.width; text: root.placeholder; font-family: Theme.pixel; font-size: 18px; color: Theme.ink-lo; vertical-alignment: center; overflow: elide; }
+        }
+        if root.text != "": TouchArea {
+            width: 16px;
+            mouse-cursor: pointer;
+            clicked => { root.text = ""; root.edited(""); }
+            Icon { source: Icons.x; size: 16px; tint: parent.has-hover ? Theme.ink-hi : Theme.ink-lo; }
+        }
+    }
+}
+
+// A playlist row while reordering: ↑ / ↓ (drag needs a mouse; these don't).
+component ReorderRow inherits Rectangle {
+    in property <TrackItem> item;
+    in property <int> count;
+    callback move(int, int);
+    height: 60px;
+    border-radius: 6px;
+    background: touch.has-hover ? Theme.violet.with-alpha(0.1) : transparent;
+    touch := TouchArea { }
+    HorizontalLayout {
+        padding-left: 8px; padding-right: 4px; spacing: 12px;
+        Icon { y: (parent.height - 20px) / 2; source: Icons.grip-vertical; size: 20px; tint: Theme.ink-lo; }
+        Cover { url: root.item.cover; px: 40; width: 40px; height: 40px; y: (parent.height - self.height) / 2; }
+        VerticalLayout {
+            alignment: center; horizontal-stretch: 1;
+            Text { text: root.item.title; font-size: 15px; font-weight: 550; color: Theme.ink-hi; overflow: elide; }
+            Text { text: root.item.sub; font-size: 13px; color: Theme.ink-lo; overflow: elide; }
+        }
+        IconButton { y: (parent.height - self.height) / 2; icon: Icons.arrow-up; enabled: root.item.pos > 0; clicked => { root.move(root.item.pos, root.item.pos - 1); } }
+        IconButton { y: (parent.height - self.height) / 2; icon: Icons.arrow-down; enabled: root.item.pos < root.count - 1; clicked => { root.move(root.item.pos, root.item.pos + 1); } }
+    }
+}
+
+// A long list of track rows that only builds the ones near the view. The
+// page passes how far its top has scrolled past the top of the viewport.
+export component TrackRows inherits Rectangle {
+    in property <string> list;
+    in property <[TrackItem]> rows;
+    in property <int> count;
+    in property <length> scroll-top;
+    in property <bool> numbered: true;
+    in property <bool> show-duration: true;
+    in property <bool> reorder;
+    callback move(int, int);
+    height: root.count * 60px;
+    property <int> first: max(0, floor(root.scroll-top / 60px));
+    changed first => { Rows.window(root.list, root.first); }
+    if root.reorder: Rectangle {
+        for r in root.rows: ReorderRow {
+            y: r.pos * 60px;
+            width: root.width;
+            item: r;
+            count: root.count;
+            move(a, b) => { root.move(a, b); }
+        }
+    }
+    if !root.reorder: Rectangle {
+    for r in root.rows: TrackRow {
+        y: r.pos * 60px;
+        width: root.width;
+        item: r;
+        list: root.list;
+        index: r.pos;
+        number: root.numbered ? r.pos + 1 : 0;
+        show-duration: root.show-duration;
+    }
+    }
+}

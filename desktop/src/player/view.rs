@@ -58,7 +58,7 @@ impl App {
                 if let Some(t) = t.filter(|t| !t.album.is_empty()) {
                     app.ui().global::<Player>().set_now_open(false);
                     let artist = if t.album_artist.is_empty() { &t.artist } else { &t.album_artist };
-                    app.go("album", &format!("{}\n{}", t.album, artist));
+                    app.go("album", &format!("find\n{}\n{}", t.album, artist));
                 }
             }
         });

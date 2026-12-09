@@ -16,11 +16,14 @@ pub struct Settings {
     pub session: Option<String>,
     pub volume: f32,
     pub muted: bool,
+    /// Liked songs: 0 recent, 1 title, 2 artist.
+    #[serde(default)]
+    pub liked_sort: usize,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { server: DEFAULT_SERVER.into(), lang: "auto".into(), session: None, volume: 1.0, muted: false }
+        Settings { server: DEFAULT_SERVER.into(), lang: "auto".into(), session: None, volume: 1.0, muted: false, liked_sort: 0 }
     }
 }
 

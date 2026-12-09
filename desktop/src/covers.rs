@@ -185,6 +185,14 @@ impl Covers {
         });
     }
 
+    /// Forget every size of the covers whose URL starts with `prefix`.
+    pub fn forget_prefix(&self, prefix: &str) {
+        let urls: Vec<String> = self.0.map.borrow().keys().filter(|k| k.0.contains(prefix)).map(|k| k.0.clone()).collect();
+        for u in urls {
+            self.forget(&u);
+        }
+    }
+
     /// Forget an uploaded cover so its new version loads.
     pub fn forget(&self, url: &str) {
         let mut map = self.0.map.borrow_mut();

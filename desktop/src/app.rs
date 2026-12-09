@@ -27,7 +27,7 @@ pub struct App {
     pub settings: RefCell<Settings>,
     pub covers: CoverCache,
     stack: RefCell<Vec<Route>>,
-    toasts: Rc<VecModel<Toast>>,
+    pub toasts: Rc<VecModel<Toast>>,
     toast_id: Cell<i32>,
     lang: RefCell<String>,
     pub lists: RefCell<HashMap<String, List>>,
@@ -47,6 +47,12 @@ pub struct App {
     /// What the OS controls last got (track key | cover), to send it once.
     pub media_key: RefCell<String>,
     pub media_cover: RefCell<String>,
+    pub menu: RefCell<crate::menu::MenuState>,
+    pub downloads: RefCell<crate::downloads::Downloads>,
+    pub coll: RefCell<crate::pages::collection::CollState>,
+    pub editing: RefCell<crate::pages::playlist::EditState>,
+    pub clipboard: RefCell<Option<Option<arboard::Clipboard>>>,
+    toast_actions: RefCell<HashMap<i32, Box<dyn Fn(&Rc<App>)>>>,
 }
 
 impl App {
@@ -78,6 +84,12 @@ impl App {
             media: RefCell::new(None),
             media_key: RefCell::default(),
             media_cover: RefCell::default(),
+            menu: RefCell::default(),
+            downloads: RefCell::default(),
+            coll: RefCell::default(),
+            editing: RefCell::default(),
+            clipboard: RefCell::new(None),
+            toast_actions: RefCell::default(),
         });
         ui.global::<T>().set_lang(lang.into());
         app.wire_i18n(ui);
@@ -87,6 +99,9 @@ impl App {
         app.wire_covers(ui);
         app.wire_window(ui);
         app.wire_actions(ui);
+        app.wire_menu(ui);
+        app.wire_coll(ui);
+        app.wire_playlist(ui);
         app.player_init();
         app.check_session();
         app
@@ -245,8 +260,11 @@ impl App {
                     .lists
                     .borrow()
                     .values()
-                    .filter_map(|l| l.rows.as_ref())
-                    .flat_map(|rows| rows.iter().map(|r| r.key.to_string()))
+                    .flat_map(|l| match (&l.all, &l.rows) {
+                        (Some(all), _) => all.iter().map(|r| r.key.to_string()).collect::<Vec<_>>(),
+                        (None, Some(rows)) => rows.iter().map(|r| r.key.to_string()).collect(),
+                        _ => vec![],
+                    })
                     .map(|k| {
                         let liked = app.liked.borrow().contains(&k);
                         (k, liked)
@@ -342,6 +360,11 @@ impl App {
                     g.set_mine(ModelRc::new(VecModel::from(mine)));
                     g.set_liked_count(r.liked_count.unwrap_or(-1) as i32);
                     *app.playlists.borrow_mut() = r.items;
+                    let a = ui.global::<AddTo>();
+                    if a.get_open() {
+                        a.set_lists(app.own_playlist_cards());
+                        a.set_loading(false);
+                    }
                     if app.current().page == "home" {
                         app.home_quick();
                     }
@@ -395,6 +418,18 @@ impl App {
         self.sync_nav();
     }
 
+    /// Swap the page on screen for another (after deleting what it showed).
+    pub fn replace_route(self: &Rc<Self>, route: Route) {
+        {
+            let mut stack = self.stack.borrow_mut();
+            stack.pop();
+            if stack.last() != Some(&route) {
+                stack.push(route);
+            }
+        }
+        self.sync_nav();
+    }
+
     pub fn back(self: &Rc<Self>) {
         {
             let mut stack = self.stack.borrow_mut();
@@ -422,6 +457,18 @@ impl App {
 
     fn load_page(self: &Rc<Self>, route: &Route) {
         match route.page.as_str() {
+            "home" => self.load_home(false, false),
+            "liked" => self.load_liked(route),
+            "playlist" => self.load_playlist(route),
+            _ => {}
+        }
+    }
+
+    /// Fetch the page on screen again (after a download lands, say).
+    pub fn reload_page(self: &Rc<Self>) {
+        let route = self.current();
+        match route.page.as_str() {
+            "liked" | "playlist" => self.load_page(&route),
             "home" => self.load_home(false, false),
             _ => {}
         }
@@ -549,6 +596,22 @@ impl App {
                 app.drop_toast(id);
             }
         });
+        let app = Rc::downgrade(self);
+        g.on_act(move |id| {
+            if let Some(app) = app.upgrade() {
+                let f = app.toast_actions.borrow_mut().remove(&id);
+                app.drop_toast(id);
+                if let Some(f) = f {
+                    f(&app);
+                }
+            }
+        });
+    }
+
+    /// A toast with a key (undo...), kept a little longer.
+    pub fn toast_action(self: &Rc<Self>, text: &str, action: &str, f: impl Fn(&Rc<App>) + 'static) {
+        let id = self.push_toast_full(text, false, action, 6000);
+        self.toast_actions.borrow_mut().insert(id, Box::new(f));
     }
 
     pub fn toast(self: &Rc<Self>, text: &str) {
@@ -560,24 +623,34 @@ impl App {
     }
 
     fn push_toast(self: &Rc<Self>, text: &str, error: bool) {
+        self.push_toast_full(text, error, "", if error { 6000 } else { 3500 });
+    }
+
+    fn push_toast_full(self: &Rc<Self>, text: &str, error: bool, action: &str, ms: u64) -> i32 {
         let id = self.toast_id.get() + 1;
         self.toast_id.set(id);
-        self.toasts.push(Toast { id, text: text.into(), error, action: SharedString::default() });
+        self.toasts.push(Toast { id, text: text.into(), error, action: action.into() });
         while self.toasts.row_count() > 3 {
+            let gone = self.toasts.row_data(0).map(|t| t.id);
             self.toasts.remove(0);
+            if let Some(gone) = gone {
+                self.toast_actions.borrow_mut().remove(&gone);
+            }
         }
         let app = Rc::downgrade(self);
-        slint::Timer::single_shot(std::time::Duration::from_millis(if error { 6000 } else { 3500 }), move || {
+        slint::Timer::single_shot(std::time::Duration::from_millis(ms), move || {
             if let Some(app) = app.upgrade() {
                 app.drop_toast(id);
             }
         });
+        id
     }
 
     fn drop_toast(&self, id: i32) {
         if let Some(i) = self.toasts.iter().position(|t| t.id == id) {
             self.toasts.remove(i);
         }
+        self.toast_actions.borrow_mut().remove(&id);
     }
 
     // ── covers ──

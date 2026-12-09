@@ -1,7 +1,7 @@
 import { Theme } from "theme.slint";
 import { T } from "i18n.slint";
 import { Icons } from "icons.slint";
-import { Session, Nav, Toasts, Toast, Player, Act, Cards, CardItem, TrackItem, QueueState, QueueRow } from "state.slint";
+import { Session, Nav, Toasts, Toast, Player, Act, Cards, CardItem, TrackItem, QueueState, QueueRow, Rows } from "state.slint";
 import { Backdrop, Sunset, Scanlines } from "widgets/backdrop.slint";
 import { Covers } from "widgets/cover.slint";
 import { Logo, Icon, Spinner } from "widgets/base.slint";
@@ -11,8 +11,11 @@ import { HomePage, HomeState } from "pages/home.slint";
 import { PlayerBar } from "player.slint";
 import { QueuePanel } from "queue.slint";
 import { NowPlaying } from "nowplaying.slint";
+import { CollectionPage, Coll } from "pages/collection.slint";
+import { Menu, MenuEntry, MenuHost, AddTo, AddToSheet } from "overlays.slint";
+import { PlEdit, PlaylistEditSheet, PlaylistDeleteSheet } from "playlist.slint";
 
-export { QueueState, QueueRow, T, Theme, Session, Nav, Toasts, Toast, Backdrop, Covers, Lists, PlaylistCard, Player, Act, Cards, CardItem, TrackItem, HomeState }
+export { PlEdit, Coll, Menu, MenuEntry, AddTo, Rows, QueueState, QueueRow, T, Theme, Session, Nav, Toasts, Toast, Backdrop, Covers, Lists, PlaylistCard, Player, Act, Cards, CardItem, TrackItem, HomeState }
 
 component ToastView inherits Rectangle {
     in property <Toast> toast;
@@ -106,7 +109,8 @@ export component AppWindow inherits Window {
                 Rectangle {
                     vertical-stretch: 1;
                     if Nav.page == "home": HomePage { }
-                    if Nav.page != "home": Text { text: Nav.page + " " + Nav.arg; color: Theme.ink-mid; font-family: Theme.pixel; font-size: 32px; }
+                    if Nav.page == "liked" || Nav.page == "playlist": CollectionPage { }
+                    if Nav.page != "home" && Nav.page != "liked" && Nav.page != "playlist": Text { text: Nav.page + " " + Nav.arg; color: Theme.ink-mid; font-family: Theme.pixel; font-size: 32px; }
                 }
             }
         }
@@ -117,6 +121,10 @@ export component AppWindow inherits Window {
         }
         if Player.active && !Player.now-open: PlayerBar { y: parent.height - self.height; width: parent.width; }
         if Player.active && Player.now-open: NowPlaying { }
+        if AddTo.open: AddToSheet { }
+        if PlEdit.open: PlaylistEditSheet { }
+        if PlEdit.deleting: PlaylistDeleteSheet { }
+        if Menu.open: MenuHost { }
     }
 
     VerticalLayout {
