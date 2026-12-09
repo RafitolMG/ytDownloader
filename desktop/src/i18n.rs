@@ -1,0 +1,86 @@
+//! The web's dictionaries (i18n/*.json, written by scripts/i18n.mjs from
+//! frontend/src/shared/i18n): same keys, same plural objects, same `{name}`
+//! placeholders.
+
+use serde_json::{Map, Value};
+use std::sync::OnceLock;
+
+fn dict(lang: &str) -> &'static Map<String, Value> {
+    static ES: OnceLock<Map<String, Value>> = OnceLock::new();
+    static EN: OnceLock<Map<String, Value>> = OnceLock::new();
+    let (cell, src) = match lang {
+        "en" => (&EN, include_str!("../i18n/en.json")),
+        _ => (&ES, include_str!("../i18n/es.json")),
+    };
+    cell.get_or_init(|| serde_json::from_str(src).expect("i18n json"))
+}
+
+/// The OS language when it's one we have, Spanish otherwise.
+pub fn detect() -> &'static str {
+    let vars = ["LC_ALL", "LC_MESSAGES", "LANG", "LANGUAGE"];
+    let env = vars.iter().filter_map(|v| std::env::var(v).ok()).find(|v| !v.is_empty());
+    let locale = env.or_else(system_locale).unwrap_or_default().to_lowercase();
+    if locale.starts_with("en") { "en" } else { "es" }
+}
+
+#[cfg(target_os = "windows")]
+fn system_locale() -> Option<String> {
+    // GetUserDefaultLocaleName without a windows-sys dependency: the shell
+    // reports it, and its absence only means Spanish.
+    std::process::Command::new("powershell")
+        .args(["-NoProfile", "-Command", "(Get-Culture).Name"])
+        .output()
+        .ok()
+        .and_then(|o| String::from_utf8(o.stdout).ok())
+        .map(|s| s.trim().to_string())
+}
+
+#[cfg(target_os = "macos")]
+fn system_locale() -> Option<String> {
+    std::process::Command::new("defaults")
+        .args(["read", "-g", "AppleLocale"])
+        .output()
+        .ok()
+        .and_then(|o| String::from_utf8(o.stdout).ok())
+        .map(|s| s.trim().to_string())
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+fn system_locale() -> Option<String> {
+    None
+}
+
+fn message(lang: &str, key: &str, n: Option<i64>) -> String {
+    let v = dict(lang).get(key).or_else(|| dict("es").get(key));
+    match v {
+        Some(Value::String(s)) => s.clone(),
+        Some(Value::Object(o)) => {
+            let form = if n == Some(1) { "one" } else { "other" };
+            o.get(form).and_then(Value::as_str).unwrap_or(key).to_string()
+        }
+        _ => key.to_string(),
+    }
+}
+
+/// `t(lang, "common.tracks", &[("n", "3")])`
+pub fn t(lang: &str, key: &str, params: &[(&str, &str)]) -> String {
+    let n = params.iter().find(|(k, _)| *k == "n").and_then(|(_, v)| v.parse().ok());
+    let mut s = message(lang, key, n);
+    for (k, v) in params {
+        s = s.replace(&format!("{{{k}}}"), v);
+    }
+    s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::t;
+
+    #[test]
+    fn plurals_and_params() {
+        assert_eq!(t("es", "common.tracks", &[("n", "1")]), "1 canción");
+        assert_eq!(t("en", "common.tracks", &[("n", "3")]), "3 songs");
+        assert_eq!(t("en", "nav.home", &[]), "Home");
+        assert_eq!(t("en", "no.such.key", &[]), "no.such.key");
+    }
+}

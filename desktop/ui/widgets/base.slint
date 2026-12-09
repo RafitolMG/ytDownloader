@@ -1,0 +1,250 @@
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+
+// A lucide glyph tinted like the web's `currentColor`.
+export component Icon inherits Image {
+    in property <color> tint: Theme.ink-mid;
+    in property <length> size: 22px;
+    width: size;
+    height: size;
+    colorize: tint;
+}
+
+// Text with the RGB split of `.text-chromatic`: magenta right, cyan left.
+export component ChromaText inherits Rectangle {
+    in property <string> text;
+    in property <length> font-size: 16px;
+    in property <string> font-family: Theme.sans;
+    in property <int> font-weight: 400;
+    in property <color> ink: Theme.ink-hi;
+    in property <length> split: 2px;
+    in property <float> split-alpha: 1;
+    in property <length> letter-spacing: 0px;
+    in property <TextHorizontalAlignment> horizontal-alignment: left;
+    in property <TextOverflow> overflow: clip;
+    in property <TextWrap> wrap: no-wrap;
+    out property <length> ascent: main.font-metrics.ascent;
+    preferred-width: main.preferred-width;
+    min-width: wrap == TextWrap.no-wrap && overflow == TextOverflow.clip ? main.min-width : 0px;
+    preferred-height: main.preferred-height;
+    Text {
+        x: split; width: parent.width; text: root.text; font-size: root.font-size; font-family: root.font-family;
+        font-weight: root.font-weight; letter-spacing: root.letter-spacing; overflow: root.overflow; wrap: root.wrap;
+        horizontal-alignment: root.horizontal-alignment; color: Theme.hot.with-alpha(root.split-alpha);
+    }
+    Text {
+        x: -split; width: parent.width; text: root.text; font-size: root.font-size; font-family: root.font-family;
+        font-weight: root.font-weight; letter-spacing: root.letter-spacing; overflow: root.overflow; wrap: root.wrap;
+        horizontal-alignment: root.horizontal-alignment; color: Theme.cool.with-alpha(root.split-alpha * 0.82);
+    }
+    main := Text {
+        width: parent.width; text: root.text; font-size: root.font-size; font-family: root.font-family;
+        font-weight: root.font-weight; letter-spacing: root.letter-spacing; overflow: root.overflow; wrap: root.wrap;
+        horizontal-alignment: root.horizontal-alignment; color: root.ink;
+    }
+}
+
+// "YTDL · 1989", on one baseline. `compact` for the rail, `hero` for login.
+export component Logo inherits Rectangle {
+    in property <bool> compact;
+    in property <bool> hero;
+    property <length> gap: hero ? 12px : 8px;
+    // `leading-none`: the box is one font-size tall, glyphs centred in it.
+    width: mark.preferred-width + (compact ? 0px : gap + tag.preferred-width);
+    height: mark.font-size;
+    mark := ChromaText {
+        x: 0;
+        y: (root.height - self.preferred-height) / 2;
+        text: "YTDL";
+        font-family: Theme.display;
+        font-size: hero ? (Theme.md ? 72px : 56px) : compact ? 16px : 24px;
+        letter-spacing: (hero || !compact ? 0.12 : 0.04) * self.font-size;
+        split: hero ? 3px : 2px;
+    }
+    tag := Text {
+        visible: !root.compact;
+        x: mark.preferred-width + root.gap;
+        // Monoton draws its baseline a quarter em above where its metrics put it.
+        y: mark.y + mark.ascent - self.font-metrics.ascent - mark.font-size * 0.25;
+        text: "· 1989";
+        font-family: Theme.pixel;
+        font-size: hero ? 30px : 20px;
+        color: Theme.cool;
+    }
+}
+
+// lucide LoaderCircle, spinning.
+export component Spinner inherits Rectangle {
+    in property <length> size: 16px;
+    in property <color> tint: Theme.ink-mid;
+    width: size;
+    height: size;
+    Image {
+        source: Icons.loader-circle;
+        colorize: root.tint;
+        width: root.size;
+        height: root.size;
+        transform-rotation: mod(animation-tick() / 1ms, 1000) / 1000 * 360deg;
+    }
+}
+
+export enum Variant { primary, secondary, ghost, danger, cool }
+
+// The deck key (`Button` on the web): pixel font, uppercase, sharp corners.
+export component Button inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <Variant> variant: secondary;
+    in property <string> size: "md";
+    in property <bool> enabled: true;
+    in property <bool> busy;
+    in property <bool> stretch;
+    callback clicked();
+    property <bool> unlit: variant == Variant.primary && !enabled && !busy;
+    property <Variant> look: unlit ? Variant.secondary : variant;
+    property <color> fg:
+        look == Variant.primary ? Theme.page
+        : look == Variant.danger ? Theme.crit
+        : look == Variant.cool ? Theme.cool
+        : touch.has-hover && enabled ? Theme.ink-hi : Theme.ink-mid;
+    height: size == "sm" ? 32px : size == "lg" ? 48px : 40px;
+    horizontal-stretch: stretch ? 1 : 0;
+    border-radius: 4px;
+    border-width: look == Variant.primary || look == Variant.ghost ? 0px : 1px;
+    border-color:
+        look == Variant.danger ? (touch.has-hover ? Theme.crit : Theme.crit.with-alpha(0.5))
+        : look == Variant.cool ? Theme.cool.with-alpha(0.7)
+        : touch.has-hover && enabled ? Theme.cool.with-alpha(0.7) : Theme.border;
+    background:
+        look == Variant.primary ? @linear-gradient(135deg, #ff5a94 0%, Theme.hot 50%, #c2189b 100%)
+        : !touch.has-hover || !enabled ? transparent
+        : look == Variant.danger ? Theme.crit.with-alpha(0.1)
+        : look == Variant.cool ? Theme.cool.with-alpha(0.1)
+        : look == Variant.ghost ? Theme.violet.with-alpha(0.1)
+        : Theme.cool.with-alpha(0.05);
+    drop-shadow-blur: look == Variant.primary ? 18px : 0px;
+    drop-shadow-offset-y: 6px;
+    drop-shadow-color: Theme.hot.with-alpha(0.35);
+    opacity: !enabled && !busy && !unlit ? 0.4 : unlit || busy ? 0.8 : 1;
+    preferred-width: row.preferred-width;
+    min-width: row.min-width;
+    states [
+        hover when touch.has-hover && enabled && look == Variant.primary: { opacity: 1; }
+    ]
+    row := HorizontalLayout {
+        padding-left: size == "sm" ? 10px : size == "lg" ? 20px : 14px;
+        padding-right: self.padding-left;
+        spacing: size == "md" ? 8px : 6px;
+        alignment: center;
+        if busy: Spinner { size: 16px; tint: root.fg; y: (parent.height - self.height) / 2; }
+        if !busy && root.icon.width > 0: Icon {
+            source: root.icon; tint: root.fg; size: size == "lg" ? 20px : 16px; y: (parent.height - self.height) / 2;
+        }
+        if root.text != "": Text {
+            text: root.text; color: root.fg; font-family: Theme.pixel; vertical-alignment: center;
+            font-size: size == "sm" ? 17px : size == "lg" ? 23px : 20px;
+            letter-spacing: 0.1 * self.font-size;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: enabled ? pointer : not-allowed;
+        clicked => { if enabled && !busy { root.clicked(); } }
+    }
+}
+
+// Icon-only key; `label` is its tooltip.
+export component IconButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in property <string> size: "md";
+    in property <string> variant: "ghost"; // ghost | outline | active
+    in property <bool> enabled: true;
+    in property <color> tint: variant == "active" ? Theme.cool : touch.has-hover && enabled ? (variant == "outline" ? Theme.cool : Theme.ink-hi) : Theme.ink-mid;
+    in property <length> icon-size: size == "sm" ? 16px : 20px;
+    callback clicked();
+    width: size == "sm" ? 32px : size == "lg" ? 48px : 40px;
+    height: self.width;
+    border-radius: 4px;
+    border-width: variant == "ghost" ? 0px : 1px;
+    border-color: variant == "active" || (variant == "outline" && touch.has-hover) ? Theme.cool.with-alpha(0.7) : Theme.border;
+    background: variant == "active" ? Theme.cool.with-alpha(0.1) : touch.has-hover && enabled && variant == "ghost" ? Theme.violet.with-alpha(0.1) : transparent;
+    opacity: enabled ? 1 : 0.3;
+    Icon { source: root.icon; tint: root.tint; size: root.icon-size; }
+    touch := TouchArea {
+        mouse-cursor: enabled ? pointer : not-allowed;
+        clicked => { if enabled { root.clicked(); } }
+    }
+}
+
+// The round magenta play button that leads headers and cards.
+export component PlayFab inherits Rectangle {
+    in property <bool> playing;
+    in property <bool> busy;
+    in property <string> size: "lg";
+    callback clicked();
+    width: size == "xl" ? 64px : size == "lg" ? 56px : 44px;
+    height: self.width;
+    border-radius: self.width / 2;
+    background: @linear-gradient(135deg, #ff5a94 0%, Theme.hot 45%, #c2189b 100%);
+    drop-shadow-blur: 18px;
+    drop-shadow-offset-y: 6px;
+    drop-shadow-color: Theme.hot.with-alpha(0.45);
+    property <length> glyph: size == "md" ? 20px : 24px;
+    if busy: Spinner { size: glyph; tint: Theme.page; }
+    if !busy: Icon {
+        source: playing ? Icons.pause-filled : Icons.play-filled;
+        tint: Theme.page;
+        size: glyph;
+        x: (parent.width - self.width) / 2 + (playing ? 0px : 1px);
+    }
+    Rectangle { border-radius: parent.border-radius; background: touch.has-hover ? #ffffff1a : transparent; }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+// A deck chip: pixel caps, lit magenta when on.
+export component Chip inherits Rectangle {
+    in property <string> text;
+    in property <bool> on;
+    in property <bool> plain; // content text (a song, a query) instead of a deck label
+    in property <image> icon;
+    callback clicked();
+    height: 34px;
+    border-radius: 2px;
+    border-width: 1px;
+    border-color: on ? Theme.hot : touch.has-hover ? Theme.cool.with-alpha(0.6) : Theme.border;
+    background: on ? Theme.hot.with-alpha(0.12) : #2d1b4e59;
+    drop-shadow-blur: on ? 24px : 0px;
+    drop-shadow-color: Theme.hot.with-alpha(0.45);
+    preferred-width: row.preferred-width;
+    min-width: row.min-width;
+    horizontal-stretch: 0;
+    row := HorizontalLayout {
+        padding-left: 13px; padding-right: 13px; spacing: 8px; alignment: center;
+        if root.icon.width > 0: Icon { source: root.icon; size: 16px; tint: label.color; y: (parent.height - self.height) / 2; }
+        label := Text {
+            text: root.plain ? root.text : root.text.to-uppercase();
+            color: root.on || touch.has-hover ? Theme.ink-hi : Theme.ink-mid;
+            font-family: root.plain ? Theme.sans : Theme.pixel;
+            font-size: root.plain ? 14px : 18px;
+            font-weight: root.plain ? 600 : 400;
+            letter-spacing: root.plain ? 0px : 1.8px;
+            vertical-alignment: center;
+        }
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+// `.settings-card` / `.stats-panel`: the panel every form and readout sits on.
+export component Card inherits Rectangle {
+    border-radius: 6px;
+    background: #24124099;
+    border-width: 1px;
+    border-color: Theme.violet.with-alpha(0.15);
+}
+
+// The violet hairline between sections.
+export component Hairline inherits Rectangle {
+    height: 1px;
+    background: Theme.border.with-alpha(0.6 * 0.35 / 0.35);
+    opacity: 0.6;
+}

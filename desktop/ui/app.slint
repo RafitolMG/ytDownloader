@@ -1,0 +1,91 @@
+import { Theme } from "theme.slint";
+import { T } from "i18n.slint";
+import { Icons } from "icons.slint";
+import { Session, Nav, Toasts, Toast, Player, Act, Cards, CardItem, TrackItem } from "state.slint";
+import { Backdrop, Sunset, Scanlines } from "widgets/backdrop.slint";
+import { Covers } from "widgets/cover.slint";
+import { Logo, Icon, Spinner } from "widgets/base.slint";
+import { Sidebar, TopBar, Lists, PlaylistCard } from "shell.slint";
+import { LoginPage } from "pages/login.slint";
+import { HomePage, HomeState } from "pages/home.slint";
+
+export { T, Theme, Session, Nav, Toasts, Toast, Backdrop, Covers, Lists, PlaylistCard, Player, Act, Cards, CardItem, TrackItem, HomeState }
+
+component ToastView inherits Rectangle {
+    in property <Toast> toast;
+    width: min(416px, self.preferred-width);
+    border-radius: 6px;
+    background: #231536;
+    border-width: 1px;
+    border-color: toast.error ? Theme.crit.with-alpha(0.55) : Theme.violet.with-alpha(0.25);
+    drop-shadow-blur: 30px; drop-shadow-offset-y: 10px; drop-shadow-color: #00000073;
+    HorizontalLayout {
+        padding: 10px; padding-left: 14px; padding-right: 12px; spacing: 12px;
+        Text { text: root.toast.text; color: Theme.ink-hi; font-size: 14px; wrap: word-wrap; vertical-alignment: center; horizontal-stretch: 1; }
+        if root.toast.action != "": TouchArea {
+            mouse-cursor: pointer;
+            clicked => { Toasts.act(root.toast.id); }
+            Text { text: root.toast.action.to-uppercase(); font-family: Theme.pixel; font-size: 18px; letter-spacing: 1.8px; color: Theme.cool; vertical-alignment: center; }
+        }
+    }
+    TouchArea { clicked => { Toasts.dismiss(root.toast.id); } }
+}
+
+export component AppWindow inherits Window {
+    title: "YTDL";
+    icon: @image-url("../assets/icons/128x128@2x.png");
+    preferred-width: 1280px;
+    preferred-height: 820px;
+    min-width: 800px;
+    min-height: 560px;
+    background: Theme.page;
+    default-font-family: Theme.sans;
+    default-font-size: 16px;
+    changed width => { Theme.width = self.width; root.resized(); }
+    changed height => { Theme.height = self.height; root.resized(); }
+    callback resized();
+    callback key(KeyEvent) -> bool;
+    callback mouse-back();
+
+    // Page body, swapped by the Rust side per route.
+    in property <string> placeholder;
+
+    Sunset { }
+
+    if Session.checking: VerticalLayout {
+        alignment: center;
+        HorizontalLayout { alignment: center; Logo { hero: true; } }
+    }
+
+    if !Session.checking && !Session.signed-in: LoginPage { }
+
+    if !Session.checking && Session.signed-in: Rectangle {
+        Sidebar { x: 0; y: 0; height: parent.height; }
+        Rectangle {
+            x: Theme.sidebar-w;
+            width: parent.width - Theme.sidebar-w;
+            VerticalLayout {
+                if Nav.can-back: TopBar { }
+                Rectangle {
+                    vertical-stretch: 1;
+                    if Nav.page == "home": HomePage { }
+                    if Nav.page != "home": Text { text: Nav.page + " " + Nav.arg; color: Theme.ink-mid; font-family: Theme.pixel; font-size: 32px; }
+                }
+            }
+        }
+    }
+
+    VerticalLayout {
+        alignment: end;
+        padding: 20px;
+        spacing: 8px;
+        for t in Toasts.items: HorizontalLayout { alignment: end; ToastView { toast: t; } }
+    }
+
+    Scanlines { }
+
+    FocusScope {
+        // Shortcuts only when no text field wants the keys.
+        enabled: false;
+    }
+}

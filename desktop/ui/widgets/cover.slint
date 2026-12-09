@@ -1,0 +1,56 @@
+import { Theme } from "../theme.slint";
+
+// Artwork comes from the Rust cache (src/covers.rs): `get` answers at once with
+// what it has and fetches the rest; `rev` moves when something new arrived, so
+// visible covers ask again. Off-screen rows never ask, so nothing loads for them.
+export global Covers {
+    in property <int> rev;
+    pure callback get(/* url */ string, /* px */ int, /* rev */ int) -> image;
+}
+
+// `.cover-placeholder`: what a cover shows until (or instead of) its image.
+export component CoverPlaceholder inherits Rectangle {
+    clip: true;
+    background: @linear-gradient(135deg, #b537f28c 0%, #ff29755a 55%, #00f0ff4d 100%);
+    Rectangle {
+        width: parent.width * 1.1; height: parent.height * 1.1;
+        x: parent.width * 0.7 - self.width / 2; y: parent.height * 0.8 - self.height / 2;
+        background: @radial-gradient(circle, #ffb13d59 0%, #ffb13d00 50%);
+    }
+}
+
+export component Cover inherits Rectangle {
+    in property <string> url;
+    // Square side in logical px the cover is drawn at; the cache keeps it sharp
+    // at the screen's scale.
+    in property <int> px: 48;
+    in property <bool> round;
+    in property <length> radius: px <= 56 ? 2px : 4px;
+    property <image> img: url == "" ? @image-url("") : Covers.get(url, px, Covers.rev);
+    border-radius: round ? self.width / 2 : radius;
+    clip: true;
+    background: Theme.page-mid;
+    if img.width == 0 && url == "": CoverPlaceholder { }
+    Image { source: root.img; image-fit: cover; width: parent.width; height: parent.height; }
+}
+
+// 2×2 collage for mixes and playlists without their own art.
+export component Collage inherits Rectangle {
+    in property <[string]> urls;
+    in property <int> px: 160;
+    in property <length> radius: px <= 56 ? 2px : 4px;
+    border-radius: radius;
+    clip: true;
+    background: Theme.page-mid;
+    if urls.length < 4: Cover { url: urls.length > 0 ? urls[0] : ""; px: root.px; radius: 0px; }
+    if urls.length >= 4: GridLayout {
+        Row {
+            Cover { url: urls[0]; px: root.px / 2; radius: 0px; }
+            Cover { url: urls[1]; px: root.px / 2; radius: 0px; }
+        }
+        Row {
+            Cover { url: urls[2]; px: root.px / 2; radius: 0px; }
+            Cover { url: urls[3]; px: root.px / 2; radius: 0px; }
+        }
+    }
+}

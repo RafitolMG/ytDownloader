@@ -1,0 +1,121 @@
+import { Theme } from "../theme.slint";
+import { T } from "../i18n.slint";
+import { Icons } from "../icons.slint";
+import { Session } from "../state.slint";
+import { Logo, Button, Variant, Icon, Chip } from "../widgets/base.slint";
+
+// A field dressed like the search bar: the prompt, then what you type.
+component LoginField inherits VerticalLayout {
+    in property <string> label;
+    in property <bool> password;
+    in-out property <string> text <=> input.text;
+    callback accepted();
+    public function grab() { input.focus(); }
+    spacing: 6px;
+    Text { text: root.label; font-size: 14px; font-weight: 600; color: Theme.ink-mid; }
+    Rectangle {
+        height: 52px;
+        border-radius: 2px;
+        background: #241240f5;
+        border-width: 1px;
+        border-color: input.has-focus ? Theme.cool : Theme.border;
+        drop-shadow-blur: 24px;
+        drop-shadow-offset-y: 8px;
+        drop-shadow-color: #00000059;
+        Rectangle {
+            visible: input.has-focus;
+            x: -3px; y: -3px; width: parent.width + 6px; height: parent.height + 6px;
+            border-radius: 4px; border-width: 3px; border-color: #00f0ff24;
+        }
+        HorizontalLayout {
+            padding-left: 16px; padding-right: 16px; spacing: 12px;
+            Text { text: ">"; font-family: Theme.pixel; font-size: 24px; color: Theme.hot; vertical-alignment: center; }
+            input := TextInput {
+                font-family: Theme.pixel;
+                font-size: 24px;
+                color: Theme.ink-hi;
+                vertical-alignment: center;
+                input-type: root.password ? InputType.password : InputType.text;
+                selection-background-color: Theme.hot;
+                selection-foreground-color: Theme.page;
+                single-line: true;
+                accepted => { root.accepted(); }
+            }
+        }
+    }
+}
+
+export component LoginPage inherits Rectangle {
+    property <bool> ready: user.text != "" && pass.text != "";
+    function submit() {
+        if ready && !Session.busy { Session.login(user.text, pass.text); }
+    }
+    init => { user.grab(); }
+    VerticalLayout {
+        alignment: center;
+        padding: 32px;
+        HorizontalLayout {
+            alignment: center;
+            VerticalLayout {
+                width: min(384px, root.width - 40px);
+                spacing: 0px;
+                HorizontalLayout { alignment: center; padding-bottom: 48px; Logo { hero: true; } }
+                user := LoginField {
+                    label: T.tr("login.user");
+                    accepted => { pass.grab(); }
+                }
+                Rectangle { height: 20px; }
+                pass := LoginField {
+                    label: T.tr("login.password");
+                    password: true;
+                    accepted => { root.submit(); }
+                }
+                Rectangle { height: 20px; }
+                if Session.error != "": VerticalLayout {
+                    padding-bottom: 16px;
+                    Rectangle {
+                        border-radius: 4px;
+                        border-width: 1px;
+                        border-color: Theme.crit.with-alpha(0.4);
+                        background: Theme.crit.with-alpha(0.1);
+                        HorizontalLayout {
+                            padding: 10px; padding-left: 12px; padding-right: 12px; spacing: 12px;
+                            Icon { source: Icons.alert-triangle; tint: Theme.crit; size: 20px; }
+                            Text { text: Session.error; color: Theme.ink-hi; font-size: 14px; wrap: word-wrap; vertical-alignment: center; horizontal-stretch: 1; }
+                        }
+                    }
+                }
+                Rectangle { height: 8px; }
+                Button {
+                    text: Session.busy ? T.tr("login.submitting") : T.tr("login.submit");
+                    icon: Icons.log-in;
+                    variant: Variant.primary;
+                    size: "lg";
+                    busy: Session.busy;
+                    enabled: root.ready;
+                    clicked => { root.submit(); }
+                }
+                if Session.register-url != "": HorizontalLayout {
+                    alignment: center;
+                    padding-top: 20px;
+                    reg := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { Session.open-url(Session.register-url); }
+                        HorizontalLayout {
+                            spacing: 4px;
+                            Text { text: T.tr("login.register"); color: Theme.cool; font-size: 14px; font-weight: 600; }
+                            Icon { source: Icons.arrow-up-right; tint: Theme.cool; size: 13px; y: 3px; }
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    padding-top: 40px;
+                    spacing: 8px;
+                    Chip { text: "ES"; on: T.lang == "es"; clicked => { Session.set-lang("es"); } }
+                    Chip { text: "EN"; on: T.lang == "en"; clicked => { Session.set-lang("en"); } }
+                }
+            }
+        }
+    }
+}

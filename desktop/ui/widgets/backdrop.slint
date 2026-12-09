@@ -1,0 +1,51 @@
+import { Theme } from "../theme.slint";
+
+// The web's fixed layers: sunset (html::before) and horizon grid (body::before).
+// The grid's perspective is worked out in Rust (src/backdrop.rs) for the
+// window size; here it's two fills.
+export global Backdrop {
+    in property <string> grid-h;
+    in property <string> grid-v;
+    in property <length> grid-top; // height the grid reaches, from the bottom
+    in property <float> grid-solid; // share of that height drawn fully opaque
+}
+
+export component Sunset inherits Rectangle {
+    background: @linear-gradient(180deg, #0d0420 0%, #150828 38%, #24103c 66%, #331449 88%, #3d1650 100%);
+    clip: true;
+    Image {
+        source: @image-url("../img/sun.png");
+        image-fit: fill;
+        width: parent.width * 1.1;
+        height: parent.height * 0.44;
+        x: (parent.width - self.width) / 2;
+        y: parent.height * 0.8 - self.height / 2;
+    }
+    Rectangle {
+        y: parent.height - Backdrop.grid-top;
+        height: Backdrop.grid-top;
+        opacity: 0.7;
+        Path {
+            commands: Backdrop.grid-v;
+            fill: @linear-gradient(0deg, #00f0ff8c 0%, #00f0ff8c Backdrop.grid-solid, #00f0ff00 100%);
+            viewbox-x: 0; viewbox-y: 0;
+            viewbox-width: parent.width / 1px; viewbox-height: parent.height / 1px;
+            width: parent.width; height: parent.height;
+        }
+        Path {
+            commands: Backdrop.grid-h;
+            fill: @linear-gradient(0deg, #00f0ffb3 0%, #00f0ffb3 Backdrop.grid-solid, #00f0ff00 100%);
+            viewbox-x: 0; viewbox-y: 0;
+            viewbox-width: parent.width / 1px; viewbox-height: parent.height / 1px;
+            width: parent.width; height: parent.height;
+        }
+    }
+}
+
+// VHS scanlines (body::after), over everything.
+export component Scanlines inherits Image {
+    source: @image-url("../img/scanlines.png");
+    horizontal-tiling: repeat;
+    vertical-tiling: repeat;
+    image-fit: fill;
+}

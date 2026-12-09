@@ -1,0 +1,109 @@
+import { Theme } from "../theme.slint";
+import { T } from "../i18n.slint";
+import { Icons } from "../icons.slint";
+import { Nav, CardItem, TrackItem } from "../state.slint";
+import { Button, Variant } from "../widgets/base.slint";
+import { Page, PageTitle } from "../widgets/page.slint";
+import { Section, Shelf, QuickTile, Notice, CardSkeletons } from "../widgets/cards.slint";
+import { TrackRow } from "../widgets/tracks.slint";
+
+export global HomeState {
+    in property <string> greeting;
+    in property <string> name;
+    in property <bool> some-failed;
+    in property <[CardItem]> quick;
+    in property <bool> is-new;
+    in property <[CardItem]> recent;
+    in property <bool> mixes-loading: true;
+    in property <bool> mixes-busy;
+    in property <bool> personalized: true;
+    in property <[CardItem]> mixes;
+    in property <[CardItem]> artists;
+    in property <[CardItem]> top;
+    in property <bool> suggestions-loading: true;
+    in property <bool> suggestions-busy;
+    in property <[CardItem]> suggestions;
+    in property <[CardItem]> genres;
+    in property <[TrackItem]> activity;
+    callback reroll-mixes();
+    callback reroll-suggestions();
+}
+
+export component HomePage inherits Page {
+    PageTitle {
+        text: HomeState.greeting;
+        tail: HomeState.name == "" ? "" : ", " + HomeState.name;
+    }
+    Rectangle { height: 20px; }
+    if HomeState.some-failed: Text { text: T.tr("home.someFailed"); color: Theme.crit; font-size: 14px; }
+    // Quick tiles: 2 columns, 3 at lg, 4 at xl.
+    VerticalLayout {
+        padding-bottom: 36px;
+        spacing: 12px;
+        property <int> cols: Theme.xl ? 4 : Theme.lg ? 3 : 2;
+        for r in ceil(HomeState.quick.length / cols): HorizontalLayout {
+            spacing: 12px;
+            for c in cols: Rectangle {
+                horizontal-stretch: 1;
+                height: 56px;
+                property <int> i: r * cols + c;
+                if i < HomeState.quick.length: QuickTile { card: HomeState.quick[i]; list: "home.quick"; index: i; }
+            }
+        }
+    }
+    if HomeState.is-new: VerticalLayout {
+        padding-bottom: 36px;
+        Notice {
+            title: T.tr("home.emptyTitle");
+            hint: T.tr("home.emptyHint");
+            Button { text: T.tr("home.emptySearch"); icon: Icons.search; variant: Variant.primary; clicked => { Nav.go("search", ""); } }
+            Button { text: T.tr("home.emptyImport"); icon: Icons.file-up; variant: Variant.cool; clicked => { Nav.go("import", ""); } }
+        }
+    }
+    if HomeState.recent.length > 0: Section {
+        title: T.tr("home.recent");
+        Shelf { cards: HomeState.recent; list: "home.recent"; }
+    }
+    if HomeState.mixes-loading || HomeState.mixes.length > 0: Section {
+        title: HomeState.personalized ? T.tr("home.mixes") : T.tr("home.mixesGeneric");
+        note: T.tr("home.mixesNote");
+        action: true;
+        action-busy: HomeState.mixes-busy;
+        action-label: T.tr("home.reroll");
+        act => { HomeState.reroll-mixes(); }
+        if HomeState.mixes-loading: CardSkeletons { }
+        if !HomeState.mixes-loading: Shelf { cards: HomeState.mixes; list: "home.mixes"; }
+    }
+    if HomeState.artists.length > 0: Section {
+        title: T.tr("home.topArtists");
+        Shelf { cards: HomeState.artists; list: "home.artists"; }
+    }
+    if HomeState.top.length > 0: Section {
+        title: T.tr("home.top");
+        link: true;
+        see-all => { Nav.go("stats", ""); }
+        Shelf { cards: HomeState.top; list: "home.top"; }
+    }
+    if HomeState.suggestions-loading || HomeState.suggestions.length > 0: Section {
+        title: T.tr("home.suggestions");
+        note: T.tr("home.suggestionsNote");
+        action: true;
+        action-busy: HomeState.suggestions-busy;
+        action-label: T.tr("home.reroll");
+        act => { HomeState.reroll-suggestions(); }
+        if HomeState.suggestions-loading: CardSkeletons { }
+        if !HomeState.suggestions-loading: Shelf { cards: HomeState.suggestions; list: "home.suggestions"; }
+    }
+    if HomeState.genres.length > 0: Section {
+        title: T.tr("explore.yours");
+        link: true;
+        see-all => { Nav.go("search", ""); }
+        Shelf { cards: HomeState.genres; list: "home.genres"; }
+    }
+    if HomeState.activity.length > 0: Section {
+        title: T.tr("home.activity");
+        VerticalLayout {
+            for t[i] in HomeState.activity: TrackRow { item: t; list: "home.activity"; index: i; }
+        }
+    }
+}

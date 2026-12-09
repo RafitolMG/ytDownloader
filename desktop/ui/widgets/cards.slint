@@ -1,0 +1,319 @@
+import { Theme } from "../theme.slint";
+import { T } from "../i18n.slint";
+import { Icons } from "../icons.slint";
+import { Player, Cards, CardItem } from "../state.slint";
+import { Icon, IconButton, Spinner } from "base.slint";
+import { Cover, Collage, CoverPlaceholder } from "cover.slint";
+
+export global CardSize {
+    out property <length> shelf: Theme.xl ? 192px : 176px;
+}
+
+component CardArt inherits Rectangle {
+    in property <CardItem> card;
+    in property <length> side;
+    property <int> px: side / 1px;
+    width: side;
+    height: side;
+    border-radius: card.kind == "artist" ? side / 2 : 4px;
+    background: Theme.page-mid;
+    drop-shadow-blur: 24px;
+    drop-shadow-offset-y: 8px;
+    drop-shadow-color: #00000073;
+    if card.kind == "liked": Rectangle {
+        border-radius: 4px;
+        background: @linear-gradient(135deg, #5b2bd4 0%, Theme.hot 60%, Theme.sun 130%);
+        Icon { source: Icons.heart-filled; tint: Theme.ink-hi; size: side * 0.3; }
+    }
+    if card.kind == "artist" && card.cover == "": CoverPlaceholder {
+        border-radius: side / 2;
+        Text { text: card.label; font-family: Theme.display; font-size: 36px; color: Theme.ink-hi.with-alpha(0.9); }
+    }
+    if card.kind != "liked" && !(card.kind == "artist" && card.cover == "") && card.cover != "": Cover {
+        url: card.cover; px: root.px; round: card.kind == "artist";
+    }
+    if card.kind != "liked" && card.kind != "artist" && card.cover == "" && card.covers.length > 0: Collage { urls: card.covers; px: root.px; }
+    if card.kind != "liked" && card.kind != "artist" && card.cover == "" && card.covers.length == 0: CoverPlaceholder {
+        border-radius: 4px;
+        if card.kind == "playlist": Icon { source: Icons.list-music; tint: Theme.ink-hi.with-alpha(0.8); size: 40px; }
+    }
+    if card.accent > 0: Rectangle {
+        y: parent.height - 4px;
+        height: 4px;
+        background: card.accent == 1 ? Theme.hot : card.accent == 2 ? Theme.cool : Theme.violet;
+        drop-shadow-blur: 18px;
+        drop-shadow-color: (card.accent == 1 ? Theme.hot : card.accent == 2 ? Theme.cool : Theme.violet).with-alpha(0.45);
+    }
+    if card.label != "" && card.kind != "artist": Text {
+        x: 8px;
+        width: parent.width - (card.kind == "mix" ? 72px : 16px);
+        y: parent.height - self.height - 10px;
+        text: card.label.to-uppercase();
+        font-family: Theme.pixel;
+        font-size: 18px;
+        letter-spacing: 1.8px;
+        color: Theme.ink-hi;
+        wrap: word-wrap;
+        overflow: elide;
+        max-height: 36px;
+        stroke: #00000066;
+        stroke-width: 2px;
+        stroke-style: outside;
+    }
+}
+
+// Cover-first card: the card opens (or plays) its item; the round play button
+// over the art plays without opening.
+export component MediaCard inherits Rectangle {
+    in property <CardItem> card;
+    in property <string> list;
+    in property <int> index;
+    in property <length> side: CardSize.shelf;
+    property <bool> playing: card.key != "" && card.key == Player.key && Player.playing;
+    property <bool> can-play: card.kind == "track" || card.kind == "remote" || card.kind == "mix" || card.playable;
+    width: side;
+    height: col.preferred-height;
+    touch := TouchArea {
+        x: -8px; y: -8px; width: parent.width + 16px; height: parent.height + 16px;
+        mouse-cursor: pointer;
+        clicked => { Cards.open(root.list, root.index); }
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
+                Cards.menu(root.list, root.index, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
+        Rectangle {
+            border-radius: 6px;
+            background: touch.has-hover ? Theme.violet.with-alpha(0.1) : transparent;
+        }
+        col := VerticalLayout {
+            x: 8px; y: 8px; width: root.side;
+            spacing: 8px;
+            art := CardArt { card: root.card; side: root.side; }
+            VerticalLayout {
+                spacing: 0px;
+                Text {
+                    text: root.card.title; font-size: 14px; font-weight: 600; color: Theme.ink-hi; overflow: elide;
+                    horizontal-alignment: root.card.kind == "artist" ? center : left;
+                }
+                if root.card.sub != "": Text {
+                    text: root.card.sub; font-size: 13px; color: Theme.ink-lo; overflow: elide;
+                    horizontal-alignment: root.card.kind == "artist" ? center : left;
+                }
+            }
+        }
+        if root.can-play: Rectangle {
+            x: 8px + root.side - 52px;
+            y: 8px + root.side - 52px - (touch.has-hover || root.playing ? 0px : -6px);
+            width: 44px; height: 44px;
+            opacity: touch.has-hover || root.playing ? 1 : 0;
+            animate opacity, y { duration: 180ms; }
+            border-radius: 22px;
+            background: @linear-gradient(135deg, #ff5a94 0%, Theme.hot 45%, #c2189b 100%);
+            drop-shadow-blur: 18px; drop-shadow-offset-y: 6px; drop-shadow-color: Theme.hot.with-alpha(0.45);
+            Icon { source: root.playing ? Icons.pause-filled : Icons.play-filled; tint: Theme.page; size: 20px; x: (parent.width - self.width) / 2 + (root.playing ? 0px : 1px); }
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => { if root.card.key != "" && root.card.key == Player.key { Player.toggle(); } else { Cards.play(root.list, root.index); } }
+            }
+        }
+        if root.card.kind == "remote": Rectangle {
+            x: 16px; y: 16px; width: 32px; height: 32px;
+            border-radius: 2px;
+            background: #0d0420cc;
+            border-width: 1px; border-color: Theme.cool.with-alpha(0.4);
+            if root.card.dl == 2: Icon { source: Icons.check; tint: Theme.cool; size: 16px; }
+            if root.card.dl == 1 && root.card.pct == 0: Spinner { size: 16px; tint: Theme.cool; }
+            if root.card.dl == 1 && root.card.pct > 0: Text { text: root.card.pct; font-family: Theme.pixel; font-size: 14px; color: Theme.cool; }
+            if root.card.dl == 0 || root.card.dl == 3: Icon { source: Icons.cloud-download; tint: Theme.cool; size: 16px; }
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => { if root.card.dl == 0 || root.card.dl == 3 { Cards.download(root.list, root.index); } }
+            }
+        }
+    }
+}
+
+// Horizontal row of cards; the arrows show on hover when there's more.
+export component Shelf inherits Rectangle {
+    in property <[CardItem]> cards;
+    in property <string> list;
+    height: CardSize.shelf + 64px;
+    property <length> step: CardSize.shelf + 16px;
+    property <length> content: cards.length * step - 16px;
+    flick := Flickable {
+        interactive: false;
+        content-width: max(root.width, root.content);
+        content-x: 0px;
+        animate content-x { duration: 300ms; easing: ease-out; }
+        HorizontalLayout {
+            spacing: 16px;
+            alignment: start;
+            padding-top: 4px;
+            for c[i] in root.cards: MediaCard { card: c; list: root.list; index: i; }
+        }
+    }
+    hover := TouchArea {
+        // Only watches the pointer for the arrows; clicks fall through to the cards.
+        enabled: false;
+    }
+    if flick.content-x < 0px: arrow-l := Rectangle {
+        x: -20px; y: CardSize.shelf / 2 - 16px; width: 40px; height: 40px;
+        border-radius: 2px; background: #1a0a2ef2; border-width: 1px; border-color: Theme.border;
+        drop-shadow-blur: 16px; drop-shadow-offset-y: 4px; drop-shadow-color: #00000080;
+        Icon { source: Icons.chevron-left; tint: Theme.ink-hi; size: 20px; }
+        TouchArea { mouse-cursor: pointer; clicked => { flick.content-x = min(0px, flick.content-x + root.width * 0.85); } }
+    }
+    if flick.content-x > root.width - flick.content-width + 1px: Rectangle {
+        x: root.width - 20px; y: CardSize.shelf / 2 - 16px; width: 40px; height: 40px;
+        border-radius: 2px; background: #1a0a2ef2; border-width: 1px; border-color: Theme.border;
+        drop-shadow-blur: 16px; drop-shadow-offset-y: 4px; drop-shadow-color: #00000080;
+        Icon { source: Icons.chevron-right; tint: Theme.ink-hi; size: 20px; }
+        TouchArea { mouse-cursor: pointer; clicked => { flick.content-x = max(root.width - flick.content-width, flick.content-x - root.width * 0.85); } }
+    }
+}
+
+// A titled block of a page; `link` turns the title into "see all".
+export component Section inherits VerticalLayout {
+    in property <string> title;
+    in property <string> note;
+    in property <bool> link;
+    in property <bool> action;
+    in property <bool> action-busy;
+    in property <image> action-icon: Icons.refresh-cw;
+    in property <string> action-label;
+    callback see-all();
+    callback act();
+    spacing: 12px;
+    padding-bottom: 36px;
+    HorizontalLayout {
+        spacing: 12px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: end;
+            spacing: 2px;
+            TouchArea {
+                mouse-cursor: root.link ? pointer : default;
+                clicked => { if root.link { root.see-all(); } }
+                Text { width: parent.width; text: root.title; font-size: 22px; font-weight: 750; letter-spacing: -0.2px; color: Theme.ink-hi; overflow: elide; }
+            }
+            if root.note != "": Text { text: root.note; font-size: 14px; color: Theme.ink-lo; overflow: elide; horizontal-alignment: left; }
+        }
+        if root.action: IconButton {
+            y: parent.height - self.height;
+            icon: root.action-icon; label: root.action-label; enabled: !root.action-busy; icon-size: 18px;
+            clicked => { root.act(); }
+        }
+        if root.link && !root.action: TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.see-all(); }
+            see := Text {
+                y: parent.height - self.height;
+                text: T.tr("common.seeAll").to-uppercase(); font-family: Theme.pixel; font-size: 14px; letter-spacing: 1.4px;
+                color: parent.has-hover ? Theme.cool : Theme.ink-lo;
+            }
+        }
+    }
+    @children
+}
+
+// Centered message for empty and error states.
+export component Notice inherits Rectangle {
+    in property <string> title;
+    in property <string> hint;
+    in property <image> icon;
+    in property <bool> error;
+    border-radius: 4px;
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.border;
+    VerticalLayout {
+        padding-top: 40px; padding-bottom: 40px; padding-left: 24px; padding-right: 24px;
+        spacing: 12px;
+        alignment: center;
+        if root.icon.width > 0: HorizontalLayout { alignment: center; Icon { source: root.icon; tint: root.error ? Theme.crit : Theme.cool; size: 32px; } }
+        Text { text: root.title; font-size: 18px; font-weight: 600; color: root.error ? Theme.crit : Theme.ink-hi; horizontal-alignment: center; wrap: word-wrap; }
+        if root.hint != "": HorizontalLayout {
+            alignment: center;
+            Text { text: root.hint; font-size: 14px; color: Theme.ink-mid; horizontal-alignment: center; wrap: word-wrap; max-width: 448px; }
+        }
+        HorizontalLayout { alignment: center; spacing: 8px; padding-top: 8px; @children }
+    }
+}
+
+// Grey shimmer block while data loads.
+export component Skeleton inherits Rectangle {
+    border-radius: 2px;
+    background: #3d236673;
+}
+
+export component RowSkeletons inherits VerticalLayout {
+    in property <int> count: 6;
+    spacing: 4px;
+    for i in root.count: HorizontalLayout {
+        padding: 8px; spacing: 12px;
+        Skeleton { width: 48px; height: 48px; }
+        VerticalLayout {
+            alignment: center; spacing: 8px;
+            Skeleton { height: 14px; width: 40%; }
+            Skeleton { height: 12px; width: 25%; }
+        }
+    }
+}
+
+export component CardSkeletons inherits HorizontalLayout {
+    in property <int> count: 6;
+    spacing: 16px;
+    alignment: start;
+    for i in root.count: VerticalLayout {
+        spacing: 8px;
+        Skeleton { width: CardSize.shelf; height: CardSize.shelf; }
+        Skeleton { width: CardSize.shelf * 0.75; height: 14px; }
+        Skeleton { width: CardSize.shelf * 0.5; height: 12px; }
+    }
+}
+
+// Home's quick-access tile (liked, playlists, mixes).
+export component QuickTile inherits Rectangle {
+    in property <CardItem> card;
+    in property <string> list;
+    in property <int> index;
+    height: 56px;
+    border-radius: 4px;
+    clip: true;
+    background: touch.has-hover ? #5b378e99 : #3d236680;
+    border-width: 1px;
+    border-color: Theme.violet.with-alpha(0.12);
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Cards.open(root.list, root.index); }
+        HorizontalLayout {
+            spacing: 12px;
+            padding-right: 8px;
+            if root.card.kind == "liked": Rectangle {
+                width: 56px;
+                background: @linear-gradient(135deg, #5b2bd4 0%, Theme.hot 60%, Theme.sun 130%);
+                Icon { source: Icons.heart-filled; tint: Theme.ink-hi; size: 20px; }
+            }
+            if root.card.kind != "liked" && root.card.cover != "": Cover { url: root.card.cover; px: 56; width: 56px; radius: 0px; }
+            if root.card.kind != "liked" && root.card.cover == "" && root.card.covers.length > 0: Collage { urls: root.card.covers; px: 56; width: 56px; radius: 0px; }
+            if root.card.kind != "liked" && root.card.cover == "" && root.card.covers.length == 0: CoverPlaceholder {
+                width: 56px;
+                Icon { source: Icons.list-music; tint: Theme.ink-hi.with-alpha(0.8); size: 20px; }
+            }
+            Text {
+                text: root.card.title; font-size: 14px; font-weight: 700; color: Theme.ink-hi;
+                vertical-alignment: center; wrap: word-wrap; overflow: elide; horizontal-stretch: 1;
+            }
+            if root.card.kind == "mix": Rectangle {
+                width: 36px; height: 36px; y: (parent.height - self.height) / 2;
+                border-radius: 18px;
+                opacity: touch.has-hover ? 1 : 0;
+                animate opacity { duration: 150ms; }
+                background: @linear-gradient(135deg, #ff5a94 0%, Theme.hot 45%, #c2189b 100%);
+                Icon { source: Icons.play-filled; tint: Theme.page; size: 16px; x: (parent.width - self.width) / 2 + 1px; }
+                TouchArea { mouse-cursor: pointer; clicked => { Cards.play(root.list, root.index); } }
+            }
+        }
+    }
+}

@@ -1,0 +1,148 @@
+import { Theme } from "../theme.slint";
+import { T } from "../i18n.slint";
+import { Icons } from "../icons.slint";
+import { Player, Act, TrackItem } from "../state.slint";
+import { Icon, Spinner } from "base.slint";
+import { Cover } from "cover.slint";
+
+// The equalizer that marks the playing row (NowPlayingTick).
+export component NowPlayingTick inherits Rectangle {
+    in property <bool> playing;
+    width: 16px;
+    height: 15px;
+    property <[float]> a: [0.35, 0.8, 0.55, 1.0, 0.45, 0.7, 0.3, 0.9];
+    HorizontalLayout {
+        spacing: 2px;
+        alignment: center;
+        for i in 3: Rectangle {
+            width: 3px;
+            Rectangle {
+                property <float> h: root.playing ? a[mod(Player.beat * (i + 2) + i * 3, 8)] : 0.35;
+                y: parent.height * (1 - h);
+                height: parent.height * h;
+                border-radius: 1px;
+                background: Theme.cool;
+                animate y, height { duration: 160ms; easing: ease-in-out; }
+            }
+        }
+    }
+}
+
+// Small square key used for ♥ ⋯ and the download button on rows.
+component RowKey inherits Rectangle {
+    in property <image> icon;
+    in property <color> tint: touch.has-hover ? Theme.ink-hi : Theme.ink-lo;
+    in property <bool> filled;
+    in property <string> tip;
+    out property <bool> hovered: touch.has-hover;
+    callback clicked();
+    width: 40px;
+    height: 40px;
+    border-radius: 2px;
+    background: touch.has-hover ? Theme.violet.with-alpha(0.15) : transparent;
+    Icon { source: root.icon; tint: root.tint; size: 18px; }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    @children
+}
+
+// One song, the same everywhere: click plays it within its list, ♥ saves it,
+// ⋯ / right-click opens the track menu.
+export component TrackRow inherits Rectangle {
+    in property <TrackItem> item;
+    in property <string> list;
+    in property <int> index;
+    // Number shown in the lead column; 0 hides the column.
+    in property <int> number;
+    in property <bool> show-duration: true;
+    property <bool> current: item.key != "" && item.key == Player.key;
+    property <bool> hovered: touch.has-hover;
+    height: 60px;
+    border-radius: 6px;
+    background: hovered ? Theme.violet.with-alpha(0.1) : current ? Theme.hot.with-alpha(0.08) : transparent;
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            if root.current { Player.toggle(); } else { Act.play(root.list, root.index); }
+        }
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
+                Act.menu(root.list, root.index, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 4px;
+        spacing: 4px;
+        HorizontalLayout {
+            spacing: 12px;
+            horizontal-stretch: 1;
+            if root.number > 0: Rectangle {
+                width: 28px;
+                if root.current: NowPlayingTick { x: parent.width - self.width; playing: Player.playing; }
+                if !root.current && !root.hovered: Text {
+                    text: root.number; font-family: Theme.pixel; font-size: 16px; color: Theme.ink-lo;
+                    horizontal-alignment: right; vertical-alignment: center; width: parent.width;
+                }
+                if !root.current && root.hovered: Icon { source: Icons.play-filled; tint: Theme.ink-hi; size: 16px; x: parent.width - self.width; }
+            }
+            Cover { url: root.item.cover; px: 48; width: 48px; height: 48px; y: (parent.height - self.height) / 2; opacity: root.item.remote ? 0.85 : 1; }
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                spacing: 1px;
+                Text {
+                    text: root.item.title;
+                    font-size: 15px;
+                    font-weight: 550;
+                    color: root.current ? Theme.hot-ink : Theme.ink-hi;
+                    overflow: elide;
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    if root.item.remote && root.item.dl == 1: Text {
+                        text: T.tr("track.downloading") + " " + root.item.pct + "%";
+                        font-family: Theme.pixel; font-size: 14px; color: Theme.cool;
+                    }
+                    if root.item.remote && root.item.dl == 3: Text { text: root.item.dl-error; font-size: 13px; color: Theme.crit; overflow: elide; }
+                    if root.item.remote && (root.item.dl == 0 || root.item.dl == 2): Rectangle {
+                        width: yt.preferred-width + 8px; height: 17px; y: 1px;
+                        border-radius: 2px; border-width: 1px; border-color: Theme.cool.with-alpha(0.45);
+                        yt := Text { text: "YT"; font-family: Theme.pixel; font-size: 13px; color: Theme.cool; }
+                    }
+                    if !(root.item.remote && (root.item.dl == 1 || root.item.dl == 3)): Text {
+                        text: root.item.sub; font-size: 13px; color: Theme.ink-lo; overflow: elide;
+                        horizontal-stretch: root.item.sub2 == "" ? 1 : 0;
+                    }
+                    if root.item.sub2 != "": Text { text: root.item.sub2; font-size: 13px; color: Theme.ink-lo.with-alpha(0.8); overflow: elide; horizontal-stretch: 1; }
+                }
+            }
+        }
+        if !root.item.remote: like := RowKey {
+            icon: root.item.liked ? Icons.heart-filled : Icons.heart;
+            tint: root.item.liked ? Theme.hot : self.hovered ? Theme.ink-hi : Theme.ink-lo;
+            opacity: root.item.liked || root.hovered ? 1 : 0;
+            y: (parent.height - self.height) / 2;
+            clicked => { Act.like(root.list, root.index); }
+        }
+        if root.item.remote: dlk := RowKey {
+            y: (parent.height - self.height) / 2;
+            icon: root.item.dl == 2 ? Icons.check : root.item.dl == 1 ? @image-url("") : Icons.cloud-download;
+            tint: Theme.cool;
+            clicked => { if root.item.dl == 0 || root.item.dl == 3 { Act.download(root.list, root.index); } }
+            if root.item.dl == 1 && root.item.pct == 0: Spinner { size: 18px; tint: Theme.cool; }
+            if root.item.dl == 1 && root.item.pct > 0: Text { text: root.item.pct; font-family: Theme.pixel; font-size: 15px; color: Theme.cool; }
+        }
+        if root.show-duration && root.item.duration != "": Text {
+            width: 48px;
+            text: root.item.duration;
+            font-family: Theme.pixel; font-size: 16px; color: Theme.ink-lo;
+            horizontal-alignment: right; vertical-alignment: center;
+        }
+        more := RowKey {
+            y: (parent.height - self.height) / 2;
+            icon: Icons.ellipsis;
+            clicked => { Act.menu(root.list, root.index, self.absolute-position.x, self.absolute-position.y + self.height); }
+        }
+    }
+    }
+}

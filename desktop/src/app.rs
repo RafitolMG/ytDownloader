@@ -1,0 +1,626 @@
+//! Wires the window's globals to the API, the session and navigation.
+
+use crate::api::{Api, ApiError};
+use crate::covers::Covers as CoverCache;
+use crate::settings::Settings;
+use crate::*;
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel, Weak};
+use crate::lists::{List, Target};
+use crate::model::{DailyMix, ExploreOverview, PlaylistSummary, Track};
+use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet};
+use std::future::Future;
+use std::rc::Rc;
+
+/// Pages that sit at the root of the sidebar: no back button.
+const ROOTS: [&str; 3] = ["home", "search", "library"];
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct Route {
+    pub page: String,
+    pub arg: String,
+}
+
+pub struct App {
+    pub ui: Weak<AppWindow>,
+    pub api: RefCell<Api>,
+    pub settings: RefCell<Settings>,
+    pub covers: CoverCache,
+    stack: RefCell<Vec<Route>>,
+    toasts: Rc<VecModel<Toast>>,
+    toast_id: Cell<i32>,
+    lang: RefCell<String>,
+    pub lists: RefCell<HashMap<String, List>>,
+    /// Keys of the songs in your library: liked.
+    pub liked: RefCell<HashSet<String>>,
+    pub library: RefCell<Option<Vec<Track>>>,
+    pub playlists: RefCell<Vec<PlaylistSummary>>,
+    pub mixes: RefCell<Vec<DailyMix>>,
+    pub explore: RefCell<Option<ExploreOverview>>,
+    pub artist_photos: RefCell<HashMap<String, Option<String>>>,
+    pub photo_tries: Cell<u32>,
+    pub home_listens: RefCell<i64>,
+    pub mix_roll: Cell<u32>,
+    pub suggest_roll: Cell<u32>,
+}
+
+impl App {
+    pub fn start(ui: &AppWindow) -> Rc<App> {
+        let settings = Settings::load();
+        let api = Api::new(&settings.server, settings.session.as_deref());
+        let lang = if settings.lang == "auto" { i18n::detect().to_string() } else { settings.lang.clone() };
+        let app = Rc::new(App {
+            ui: ui.as_weak(),
+            covers: CoverCache::new(api.clone()),
+            api: RefCell::new(api),
+            settings: RefCell::new(settings),
+            stack: RefCell::new(vec![Route { page: "home".into(), arg: String::new() }]),
+            toasts: Rc::new(VecModel::default()),
+            toast_id: Cell::new(0),
+            lang: RefCell::new(lang.clone()),
+            lists: RefCell::default(),
+            liked: RefCell::default(),
+            library: RefCell::default(),
+            playlists: RefCell::default(),
+            mixes: RefCell::default(),
+            explore: RefCell::default(),
+            artist_photos: RefCell::default(),
+            photo_tries: Cell::new(0),
+            home_listens: RefCell::new(0),
+            mix_roll: Cell::new(0),
+            suggest_roll: Cell::new(0),
+        });
+        ui.global::<T>().set_lang(lang.into());
+        app.wire_i18n(ui);
+        app.wire_session(ui);
+        app.wire_nav(ui);
+        app.wire_toasts(ui);
+        app.wire_covers(ui);
+        app.wire_window(ui);
+        app.wire_actions(ui);
+        app.check_session();
+        app
+    }
+
+    /// Run `fut` on the network runtime, then `done` back on the UI thread.
+    pub fn fetch<T: Send + 'static>(
+        self: &Rc<Self>,
+        fut: impl Future<Output = api::Result<T>> + Send + 'static,
+        done: impl FnOnce(&Rc<App>, api::Result<T>) + 'static,
+    ) {
+        let app = self.clone();
+        let _ = slint::spawn_local(async move {
+            let r = match rt().spawn(fut).await {
+                Ok(r) => r,
+                Err(e) => Err(ApiError { status: 0, message: e.to_string() }),
+            };
+            done(&app, r);
+        });
+    }
+
+    pub fn lang(&self) -> String {
+        self.lang.borrow().clone()
+    }
+
+    pub fn ui(&self) -> AppWindow {
+        self.ui.upgrade().expect("window alive")
+    }
+
+    pub fn api(&self) -> Api {
+        self.api.borrow().clone()
+    }
+
+    pub fn t(&self, key: &str) -> String {
+        i18n::t(&self.lang.borrow(), key, &[])
+    }
+
+    pub fn tp(&self, key: &str, params: &[(&str, &str)]) -> String {
+        i18n::t(&self.lang.borrow(), key, params)
+    }
+
+    // ── i18n ──
+    fn wire_i18n(self: &Rc<Self>, ui: &AppWindow) {
+        let g = ui.global::<T>();
+        // Reading `lang` inside the handlers ties every translated binding to it.
+        let w = ui.as_weak();
+        g.on_tr(move |key| {
+            let lang = w.upgrade().map(|u| u.global::<T>().get_lang()).unwrap_or_default();
+            i18n::t(&lang, &key, &[]).into()
+        });
+        let w = ui.as_weak();
+        g.on_n(move |key, n| {
+            let lang = w.upgrade().map(|u| u.global::<T>().get_lang()).unwrap_or_default();
+            i18n::t(&lang, &key, &[("n", &n.to_string())]).into()
+        });
+        let w = ui.as_weak();
+        g.on_p(move |key, k, v| {
+            let lang = w.upgrade().map(|u| u.global::<T>().get_lang()).unwrap_or_default();
+            i18n::t(&lang, &key, &[(&k, &v)]).into()
+        });
+        let w = ui.as_weak();
+        g.on_p2(move |key, k1, v1, k2, v2| {
+            let lang = w.upgrade().map(|u| u.global::<T>().get_lang()).unwrap_or_default();
+            i18n::t(&lang, &key, &[(&k1, &v1), (&k2, &v2)]).into()
+        });
+    }
+
+    pub fn set_lang(&self, pref: &str) {
+        let lang = if pref == "auto" { i18n::detect().to_string() } else { pref.to_string() };
+        *self.lang.borrow_mut() = lang.clone();
+        self.ui().global::<T>().set_lang(lang.into());
+        let mut s = self.settings.borrow_mut();
+        s.lang = pref.to_string();
+        s.save();
+    }
+
+    // ── session ──
+    fn wire_session(self: &Rc<Self>, ui: &AppWindow) {
+        let g = ui.global::<Session>();
+        let app = Rc::downgrade(self);
+        g.on_login(move |user, pass| {
+            if let Some(app) = app.upgrade() {
+                app.login(user.to_string(), pass.to_string());
+            }
+        });
+        let app = Rc::downgrade(self);
+        g.on_logout(move || {
+            if let Some(app) = app.upgrade() {
+                app.logout();
+            }
+        });
+        let app = Rc::downgrade(self);
+        g.on_set_lang(move |l| {
+            if let Some(app) = app.upgrade() {
+                app.set_lang(&l);
+            }
+        });
+        g.on_open_url(|u| {
+            let _ = open::that_detached(u.as_str());
+        });
+    }
+
+    fn check_session(self: &Rc<Self>) {
+        let app = self.clone();
+        let api = self.api();
+        let has_session = self.settings.borrow().session.is_some();
+        let _ = slint::spawn_local(async move {
+            let res = rt().spawn(async move { api.whoami().await }).await.unwrap();
+            match res {
+                Ok(me) => app.signed_in(me),
+                // Offline with a session: go in, pages say they can't load.
+                Err(e) if e.offline() && has_session => {
+                    let ui = app.ui();
+        let g = ui.global::<Session>();
+                    g.set_checking(false);
+                    g.set_signed_in(true);
+                    app.ui().global::<Lists>().set_offline(true);
+                }
+                Err(_) => app.signed_out(),
+            }
+        });
+    }
+
+    fn signed_in(self: &Rc<Self>, me: model::WhoAmI) {
+        let ui = self.ui();
+        let g = ui.global::<Session>();
+        g.set_initial(me.username.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default().into());
+        g.set_username(me.username.into());
+        g.set_admin(me.role == "ADMIN");
+        g.set_checking(false);
+        g.set_signed_in(true);
+        g.set_busy(false);
+        g.set_error(SharedString::default());
+        let session = self.api().session();
+        if session.is_some() {
+            let mut s = self.settings.borrow_mut();
+            if s.session != session {
+                s.session = session;
+                s.save();
+            }
+        }
+        self.refresh_lists();
+        self.refresh_library();
+        self.stack.borrow_mut().clear();
+        self.go("home", "");
+    }
+
+    /// Your library: what's liked.
+    pub fn refresh_library(self: &Rc<Self>) {
+        let api = self.api();
+        self.fetch(async move { api.library().await }, |app, r| {
+            if let Ok(lib) = r {
+                *app.liked.borrow_mut() = lib.items.iter().map(crate::lists::key).collect();
+                *app.library.borrow_mut() = Some(lib.items);
+                let keys: Vec<(String, bool)> = app
+                    .lists
+                    .borrow()
+                    .values()
+                    .filter_map(|l| l.rows.as_ref())
+                    .flat_map(|rows| rows.iter().map(|r| r.key.to_string()))
+                    .map(|k| {
+                        let liked = app.liked.borrow().contains(&k);
+                        (k, liked)
+                    })
+                    .collect();
+                for (k, liked) in keys {
+                    app.refresh_liked(&k, liked);
+                }
+            }
+        });
+    }
+
+    pub fn is_liked(&self, t: &Track) -> bool {
+        if self.library.borrow().is_some() {
+            self.liked.borrow().contains(&crate::lists::key(t))
+        } else {
+            t.is_owned
+        }
+    }
+
+    fn signed_out(self: &Rc<Self>) {
+        let ui = self.ui();
+        let g = ui.global::<Session>();
+        g.set_checking(false);
+        g.set_signed_in(false);
+        g.set_busy(false);
+        let api = self.api();
+        let w = self.ui.clone();
+        let _ = slint::spawn_local(async move {
+            if let Ok(Ok(cfg)) = rt().spawn(async move { api.auth_config().await }).await {
+                if let Some(u) = w.upgrade() {
+                    u.global::<Session>().set_register_url(cfg.register_url.unwrap_or_default().into());
+                }
+            }
+        });
+    }
+
+    fn login(self: &Rc<Self>, user: String, pass: String) {
+        let ui = self.ui();
+        let g = ui.global::<Session>();
+        g.set_busy(true);
+        g.set_error(SharedString::default());
+        let api = self.api();
+        let app = self.clone();
+        let _ = slint::spawn_local(async move {
+            let res = rt().spawn(async move { api.login(user.trim(), &pass).await }).await.unwrap();
+            match res {
+                Ok(me) => app.signed_in(me),
+                Err(e) => {
+                    let msg = match e.status {
+                        401 => app.t("login.failed"),
+                        503 => app.t("login.unreachable"),
+                        0 => app.t("login.unreachable"),
+                        _ => e.message.clone(),
+                    };
+                    let ui = app.ui();
+        let g = ui.global::<Session>();
+                    g.set_busy(false);
+                    g.set_error(msg.into());
+                }
+            }
+        });
+    }
+
+    fn logout(self: &Rc<Self>) {
+        let api = self.api();
+        rt().spawn(async move { api.logout().await });
+        {
+            let mut s = self.settings.borrow_mut();
+            s.session = None;
+            s.save();
+        }
+        let server = self.settings.borrow().server.clone();
+        let api = Api::new(&server, None);
+        self.covers.set_api(api.clone());
+        *self.api.borrow_mut() = api;
+        self.signed_out();
+    }
+
+    /// The sidebar's playlists and the liked count.
+    pub fn refresh_lists(self: &Rc<Self>) {
+        let api = self.api();
+        let app = self.clone();
+        let _ = slint::spawn_local(async move {
+            let res = rt().spawn(async move { api.my_playlists().await }).await.unwrap();
+            match res {
+                Ok(r) => {
+                    let ui = app.ui();
+                    let g = ui.global::<Lists>();
+                    g.set_offline(false);
+                    let mine: Vec<PlaylistCard> = r.items.iter().filter(|p| p.is_owner).map(playlist_card).collect();
+                    g.set_mine(ModelRc::new(VecModel::from(mine)));
+                    g.set_liked_count(r.liked_count.unwrap_or(-1) as i32);
+                    *app.playlists.borrow_mut() = r.items;
+                    if app.current().page == "home" {
+                        app.home_quick();
+                    }
+                }
+                Err(e) => app.api_error(&e),
+            }
+        });
+    }
+
+    /// A request failed: offline flag, sign-out on 401, a toast otherwise.
+    pub fn api_error(self: &Rc<Self>, e: &ApiError) {
+        let ui = self.ui();
+        if e.offline() {
+            ui.global::<Lists>().set_offline(true);
+        } else if e.status == 401 {
+            self.signed_out();
+        } else {
+            self.toast_error(&e.message);
+        }
+    }
+
+    // ── navigation ──
+    fn wire_nav(self: &Rc<Self>, ui: &AppWindow) {
+        let g = ui.global::<Nav>();
+        let app = Rc::downgrade(self);
+        g.on_go(move |page, arg| {
+            if let Some(app) = app.upgrade() {
+                app.go(&page, &arg);
+            }
+        });
+        let app = Rc::downgrade(self);
+        g.on_back(move || {
+            if let Some(app) = app.upgrade() {
+                app.back();
+            }
+        });
+    }
+
+    pub fn go(self: &Rc<Self>, page: &str, arg: &str) {
+        let route = Route { page: page.into(), arg: arg.into() };
+        {
+            let mut stack = self.stack.borrow_mut();
+            if stack.last() == Some(&route) {
+                return;
+            }
+            stack.push(route);
+            if stack.len() > 64 {
+                stack.remove(0);
+            }
+        }
+        self.sync_nav();
+    }
+
+    pub fn back(self: &Rc<Self>) {
+        {
+            let mut stack = self.stack.borrow_mut();
+            stack.pop();
+            if stack.is_empty() {
+                stack.push(Route { page: "home".into(), arg: String::new() });
+            }
+        }
+        self.sync_nav();
+    }
+
+    pub fn current(&self) -> Route {
+        self.stack.borrow().last().cloned().unwrap_or(Route { page: "home".into(), arg: String::new() })
+    }
+
+    fn sync_nav(self: &Rc<Self>) {
+        let route = self.current();
+        let ui = self.ui();
+        let g = ui.global::<Nav>();
+        g.set_page(route.page.clone().into());
+        g.set_arg(route.arg.clone().into());
+        g.set_can_back(!ROOTS.contains(&route.page.as_str()));
+        self.load_page(&route);
+    }
+
+    fn load_page(self: &Rc<Self>, route: &Route) {
+        match route.page.as_str() {
+            "home" => self.load_home(false, false),
+            _ => {}
+        }
+    }
+
+    // ── rows and cards ──
+    fn wire_actions(self: &Rc<Self>, ui: &AppWindow) {
+        let app = Rc::downgrade(self);
+        ui.global::<Cards>().on_open(move |list, i| {
+            if let Some(app) = app.upgrade() {
+                app.open_card(&list, i as usize);
+            }
+        });
+        let app = Rc::downgrade(self);
+        ui.global::<Cards>().on_play(move |list, i| {
+            if let Some(app) = app.upgrade() {
+                app.play_card(&list, i as usize);
+            }
+        });
+        let app = Rc::downgrade(self);
+        ui.global::<Act>().on_play(move |list, i| {
+            if let Some(app) = app.upgrade() {
+                app.play_list(&list, i as usize);
+            }
+        });
+        let app = Rc::downgrade(self);
+        ui.global::<Act>().on_like(move |list, i| {
+            if let Some(app) = app.upgrade() {
+                let t = app.lists.borrow().get(list.as_str()).and_then(|l| l.tracks.get(i as usize).cloned());
+                if let Some(t) = t {
+                    app.toggle_like(&t);
+                }
+            }
+        });
+        let g = ui.global::<HomeState>();
+        let app = Rc::downgrade(self);
+        g.on_reroll_mixes(move || {
+            if let Some(app) = app.upgrade() {
+                app.load_home(true, false);
+            }
+        });
+        let app = Rc::downgrade(self);
+        g.on_reroll_suggestions(move || {
+            if let Some(app) = app.upgrade() {
+                app.load_home(false, true);
+            }
+        });
+    }
+
+    fn open_card(self: &Rc<Self>, list: &str, i: usize) {
+        let target = self.lists.borrow().get(list).and_then(|l| l.targets.get(i).cloned());
+        match target {
+            Some(Target::Track(_)) => self.play_card(list, i),
+            Some(Target::Mix(m)) => self.go("mix", &m.id),
+            Some(Target::Artist(a)) => self.go("artist", &a),
+            Some(Target::Playlist(id)) => self.go("playlist", &id),
+            Some(Target::Liked) => self.go("liked", ""),
+            Some(Target::Album(id)) => self.go("album", &id),
+            Some(Target::Genre(slug)) => self.go("explore", &slug),
+            Some(Target::YtmPlaylist(id)) => self.go("explore-playlist", &id),
+            None => {}
+        }
+    }
+
+    fn play_card(self: &Rc<Self>, list: &str, i: usize) {
+        let target = self.lists.borrow().get(list).and_then(|l| l.targets.get(i).cloned());
+        match target {
+            Some(Target::Track(t)) => self.play_list(list, t),
+            Some(Target::Mix(m)) => self.play_mix(&m),
+            _ => self.open_card(list, i),
+        }
+    }
+
+    pub fn play_mix(self: &Rc<Self>, m: &DailyMix) {
+        let tracks = if m.tracks.is_empty() { m.external.clone() } else { m.tracks.clone() };
+        let (label, _) = self.mix_text(m);
+        self.play_tracks(tracks, 0, label, Some(Route { page: "mix".into(), arg: m.id.clone() }));
+    }
+
+    pub fn play_list(self: &Rc<Self>, list: &str, i: usize) {
+        let found = self.lists.borrow().get(list).map(|l| (l.tracks.clone(), l.label.clone(), l.from.clone()));
+        if let Some((tracks, label, from)) = found {
+            self.play_tracks(tracks, i, label, from);
+        }
+    }
+
+    pub fn play_tracks(self: &Rc<Self>, tracks: Vec<Track>, i: usize, label: String, from: Option<Route>) {
+        let _ = (tracks, i, label, from);
+        self.toast("player: soon");
+    }
+
+    pub fn toggle_like(self: &Rc<Self>, t: &Track) {
+        let key = crate::lists::key(t);
+        let like = !self.liked.borrow().contains(&key);
+        if like {
+            self.liked.borrow_mut().insert(key.clone());
+        } else {
+            self.liked.borrow_mut().remove(&key);
+        }
+        self.refresh_liked(&key, like);
+        let api = self.api();
+        let track = t.clone();
+        self.fetch(
+            async move { if like { api.adopt(&track).await } else { api.unown(&track).await } },
+            move |app, r| match r {
+                Ok(_) => {
+                    app.toast(&app.t(if like { "track.liked" } else { "track.unliked" }));
+                    app.refresh_lists();
+                }
+                Err(_) => {
+                    if like {
+                        app.liked.borrow_mut().remove(&key);
+                    } else {
+                        app.liked.borrow_mut().insert(key.clone());
+                    }
+                    app.refresh_liked(&key, !like);
+                    app.toast_error(&app.t("track.likeFailed"));
+                }
+            },
+        );
+    }
+
+    // ── toasts ──
+    fn wire_toasts(self: &Rc<Self>, ui: &AppWindow) {
+        let g = ui.global::<Toasts>();
+        g.set_items(ModelRc::from(self.toasts.clone()));
+        let app = Rc::downgrade(self);
+        g.on_dismiss(move |id| {
+            if let Some(app) = app.upgrade() {
+                app.drop_toast(id);
+            }
+        });
+    }
+
+    pub fn toast(self: &Rc<Self>, text: &str) {
+        self.push_toast(text, false);
+    }
+
+    pub fn toast_error(self: &Rc<Self>, text: &str) {
+        self.push_toast(text, true);
+    }
+
+    fn push_toast(self: &Rc<Self>, text: &str, error: bool) {
+        let id = self.toast_id.get() + 1;
+        self.toast_id.set(id);
+        self.toasts.push(Toast { id, text: text.into(), error, action: SharedString::default() });
+        while self.toasts.row_count() > 3 {
+            self.toasts.remove(0);
+        }
+        let app = Rc::downgrade(self);
+        slint::Timer::single_shot(std::time::Duration::from_millis(if error { 6000 } else { 3500 }), move || {
+            if let Some(app) = app.upgrade() {
+                app.drop_toast(id);
+            }
+        });
+    }
+
+    fn drop_toast(&self, id: i32) {
+        if let Some(i) = self.toasts.iter().position(|t| t.id == id) {
+            self.toasts.remove(i);
+        }
+    }
+
+    // ── covers ──
+    fn wire_covers(self: &Rc<Self>, ui: &AppWindow) {
+        let cache = self.covers.clone();
+        ui.global::<Covers>().on_get(move |url, px, _rev| cache.get(&url, px));
+        let w = ui.as_weak();
+        self.covers.on_rev(move || {
+            if let Some(ui) = w.upgrade() {
+                let g = ui.global::<Covers>();
+                g.set_rev(g.get_rev() + 1);
+            }
+        });
+    }
+
+    // ── window ──
+    fn wire_window(self: &Rc<Self>, ui: &AppWindow) {
+        let w = ui.as_weak();
+        let covers = self.covers.clone();
+        ui.on_resized(move || {
+            let Some(ui) = w.upgrade() else { return };
+            let size = ui.window().size().to_logical(ui.window().scale_factor());
+            covers.set_scale(ui.window().scale_factor());
+            let g = backdrop::grid(size.width, size.height);
+            let b = ui.global::<Backdrop>();
+            b.set_grid_h(g.horizontal.into());
+            b.set_grid_v(g.vertical.into());
+            b.set_grid_top(g.top);
+            b.set_grid_solid(g.solid);
+        });
+        // `changed width` only fires on a change: lay the grid once now.
+        let w = ui.as_weak();
+        slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+            if let Some(ui) = w.upgrade() {
+                ui.invoke_resized();
+            }
+        });
+    }
+}
+
+pub fn playlist_card(p: &model::PlaylistSummary) -> PlaylistCard {
+    PlaylistCard {
+        id: p.id.clone().into(),
+        name: p.name.clone().into(),
+        cover: p.cover_url.clone().into(),
+        covers: ModelRc::new(VecModel::from(p.cover_urls.iter().map(SharedString::from).collect::<Vec<_>>())),
+        tracks: p.track_count as i32,
+        owner: p.is_owner,
+        public: p.visibility == "public",
+        description: p.description.clone().into(),
+    }
+}

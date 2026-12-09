@@ -1,0 +1,142 @@
+// What Rust tells the screens, and what the screens ask of Rust.
+
+export global Session {
+    // Startup: the stored session is being checked.
+    in property <bool> checking: true;
+    in property <bool> signed-in;
+    in property <string> username;
+    in property <string> initial;
+    in property <bool> admin;
+    // Login form
+    in property <bool> busy;
+    in property <string> error;
+    in property <string> register-url;
+    callback login(/* user */ string, /* password */ string);
+    callback logout();
+    callback set-lang(string);
+    callback open-url(string);
+}
+
+export global Nav {
+    // Route name (home, search, library, downloads, liked, playlist, album,
+    // artist, mix, radio, explore, explore-playlist, stats, import, settings,
+    // admin) and its argument (an id, a name...).
+    in property <string> page: "home";
+    in property <string> arg;
+    in property <bool> can-back;
+    callback go(/* page */ string, /* arg */ string);
+    callback back();
+}
+
+export struct Toast {
+    id: int,
+    text: string,
+    error: bool,
+    action: string,
+}
+
+export global Toasts {
+    in property <[Toast]> items;
+    callback act(int);
+    callback dismiss(int);
+}
+
+// One song as every list draws it: downloaded (plays from the server) or a
+// YouTube Music result (`remote`: previews, the cloud button downloads it).
+export struct TrackItem {
+    key: string,
+    id: string,
+    title: string,
+    sub: string,
+    // A dimmer tail after `sub` (who added it, when).
+    sub2: string,
+    cover: string,
+    duration: string,
+    remote: bool,
+    liked: bool,
+    // remote download: 0 idle, 1 working, 2 done, 3 failed
+    dl: int,
+    pct: int,
+    dl-error: string,
+}
+
+// What's playing, for every row and card that lights up with it.
+export global Player {
+    in property <string> key;
+    in property <bool> active;
+    in property <bool> playing;
+    in property <bool> loading;
+    // Steps while playing: drives the equalizer ticks at a few frames a second.
+    in property <int> beat;
+    in property <string> title;
+    in property <string> artist;
+    in property <string> album;
+    in property <string> cover;
+    in property <bool> remote;
+    in property <float> position;
+    in property <float> duration;
+    in property <string> position-text: "0:00";
+    in property <string> duration-text: "0:00";
+    in property <float> volume: 1;
+    in property <bool> muted;
+    in property <bool> shuffle;
+    // 0 off, 1 all, 2 one
+    in property <int> repeat;
+    in property <bool> liked;
+    in property <bool> has-prev;
+    in property <bool> has-next;
+    in property <bool> queue-open;
+    in property <bool> now-open;
+    in property <string> sleep-text;
+    callback toggle();
+    callback next();
+    callback prev();
+    callback seek(float);
+    callback set-volume(float);
+    callback mute();
+    callback toggle-shuffle();
+    callback cycle-repeat();
+    callback like();
+    callback open-now(bool);
+    callback open-queue(bool);
+    callback go-artist();
+    callback go-album();
+}
+
+// What a row or card asks for. `list` names the collection it was drawn from
+// (Rust keeps the full tracks per list), `index` its place in it.
+export global Act {
+    callback play(/* list */ string, /* index */ int);
+    callback like(string, int);
+    callback download(string, int);
+    callback menu(string, int, /* x */ length, /* y */ length);
+}
+
+// A cover-first card for shelves and grids.
+export struct CardItem {
+    // track, remote, mix, artist, playlist, album, genre, ytm-playlist, liked
+    kind: string,
+    id: string,
+    title: string,
+    sub: string,
+    cover: string,
+    covers: [string],
+    // Text printed over the art (mix and genre titles).
+    label: string,
+    // Bar under the art: 0 none, 1 hot, 2 cool, 3 violet
+    accent: int,
+    // Track key, to light the play button while it plays.
+    key: string,
+    playable: bool,
+    // remote download state, as on rows
+    dl: int,
+    pct: int,
+}
+
+export global Cards {
+    // The card itself: open it (or play it, for songs).
+    callback open(/* list */ string, /* index */ int);
+    callback play(string, int);
+    callback download(string, int);
+    callback menu(string, int, length, length);
+}
