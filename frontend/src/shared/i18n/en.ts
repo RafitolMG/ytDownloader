@@ -8,6 +8,7 @@ export const en: Dict = {
   'nav.stats': 'Stats',
   'nav.import': 'Import',
   'nav.settings': 'Settings',
+  'nav.desktopApp': 'Desktop app',
   'nav.admin': 'Admin',
   'nav.logout': 'Sign out',
   'nav.primary': 'Primary navigation',
@@ -536,4 +537,13 @@ export const en: Dict = {
   'error.hint': 'A component crashed. Reload to carry on; your music and queue are still there.',
   'error.reload': 'Reload',
   'capture.saveFailed': 'Couldn\'t save the file',
+
+  'desktopApp.title': 'Desktop app',
+  'desktopApp.lead': 'YTDL in its own window, on Windows, macOS and Linux. It\'s this same app and it keeps itself current: every improvement to the site reaches the desktop too.',
+  'desktopApp.running': 'You\'re already using it: desktop app {version}. From here you can get it for another computer.',
+  'desktopApp.fromComputer': 'It doesn\'t install from a phone: open this page on your computer.',
+  'desktopApp.download': 'Download {format}',
+  'desktopApp.windowsHint': 'For 64-bit Windows 10 and 11. If SmartScreen warns you when you open the installer, click “More info” and then “Run anyway”: the app doesn\'t carry a paid signature.',
+  'desktopApp.macosHint': 'For macOS 11 or later, on Intel or Apple Silicon Macs. Open the .dmg and drag YTDL to Applications. If macOS won\'t open it the first time, go to System Settings, Privacy & Security, and click “Open Anyway”.',
+  'desktopApp.linuxHint': 'For 64-bit PCs. The AppImage runs on any distribution: make it executable and open it. The .deb is for Debian and Ubuntu, the .rpm for Fedora and openSUSE.',
 }

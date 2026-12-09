@@ -8,6 +8,7 @@ export const es = {
   'nav.stats': 'Estadísticas',
   'nav.import': 'Importar',
   'nav.settings': 'Ajustes',
+  'nav.desktopApp': 'App de escritorio',
   'nav.admin': 'Admin',
   'nav.logout': 'Cerrar sesión',
   'nav.primary': 'Navegación principal',
@@ -548,4 +549,13 @@ export const es = {
   'error.hint': 'Un componente se ha roto. Recarga para seguir; tu música y tu cola siguen ahí.',
   'error.reload': 'Recargar',
   'capture.saveFailed': 'No se pudo guardar el archivo',
+
+  'desktopApp.title': 'App de escritorio',
+  'desktopApp.lead': 'YTDL en su propia ventana, en Windows, macOS y Linux. Es esta misma app y se mantiene al día sola: cada mejora de la web llega también al escritorio.',
+  'desktopApp.running': 'Ya la estás usando: app de escritorio {version}. Desde aquí puedes descargarla para otro ordenador.',
+  'desktopApp.fromComputer': 'Desde el móvil no se instala: abre esta página en tu ordenador.',
+  'desktopApp.download': 'Descargar {format}',
+  'desktopApp.windowsHint': 'Para Windows 10 y 11 de 64 bits. Si SmartScreen avisa al abrir el instalador, pulsa «Más información» y luego «Ejecutar de todas formas»: la app no lleva una firma de pago.',
+  'desktopApp.macosHint': 'Para macOS 11 o posterior, en Mac con Intel o Apple Silicon. Abre el .dmg y arrastra YTDL a Aplicaciones. Si la primera vez macOS no la deja abrir, ve a Ajustes del Sistema, Privacidad y seguridad, y pulsa «Abrir igualmente».',
+  'desktopApp.linuxHint': 'Para PC de 64 bits. La AppImage funciona en cualquier distribución: dale permiso de ejecución y ábrela. El .deb es para Debian y Ubuntu, y el .rpm para Fedora y openSUSE.',
 } as const
