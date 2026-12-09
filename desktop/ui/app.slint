@@ -19,11 +19,12 @@ import { DownloadsPage, Dls, JobItem } from "pages/downloads.slint";
 import { ImportPage, Imp, ImportSkip } from "pages/import.slint";
 import { SettingsPage, Prefs } from "pages/settings.slint";
 import { StatsPage, St, BarItem, GenreItem, Reading } from "pages/stats.slint";
+import { AdminPage, Adm, AdmStat, Info, AdmUser, AdmTrack, Maint, SysCard } from "pages/admin.slint";
 import { ShortcutsSheet } from "shortcuts.slint";
 import { Menu, MenuEntry, MenuHost, AddTo, AddToSheet } from "overlays.slint";
 import { PlEdit, PlaylistEditSheet, PlaylistDeleteSheet } from "playlist.slint";
 
-export { St, BarItem, GenreItem, Reading, Prefs, Imp, ImportSkip, Dls, JobItem, Cap, FormatChip, ChipRow, PeekTrack, ShelfData, Srch, VideoItem, Lib, PlEdit, Coll, Menu, MenuEntry, AddTo, Rows, QueueState, QueueRow, T, Theme, Session, Nav, Toasts, Toast, Backdrop, Covers, Lists, PlaylistCard, Player, Act, Cards, CardItem, TrackItem, HomeState }
+export { Icons, Adm, AdmStat, Info, AdmUser, AdmTrack, Maint, SysCard, St, BarItem, GenreItem, Reading, Prefs, Imp, ImportSkip, Dls, JobItem, Cap, FormatChip, ChipRow, PeekTrack, ShelfData, Srch, VideoItem, Lib, PlEdit, Coll, Menu, MenuEntry, AddTo, Rows, QueueState, QueueRow, T, Theme, Session, Nav, Toasts, Toast, Backdrop, Covers, Lists, PlaylistCard, Player, Act, Cards, CardItem, TrackItem, HomeState }
 
 component ToastView inherits Rectangle {
     in property <Toast> toast;
@@ -132,7 +133,8 @@ export component AppWindow inherits Window {
                     if Nav.page == "import": ImportPage { }
                     if Nav.page == "settings": SettingsPage { }
                     if Nav.page == "stats": StatsPage { }
-                    if Nav.page != "home" && Nav.page != "liked" && Nav.page != "playlist" && Nav.page != "album" && Nav.page != "artist" && Nav.page != "mix" && Nav.page != "radio" && Nav.page != "library" && Nav.page != "explore-playlist" && Nav.page != "search" && Nav.page != "explore" && Nav.page != "downloads" && Nav.page != "import" && Nav.page != "settings" && Nav.page != "stats": Text { text: Nav.page + " " + Nav.arg; color: Theme.ink-mid; font-family: Theme.pixel; font-size: 32px; }
+                    if Nav.page == "admin": AdminPage { }
+                    if Nav.page != "home" && Nav.page != "liked" && Nav.page != "playlist" && Nav.page != "album" && Nav.page != "artist" && Nav.page != "mix" && Nav.page != "radio" && Nav.page != "library" && Nav.page != "explore-playlist" && Nav.page != "search" && Nav.page != "explore" && Nav.page != "downloads" && Nav.page != "import" && Nav.page != "settings" && Nav.page != "stats" && Nav.page != "admin": Text { text: Nav.page + " " + Nav.arg; color: Theme.ink-mid; font-family: Theme.pixel; font-size: 32px; }
                 }
             }
         }

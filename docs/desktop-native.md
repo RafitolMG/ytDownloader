@@ -101,4 +101,4 @@ Screens of `frontend/src/pages` and the shell; tick when the native one matches.
 - [x] Import
 - [x] Stats
 - [x] Settings
-- [ ] Admin
+- [x] Admin

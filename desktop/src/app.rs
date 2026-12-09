@@ -60,6 +60,7 @@ pub struct App {
     pub import: RefCell<crate::pages::import::ImportState>,
     pub prefs: RefCell<crate::pages::prefs::PrefsState>,
     pub stats: RefCell<crate::pages::stats::StatsState>,
+    pub admin: RefCell<crate::pages::admin::AdminState>,
     pub clipboard: RefCell<Option<Option<arboard::Clipboard>>>,
     toast_actions: RefCell<HashMap<i32, Box<dyn Fn(&Rc<App>)>>>,
 }
@@ -105,6 +106,7 @@ impl App {
             import: RefCell::default(),
             prefs: RefCell::default(),
             stats: RefCell::default(),
+            admin: RefCell::default(),
             clipboard: RefCell::new(None),
             toast_actions: RefCell::default(),
         });
@@ -127,6 +129,7 @@ impl App {
         app.wire_import(ui);
         app.wire_prefs(ui);
         app.wire_stats(ui);
+        app.wire_admin(ui);
         app.player_init();
         app.check_session();
         app
@@ -507,6 +510,7 @@ impl App {
             "import" => self.import_render(),
             "settings" => self.load_settings(),
             "stats" => self.load_stats(),
+            "admin" => self.load_admin(),
             _ => {}
         }
     }

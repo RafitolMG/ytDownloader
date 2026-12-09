@@ -160,6 +160,38 @@ impl Queue {
         }
     }
 
+    /// Drop every entry of a track (it's gone from disk). Entries before the
+    /// current one shift it back; a dropped current hands over to whichever
+    /// survivor now sits at its place. Some(true) when that happened, None
+    /// when nothing is left to play.
+    pub fn drop_key(&mut self, key: &str) -> Option<bool> {
+        let gone: Vec<bool> = self.tracks.iter().map(|t| crate::lists::key(t) == key).collect();
+        let Some(pos) = self.pos else { return Some(false) };
+        if !gone.iter().any(|g| *g) {
+            return Some(false);
+        }
+        let was_current = self.order.get(pos).is_some_and(|i| gone[*i]);
+        let new_pos = pos - self.order[..pos].iter().filter(|i| gone[**i]).count();
+        let mut remap = vec![0usize; self.tracks.len()];
+        let mut n = 0;
+        for (i, g) in gone.iter().enumerate() {
+            if !g {
+                remap[i] = n;
+                n += 1;
+            }
+        }
+        let order: Vec<usize> = self.order.iter().filter(|i| !gone[**i]).map(|i| remap[*i]).collect();
+        if new_pos >= order.len() {
+            self.clear();
+            return None;
+        }
+        let mut keep = gone.iter();
+        self.tracks.retain(|_| !*keep.next().unwrap());
+        self.order = order;
+        self.pos = Some(new_pos);
+        Some(was_current)
+    }
+
     pub fn clear(&mut self) {
         self.tracks.clear();
         self.order.clear();

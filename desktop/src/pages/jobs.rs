@@ -178,6 +178,11 @@ impl App {
     /// A socket for each running job, and none for the rest.
     fn jobs_follow(self: &Rc<Self>) {
         let active: Vec<String> = self.jobs.borrow().jobs.iter().filter(|j| j.active()).map(|j| j.id.clone()).collect();
+        self.jobs_follow_ids(active);
+    }
+
+    /// Follow these running jobs live (the Downloads page or the admin's).
+    pub fn jobs_follow_ids(self: &Rc<Self>, active: Vec<String>) {
         {
             let mut s = self.jobs.borrow_mut();
             let gone: Vec<String> = s.sockets.keys().filter(|k| !active.contains(k)).cloned().collect();
@@ -199,7 +204,11 @@ impl App {
                 while let Some(ev) = rx.recv().await {
                     let Some(app) = weak.upgrade() else { return };
                     if app.jobs_event(&id, &ev) {
-                        app.jobs_fetch();
+                        if app.current().page == "admin" {
+                            app.admin_reload();
+                        } else {
+                            app.jobs_fetch();
+                        }
                         app.poll_jobs();
                     }
                 }
@@ -235,11 +244,33 @@ impl App {
                 _ => return false,
             }
         }
-        self.jobs_render();
+        if self.current().page == "admin" {
+            self.admin_render();
+        } else {
+            self.jobs_render();
+        }
         end
     }
 
-    fn job_landed(&self, j: &Job) -> Option<Track> {
+    /// The live state of a job, for the admin's rows.
+    pub fn job_row(&self, j: &Job, lang: &str) -> JobItem {
+        let s = self.jobs.borrow();
+        self.job_item(j, s.live.get(&j.id), lang, true)
+    }
+
+    /// Hang up every job socket unless the Downloads page still wants them.
+    pub fn jobs_hang_up(&self) {
+        if self.current().page == "downloads" {
+            return;
+        }
+        let mut s = self.jobs.borrow_mut();
+        for (_, h) in s.sockets.drain() {
+            h.abort();
+        }
+        s.live.clear();
+    }
+
+    pub fn job_landed(&self, j: &Job) -> Option<Track> {
         if j.is_playlist || j.status != "done" {
             return None;
         }
@@ -247,7 +278,7 @@ impl App {
         self.library.borrow().iter().flatten().find(|t| t.video_id == id).cloned()
     }
 
-    fn job_item(&self, j: &Job, live: Option<&Live>, lang: &str) -> JobItem {
+    fn job_item(&self, j: &Job, live: Option<&Live>, lang: &str, owner: bool) -> JobItem {
         let status = live.and_then(|l| l.status.clone()).unwrap_or_else(|| j.status.clone());
         let pct = live.and_then(|l| l.progress).unwrap_or(j.progress_pct);
         let key = match status.as_str() {
@@ -261,6 +292,7 @@ impl App {
         let meta: Vec<String> = [
             if j.is_playlist { self.tp("downloads.playlistOf", &[("n", &j.playlist_count.unwrap_or(0).to_string())]) } else { j.uploader.clone() },
             fmt_code,
+            if owner { j.owner_id.clone() } else { String::new() },
             fmt::relative(lang, &j.created_at),
         ]
         .into_iter()
@@ -325,7 +357,7 @@ impl App {
         g.set_notice_hint(hint.into());
         g.set_notice_search(search);
 
-        let items: Vec<JobItem> = shown.iter().map(|j| self.job_item(j, s.live.get(&j.id), &lang)).collect();
+        let items: Vec<JobItem> = shown.iter().map(|j| self.job_item(j, s.live.get(&j.id), &lang, false)).collect();
         let ids: Vec<String> = shown.iter().map(|j| j.id.clone()).collect();
         let same = s.shown == ids && s.model.is_some();
         let model = s.model.clone();

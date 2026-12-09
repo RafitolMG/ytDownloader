@@ -278,6 +278,8 @@ impl App {
             "capvideo" => self.ui().global::<Cap>().invoke_pick_video(arg.parse::<i32>().unwrap_or(0)),
             "capstart" => self.ui().global::<Cap>().invoke_start(),
             "go" => self.go(arg, ""),
+            "admtab" => self.ui().global::<Adm>().invoke_pick_tab(arg.into()),
+            "admrun" => self.ui().global::<Adm>().invoke_run(arg.parse::<i32>().unwrap_or(0)),
             "period" => self.ui().global::<St>().invoke_pick_period(arg.into()),
             "keys" => self.ui().global::<Nav>().set_shortcuts_open(true),
             "ytm" => self.ui().global::<Prefs>().invoke_set_ytm(arg == "on"),
@@ -636,6 +638,19 @@ impl App {
     pub fn seek_by(self: &Rc<Self>, delta: f64) {
         let at = self.position() + delta;
         self.seek(at.max(0.0));
+    }
+
+    /// A track deleted from disk leaves the queue; if it was playing, the
+    /// next one takes over (paused if the player was).
+    pub fn drop_track(self: &Rc<Self>, video_id: &str, codec: &str, bitrate: &str) {
+        let key = format!("{video_id}/{codec}/{bitrate}");
+        let playing = self.player.borrow().is_playing();
+        let r = self.player.borrow_mut().queue.drop_key(&key);
+        match r {
+            None => self.stop_player(),
+            Some(true) => self.load_current(playing),
+            Some(false) => self.player_changed(),
+        }
     }
 
     pub fn stop_player(self: &Rc<Self>) {

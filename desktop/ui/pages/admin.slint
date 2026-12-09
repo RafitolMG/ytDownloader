@@ -1,0 +1,377 @@
+import { Theme } from "../theme.slint";
+import { T } from "../i18n.slint";
+import { Icons } from "../icons.slint";
+import { Button, Variant, IconButton, Chip, Icon } from "../widgets/base.slint";
+import { Page, PageTitle } from "../widgets/page.slint";
+import { Notice, RowSkeletons } from "../widgets/cards.slint";
+import { Avatar } from "../shell.slint";
+import { JobRow, JobItem } from "downloads.slint";
+
+export struct AdmStat {
+    value: string,
+    label: string,
+    alert: bool,
+}
+
+// A label and its reading; tone: "", ok, bad, warn, dim
+export struct Info {
+    label: string,
+    value: string,
+    tone: string,
+}
+
+export struct AdmUser {
+    initial: string,
+    name: string,
+    admin: bool,
+    meta: string,
+}
+
+export struct AdmTrack {
+    title: string,
+    meta: string,
+    playlists: string,
+    missing: bool,
+    size: string,
+    in-use: bool,
+}
+
+export struct Maint {
+    icon: image,
+    title: string,
+    hint: string,
+    result: string,
+    busy: bool,
+}
+
+export struct SysCard {
+    title: string,
+    icon: image,
+    rows: [Info],
+    error: string,
+    note: string,
+    // the disk's used share, or -1
+    bar: float,
+}
+
+export global Adm {
+    in property <string> tab: "overview";
+    in property <bool> loading: true;
+    in property <string> error;
+    in property <[AdmStat]> stats;
+    in property <[Info]> info;
+    in property <[AdmUser]> users;
+    in property <[JobItem]> jobs;
+    in property <string> sort: "largest";
+    in property <[Maint]> maint;
+    in property <[AdmTrack]> tracks;
+    in property <bool> deleting;
+    in property <[SysCard]> system;
+    callback pick-tab(string);
+    callback pick-sort(string);
+    callback run(int);
+    callback delete(int, bool);
+    callback job-cancel(int);
+    callback job-retry(int);
+    callback job-delete(int);
+    callback job-play(int);
+}
+
+// .settings-card
+component Panel inherits Rectangle {
+    border-radius: 6px;
+    background: #24124099;
+    border-width: 1px;
+    border-color: #b537f226;
+    VerticalLayout {
+        padding: 20px;
+        alignment: start;
+        @children
+    }
+}
+
+component Heading inherits HorizontalLayout {
+    in property <string> text;
+    in property <image> icon;
+    height: 27px + 14px;
+    padding-bottom: 14px;
+    spacing: 8px;
+    alignment: start;
+    if root.icon.width > 0: VerticalLayout { alignment: center; Icon { source: root.icon; size: 16px; tint: Theme.ink-hi; } }
+    Text { vertical-alignment: center; text: root.text; font-size: 18px; font-weight: 700; letter-spacing: -0.18px; color: Theme.ink-hi; }
+}
+
+component InfoRow inherits HorizontalLayout {
+    in property <Info> info;
+    height: 36px;
+    padding-top: 4px; padding-bottom: 4px;
+    spacing: 12px;
+    Text { vertical-alignment: center; text: root.info.label; font-size: 14px; color: Theme.ink-lo; horizontal-stretch: 1; }
+    Text {
+        vertical-alignment: center; horizontal-alignment: right;
+        text: root.info.value; font-family: Theme.pixel; font-size: 18px; overflow: elide;
+        color: root.info.tone == "ok" ? Theme.cool : root.info.tone == "bad" ? Theme.crit : root.info.tone == "warn" ? Theme.sun : root.info.tone == "dim" ? Theme.ink-lo : Theme.ink-hi;
+    }
+}
+
+// .track-list: rows bleed 8px past the page on both sides
+component Bleed inherits Rectangle {
+    height: list.preferred-height;
+    list := VerticalLayout {
+        x: -8px;
+        width: parent.width + 16px;
+        @children
+    }
+}
+
+// text-sm on 20px lines, wrapping
+component Small inherits Text {
+    font-size: 14px;
+    wrap: word-wrap;
+    line-height-factor: 20 / (1.21 * 14);
+}
+
+// .track-row: 60px at least
+component Row inherits Rectangle {
+    height: max(60px, body.preferred-height);
+    border-radius: 6px;
+    body := HorizontalLayout {
+        padding-left: 8px; padding-right: 4px;
+        spacing: 4px;
+        @children
+    }
+}
+
+component Title inherits Text {
+    height: 22.5px;
+    vertical-alignment: center;
+    font-size: 15px;
+    font-weight: 550;
+    color: Theme.ink-hi;
+    overflow: elide;
+}
+
+component Meta inherits Text {
+    height: 19.5px;
+    vertical-alignment: center;
+    font-size: 13px;
+    color: Theme.ink-lo;
+    overflow: elide;
+}
+
+component StorageRow inherits Row {
+    in property <AdmTrack> track;
+    in property <bool> busy;
+    callback delete(bool);
+    property <bool> armed;
+    VerticalLayout {
+        horizontal-stretch: 1;
+        alignment: center;
+        padding-top: 6px; padding-bottom: 6px;
+        Title { text: root.track.title; }
+        Meta { text: root.track.meta; }
+        if root.track.playlists != "" || root.track.missing: HorizontalLayout {
+            padding-top: 2px;
+            spacing: 12px;
+            alignment: start;
+            if root.track.playlists != "": Meta { text: root.track.playlists; color: Theme.sun; }
+            if root.track.missing: HorizontalLayout {
+                spacing: 4px;
+                VerticalLayout { alignment: center; Icon { source: Icons.alert-triangle; size: 14px; tint: Theme.crit; } }
+                Meta { text: T.tr("admin.fileMissing"); color: Theme.crit; }
+            }
+        }
+    }
+    Text { vertical-alignment: center; text: root.track.size; font-family: Theme.pixel; font-size: 16px; color: Theme.cool; }
+    // delete asks once more; the question goes away after 4 s
+    if !root.armed: VerticalLayout {
+        alignment: center;
+        IconButton {
+            icon: Icons.trash-2; icon-size: 18px;
+            label: root.track.in-use ? T.tr("admin.forceDelete") : T.tr("common.delete");
+            enabled: !root.busy;
+            clicked => { root.armed = true; }
+        }
+    }
+    if root.armed: HorizontalLayout {
+        spacing: 4px;
+        VerticalLayout {
+            alignment: center;
+            Button {
+                size: "sm"; variant: Variant.danger; enabled: !root.busy;
+                text: root.track.in-use ? T.tr("admin.forceDeleteConfirm") : T.tr("common.delete");
+                clicked => { root.armed = false; root.delete(root.track.in-use); }
+            }
+        }
+        VerticalLayout { alignment: center; IconButton { size: "sm"; icon: Icons.x; icon-size: 16px; label: T.tr("common.cancel"); clicked => { root.armed = false; } } }
+    }
+    Timer { interval: 4s; running: root.armed; triggered => { root.armed = false; } }
+}
+
+component Stat inherits VerticalLayout {
+    in property <AdmStat> stat;
+    horizontal-stretch: 1;
+    Text { height: 48px; vertical-alignment: center; text: root.stat.value; font-family: Theme.pixel; font-size: 48px; color: root.stat.alert ? Theme.sun : Theme.cool; }
+    Rectangle { height: 4px; }
+    Text { height: 20px; vertical-alignment: center; text: root.stat.label; font-size: 14px; color: Theme.ink-mid; }
+}
+
+component Overview inherits VerticalLayout {
+    spacing: 24px;
+    Panel {
+        // three columns from sm up, two below
+        if Theme.sm: VerticalLayout {
+            spacing: 20px;
+            HorizontalLayout { spacing: 24px; Stat { width: (parent.width - 48px) / 3; stat: Adm.stats[0]; } Stat { width: (parent.width - 48px) / 3; stat: Adm.stats[1]; } Stat { width: (parent.width - 48px) / 3; stat: Adm.stats[2]; } }
+            HorizontalLayout { spacing: 24px; Stat { width: (parent.width - 48px) / 3; stat: Adm.stats[3]; } Stat { width: (parent.width - 48px) / 3; stat: Adm.stats[4]; } Stat { width: (parent.width - 48px) / 3; stat: Adm.stats[5]; } }
+        }
+        if !Theme.sm: VerticalLayout {
+            spacing: 20px;
+            HorizontalLayout { spacing: 24px; Stat { stat: Adm.stats[0]; } Stat { stat: Adm.stats[1]; } }
+            HorizontalLayout { spacing: 24px; Stat { stat: Adm.stats[2]; } Stat { stat: Adm.stats[3]; } }
+            HorizontalLayout { spacing: 24px; Stat { stat: Adm.stats[4]; } Stat { stat: Adm.stats[5]; } }
+        }
+    }
+    Panel {
+        for r in Adm.info: InfoRow { info: r; }
+    }
+}
+
+component Maintenance inherits Panel {
+    Heading { text: T.tr("admin.maintenance"); }
+    VerticalLayout {
+        spacing: 12px;
+        for m[i] in Adm.maint: HorizontalLayout {
+            spacing: 12px;
+            VerticalLayout { alignment: start; padding-top: 2px; Icon { source: m.icon; size: 20px; tint: Theme.violet; } }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: start;
+                Text { height: 24px; vertical-alignment: center; text: m.title; font-size: 16px; font-weight: 600; color: Theme.ink-hi; }
+                Small { text: m.hint; color: Theme.ink-lo; }
+                if m.result != "": HorizontalLayout {
+                    padding-top: 4px;
+                    spacing: 6px;
+                    alignment: start;
+                    VerticalLayout { alignment: center; Icon { source: Icons.check-circle-2; size: 16px; tint: Theme.cool; } }
+                    Text { height: 20px; vertical-alignment: center; text: m.result; font-size: 14px; color: Theme.cool; }
+                }
+            }
+            VerticalLayout { alignment: start; Button { size: "sm"; text: T.tr("admin.run"); busy: m.busy; clicked => { Adm.run(i); } } }
+        }
+    }
+}
+
+component SystemCard inherits Panel {
+    in property <SysCard> card;
+    Heading { text: root.card.title; icon: root.card.icon; }
+    for r in root.card.rows: InfoRow { info: r; }
+    if root.card.bar >= 0: VerticalLayout {
+        padding-top: 12px;
+        Rectangle {
+            height: 6px;
+            border-radius: 3px;
+            background: Theme.ink-lo.with-alpha(0.2);
+            clip: true;
+            Rectangle {
+                x: 0;
+                width: parent.width * clamp(root.card.bar, 0, 1);
+                border-radius: 3px;
+                background: root.card.bar > 0.9 ? @linear-gradient(90deg, Theme.crit 0%, Theme.crit 100%) : @linear-gradient(90deg, Theme.cool 0%, Theme.violet 50%, Theme.hot 100%);
+            }
+        }
+    }
+    if root.card.error != "": VerticalLayout { padding-top: 8px; Small { text: root.card.error; color: Theme.crit; } }
+    if root.card.note != "": VerticalLayout { padding-top: 8px; Small { text: root.card.note; color: Theme.ink-lo; wrap: char-wrap; } }
+}
+
+export component AdminPage inherits Page {
+    HorizontalLayout {
+        alignment: start;
+        VerticalLayout {
+            width: min(1024px, parent.width);
+            PageTitle { text: T.tr("nav.admin"); }
+            Rectangle { height: 20px; }
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                Chip { text: T.tr("admin.tab.overview"); on: Adm.tab == "overview"; clicked => { Adm.pick-tab("overview"); } }
+                Chip { text: T.tr("admin.tab.users"); on: Adm.tab == "users"; clicked => { Adm.pick-tab("users"); } }
+                Chip { text: T.tr("admin.tab.jobs"); on: Adm.tab == "jobs"; clicked => { Adm.pick-tab("jobs"); } }
+                Chip { text: T.tr("admin.tab.storage"); on: Adm.tab == "storage"; clicked => { Adm.pick-tab("storage"); } }
+                Chip { text: T.tr("admin.tab.system"); on: Adm.tab == "system"; clicked => { Adm.pick-tab("system"); } }
+            }
+            Rectangle { height: 24px; }
+
+            // storage keeps its maintenance card and sort while the list loads
+            if Adm.tab == "storage": VerticalLayout {
+                Maintenance { }
+                Rectangle { height: 24px; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    Chip { text: T.tr("admin.sort.largest"); on: Adm.sort == "largest"; clicked => { Adm.pick-sort("largest"); } }
+                    Chip { text: T.tr("admin.sort.smallest"); on: Adm.sort == "smallest"; clicked => { Adm.pick-sort("smallest"); } }
+                    Chip { text: T.tr("admin.sort.newest"); on: Adm.sort == "newest"; clicked => { Adm.pick-sort("newest"); } }
+                    Chip { text: T.tr("admin.sort.oldest"); on: Adm.sort == "oldest"; clicked => { Adm.pick-sort("oldest"); } }
+                    Chip { text: T.tr("admin.sort.popular"); on: Adm.sort == "popular"; clicked => { Adm.pick-sort("popular"); } }
+                }
+                Rectangle { height: 16px; }
+            }
+
+            if Adm.loading: RowSkeletons { count: Adm.tab == "storage" ? 8 : Adm.tab == "jobs" ? 6 : Adm.tab == "users" ? 5 : 4; }
+            if !Adm.loading && Adm.error != "": Notice { error: true; title: T.tr("common.loadError"); hint: Adm.error; }
+            if !Adm.loading && Adm.error == "": VerticalLayout {
+                if Adm.tab == "overview": Overview { }
+
+                if Adm.tab == "users" && Adm.users.length == 0: Notice { icon: Icons.user-round; title: T.tr("admin.noUsers"); }
+                if Adm.tab == "users": Bleed {
+                    for u in Adm.users: Row {
+                        VerticalLayout { alignment: center; Avatar { name: u.initial; size: 40px; } }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            padding-top: 6px; padding-bottom: 6px;
+                            HorizontalLayout {
+                                spacing: 8px;
+                                alignment: start;
+                                Title { text: u.name; }
+                                if u.admin: Text { vertical-alignment: center; text: T.tr("admin.role.admin").to-uppercase(); font-family: Theme.pixel; font-size: 16px; letter-spacing: 1.6px; color: Theme.hot-ink; }
+                            }
+                            Meta { text: u.meta; }
+                        }
+                    }
+                }
+
+                if Adm.tab == "jobs" && Adm.jobs.length == 0: Notice { icon: Icons.inbox; title: T.tr("admin.noJobs"); }
+                if Adm.tab == "jobs": VerticalLayout {
+                    spacing: 8px;
+                    for j[i] in Adm.jobs: JobRow {
+                        job: j;
+                        cancel => { Adm.job-cancel(i); }
+                        retry => { Adm.job-retry(i); }
+                        delete => { Adm.job-delete(i); }
+                        play => { Adm.job-play(i); }
+                    }
+                }
+
+                if Adm.tab == "storage" && Adm.tracks.length == 0: Notice { icon: Icons.hard-drive; title: T.tr("admin.noTracks"); }
+                if Adm.tab == "storage": Bleed {
+                    for x[i] in Adm.tracks: StorageRow { track: x; busy: Adm.deleting; delete(force) => { Adm.delete(i, force); } }
+                }
+
+                // two columns on wide windows; a row's cards share its height
+                // gap-3, plus each card's own 16px margin below
+                if Adm.tab == "system" && Theme.lg && Adm.system.length == 4: VerticalLayout {
+                    spacing: 12px + 16px;
+                    HorizontalLayout { spacing: 12px; SystemCard { width: (parent.width - 12px) / 2; card: Adm.system[0]; } SystemCard { width: (parent.width - 12px) / 2; card: Adm.system[1]; } }
+                    HorizontalLayout { spacing: 12px; SystemCard { width: (parent.width - 12px) / 2; card: Adm.system[2]; } SystemCard { width: (parent.width - 12px) / 2; card: Adm.system[3]; } }
+                }
+                if Adm.tab == "system" && !Theme.lg: VerticalLayout {
+                    spacing: 12px + 16px;
+                    for c in Adm.system: SystemCard { card: c; }
+                }
+            }
+        }
+    }
+}

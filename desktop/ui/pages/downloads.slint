@@ -59,9 +59,12 @@ component StatusTag inherits Rectangle {
     tag := Text { text: root.text.to-uppercase(); font-family: Theme.pixel; font-size: 15px; letter-spacing: 1.2px; color: root.ink; }
 }
 
-component JobRow inherits Rectangle {
+export component JobRow inherits Rectangle {
     in property <JobItem> job;
-    in property <int> index;
+    callback cancel();
+    callback retry();
+    callback delete();
+    callback play();
     height: row.preferred-height;
     border-radius: 6px;
     background: #24124080;
@@ -136,10 +139,10 @@ component JobRow inherits Rectangle {
         HorizontalLayout {
             spacing: 4px;
             alignment: end;
-            if root.job.active: VerticalLayout { alignment: center; IconButton { icon: Icons.x; label: T.tr("downloads.cancel"); clicked => { Dls.cancel(root.index); } } }
-            if !root.job.active && root.job.can-play: VerticalLayout { alignment: center; IconButton { icon: Icons.play-filled; label: T.tr("common.play"); clicked => { Dls.play(root.index); } } }
-            if !root.job.active && root.job.can-retry: VerticalLayout { alignment: center; IconButton { icon: Icons.rotate-ccw; label: T.tr("downloads.retry"); clicked => { Dls.retry(root.index); } } }
-            if !root.job.active: VerticalLayout { alignment: center; IconButton { icon: Icons.trash-2; icon-size: 18px; label: T.tr("downloads.delete"); clicked => { Dls.delete(root.index); } } }
+            if root.job.active: VerticalLayout { alignment: center; IconButton { icon: Icons.x; label: T.tr("downloads.cancel"); clicked => { root.cancel(); } } }
+            if !root.job.active && root.job.can-play: VerticalLayout { alignment: center; IconButton { icon: Icons.play-filled; label: T.tr("common.play"); clicked => { root.play(); } } }
+            if !root.job.active && root.job.can-retry: VerticalLayout { alignment: center; IconButton { icon: Icons.rotate-ccw; label: T.tr("downloads.retry"); clicked => { root.retry(); } } }
+            if !root.job.active: VerticalLayout { alignment: center; IconButton { icon: Icons.trash-2; icon-size: 18px; label: T.tr("downloads.delete"); clicked => { root.delete(); } } }
         }
     }
 }
@@ -171,6 +174,12 @@ export component DownloadsPage inherits Page {
     }
     if !Dls.loading && Dls.error == "": VerticalLayout {
         spacing: 8px;
-        for j[i] in Dls.jobs: JobRow { job: j; index: i; }
+        for j[i] in Dls.jobs: JobRow {
+            job: j;
+            cancel => { Dls.cancel(i); }
+            retry => { Dls.retry(i); }
+            delete => { Dls.delete(i); }
+            play => { Dls.play(i); }
+        }
     }
 }
