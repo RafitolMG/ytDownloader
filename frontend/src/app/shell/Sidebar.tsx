@@ -17,7 +17,7 @@ export function Logo({ compact = false, hero = false }: { compact?: boolean; her
   const mark = (
     <>
       <span
-        className={`font-display uppercase leading-none tracking-[0.12em] ${hero ? 'login-logo text-chromatic-strong' : 'text-2xl text-chromatic'}`}
+        className={`font-display uppercase leading-none ${hero ? 'login-logo text-chromatic-strong tracking-[0.12em]' : compact ? 'text-base text-chromatic tracking-[0.04em]' : 'text-2xl text-chromatic tracking-[0.12em]'}`}
       >
         YTDL
       </span>
@@ -64,7 +64,7 @@ export function Sidebar() {
 
   return (
     <aside className="sidebar hidden md:flex" aria-label={t('nav.primary')}>
-      <div className="px-3 lg:px-5 pt-6 pb-5 flex justify-center lg:justify-start">
+      <div className="px-3 lg:px-5 pt-6 pb-5 short:pt-4 short:pb-3 flex justify-center lg:justify-start">
         <span className="lg:hidden"><Logo compact /></span>
         <span className="hidden lg:inline"><Logo /></span>
       </div>
@@ -85,9 +85,10 @@ export function Sidebar() {
         </NavLink>
       </nav>
 
-      <div className="mt-5 mx-2 lg:mx-3 border-t border-border/60" />
+      {/* Sideways on a phone the playlists give way to the profile; they are in Library. */}
+      <div className="mt-5 mx-2 lg:mx-3 border-t border-border/60 short:hidden" />
 
-      <div className="hidden lg:flex items-center justify-between px-5 pt-4 pb-2">
+      <div className="hidden lg:flex short:hidden items-center justify-between px-5 pt-4 pb-2">
         <span className="text-xs font-semibold text-ink-lo">{t('nav.yourPlaylists')}</span>
         <button
           type="button"
@@ -102,14 +103,14 @@ export function Sidebar() {
       <button
         type="button"
         onClick={() => setCreating(true)}
-        className="lg:hidden focus-vis side-link mx-2 mt-3"
+        className="lg:hidden short:hidden focus-vis side-link mx-2 mt-3"
         aria-label={t('nav.newPlaylist')}
         title={t('nav.newPlaylist')}
       >
         <Plus className="size-[22px]" />
       </button>
 
-      <div className="flex-1 min-h-0 overflow-y-auto px-2 lg:px-3 pb-3 flex flex-col gap-0.5">
+      <div className="flex-1 min-h-0 overflow-y-auto px-2 lg:px-3 pb-3 flex flex-col gap-0.5 short:invisible">
         <NavLink to="/playlists/liked" className={({ isActive }) => item(isActive)} title={t('playlist.liked')}>
           <span className="liked-tile size-9 lg:size-8 shrink-0 rounded-sm inline-flex items-center justify-center">
             <Heart className="size-4 fill-current" />

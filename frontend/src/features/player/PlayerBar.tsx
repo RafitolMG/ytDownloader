@@ -63,7 +63,7 @@ function DesktopBar({
     <div data-testid="player-bar" className="player-desktop">
       <div className="flex min-w-0 items-center gap-3">
         <button type="button" onClick={onExpand} className="focus-vis shrink-0 rounded-sm" aria-label={t('player.openNowPlaying')} title={t('player.openNowPlaying')}>
-          <Cover src={art} size="sm" className="size-14" eager />
+          <Cover src={art} size="sm" className="size-14 short:size-11" eager />
         </button>
         <div className="min-w-0">
           <button type="button" data-testid="np-title" onClick={onExpand} className="focus-vis block max-w-full truncate text-left font-sans text-sm font-semibold text-ink-hi hover:underline">
@@ -74,7 +74,7 @@ function DesktopBar({
         <LikeCurrentButton />
       </div>
 
-      <div className="flex w-full max-w-[42rem] flex-col items-center gap-1 justify-self-center">
+      <div className="flex w-full max-w-[42rem] flex-col items-center gap-1 short:gap-0 justify-self-center">
         <Transport />
         <Scrubber fallbackDuration={cur.duration_sec ?? 0} className="w-full" />
       </div>
