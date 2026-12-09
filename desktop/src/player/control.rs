@@ -274,6 +274,9 @@ impl App {
             }
             "tab" => self.ui().global::<Srch>().invoke_pick_tab(arg.into()),
             "scroll" => self.ui().global::<Nav>().set_debug_scroll(arg.parse::<f32>().unwrap_or(0.0)),
+            "capfile" => self.ui().global::<Cap>().invoke_set_target("file".into()),
+            "capvideo" => self.ui().global::<Cap>().invoke_pick_video(arg.parse::<i32>().unwrap_or(0)),
+            "capstart" => self.ui().global::<Cap>().invoke_start(),
             _ => {}
         }
     }

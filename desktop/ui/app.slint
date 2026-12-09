@@ -14,10 +14,11 @@ import { NowPlaying } from "nowplaying.slint";
 import { CollectionPage, Coll, ShelfData } from "pages/collection.slint";
 import { LibraryPage, Lib } from "pages/library.slint";
 import { SearchPage, Srch, VideoItem } from "pages/search.slint";
+import { Cap, FormatChip, ChipRow, PeekTrack } from "capture.slint";
 import { Menu, MenuEntry, MenuHost, AddTo, AddToSheet } from "overlays.slint";
 import { PlEdit, PlaylistEditSheet, PlaylistDeleteSheet } from "playlist.slint";
 
-export { ShelfData, Srch, VideoItem, Lib, PlEdit, Coll, Menu, MenuEntry, AddTo, Rows, QueueState, QueueRow, T, Theme, Session, Nav, Toasts, Toast, Backdrop, Covers, Lists, PlaylistCard, Player, Act, Cards, CardItem, TrackItem, HomeState }
+export { Cap, FormatChip, ChipRow, PeekTrack, ShelfData, Srch, VideoItem, Lib, PlEdit, Coll, Menu, MenuEntry, AddTo, Rows, QueueState, QueueRow, T, Theme, Session, Nav, Toasts, Toast, Backdrop, Covers, Lists, PlaylistCard, Player, Act, Cards, CardItem, TrackItem, HomeState }
 
 component ToastView inherits Rectangle {
     in property <Toast> toast;

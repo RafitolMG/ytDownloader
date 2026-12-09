@@ -4,10 +4,11 @@ import { Icons } from "../icons.slint";
 import { Player, CardItem, TrackItem } from "../state.slint";
 import { Button, Variant, IconButton, PlayFab, Chip, Icon } from "../widgets/base.slint";
 import { Page, PageTitle } from "../widgets/page.slint";
-import { Section, Notice, RowSkeletons, CardSkeletons, Shelf, CardGrid, CardArt } from "../widgets/cards.slint";
+import { Section, Notice, RowSkeletons, CardSkeletons, Shelf, CardGrid, CardArt, TileGrid } from "../widgets/cards.slint";
 import { TrackRow } from "../widgets/tracks.slint";
 import { Cover } from "../widgets/cover.slint";
 import { TrackRows, RowList } from "../widgets/collection.slint";
+import { LinkPanel, Cap } from "../capture.slint";
 
 // A YouTube video from "videos": previews on click, downloads, or opens
 // the link panel for formats.
@@ -28,6 +29,13 @@ export global Srch {
     in property <bool> focus-request;
     // nothing typed yet
     in property <[string]> recent;
+    // and the genres to browse
+    in property <bool> browse-loading;
+    in property <string> genres-list;
+    in property <[CardItem]> genres;
+    in property <string> tiles-title;
+    in property <[CardItem]> genre-tiles;
+    in property <[CardItem]> mood-tiles;
     callback pick(string);
     callback forget(string);
     callback clear-recent();
@@ -236,9 +244,17 @@ export component SearchPage inherits Page {
         SearchBar { width: min(640px, parent.width); }
     }
 
-    if !Srch.searching && Srch.recent.length > 0: Section {
-        title: T.tr("search.recent");
+    // a pasted link
+    if Cap.open && !Srch.searching: VerticalLayout {
+        padding-top: 20px;
+        LinkPanel { }
+    }
+
+    // nothing typed: recent searches, then genres and moods to browse
+    if !Srch.searching && !Cap.open: VerticalLayout {
         padding-top: 24px;
+        if Srch.recent.length > 0: Section {
+        title: T.tr("search.recent");
         text-action: T.tr("search.clearRecent");
         text-act => { Srch.clear-recent(); }
         for r in Srch.recent: Rectangle {
@@ -253,6 +269,21 @@ export component SearchPage inherits Page {
                 Text { horizontal-stretch: 1; text: r; font-size: 15px; color: Theme.ink-hi; vertical-alignment: center; overflow: elide; }
                 IconButton { y: (parent.height - self.height) / 2; size: "sm"; icon: Icons.x; label: T.tr("common.delete"); clicked => { Srch.forget(r); } }
             }
+        }
+    }
+
+        if Srch.browse-loading: TileGrid { skeletons: 8; }
+        if Srch.genres.length > 0: Section {
+            title: T.tr("explore.yours");
+            Shelf { cards: Srch.genres; list: Srch.genres-list; }
+        }
+        if Srch.genre-tiles.length > 0: Section {
+            title: Srch.tiles-title;
+            TileGrid { cards: Srch.genre-tiles; list: "search.genres"; }
+        }
+        if Srch.mood-tiles.length > 0: Section {
+            title: T.tr("explore.moods");
+            TileGrid { cards: Srch.mood-tiles; list: "search.moods"; }
         }
     }
 
@@ -352,6 +383,10 @@ export component SearchPage inherits Page {
     if Srch.searching && !Srch.loading && Srch.tab == "artists": CardGrid { cards: Srch.artists; list: Srch.artists-list; }
 
     // videos
+    if Srch.searching && !Srch.loading && Srch.tab == "videos" && Cap.open: VerticalLayout {
+        padding-bottom: 24px;
+        LinkPanel { }
+    }
     if Srch.searching && !Srch.loading && Srch.tab == "videos": Rectangle {
         height: vids.preferred-height;
         vids := VerticalLayout {

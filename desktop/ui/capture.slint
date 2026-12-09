@@ -1,0 +1,357 @@
+import { Theme } from "theme.slint";
+import { T } from "i18n.slint";
+import { Icons } from "icons.slint";
+import { Button, Variant, IconButton, Chip, Icon } from "widgets/base.slint";
+import { Skeleton } from "widgets/cards.slint";
+import { Cover } from "widgets/cover.slint";
+
+export struct FormatChip {
+    label: string,
+    size: string,
+    on: bool,
+}
+
+// Chips come in rows: Slint lays nothing out in wrapping lines.
+export struct ChipRow {
+    chips: [FormatChip],
+}
+
+export struct PeekTrack {
+    n: int,
+    title: string,
+    duration: string,
+}
+
+// A pasted link: what it is, what to do with it, then the download.
+export global Cap {
+    in property <bool> open;
+    // analyzing, ready, downloading, done, error
+    in property <string> phase;
+    in property <string> thumb;
+    in property <bool> is-playlist;
+    in property <string> title;
+    in property <string> url-text;
+    in property <string> sub;
+    in property <string> error;
+    // ready: library or file, and the formats for a file
+    in property <string> target: "library";
+    in property <bool> library-disabled;
+    in property <string> library-hint;
+    in property <[ChipRow]> audio;
+    in property <[ChipRow]> video;
+    in property <[PeekTrack]> peek;
+    in property <string> peek-more;
+    in property <bool> can-start;
+    // downloading
+    in property <string> status;
+    in property <string> track;
+    in property <string> track-title;
+    in property <float> progress;
+    // done
+    in property <string> done-title;
+    in property <string> summary;
+    in property <bool> can-play;
+    in property <bool> can-open-liked;
+    callback close();
+    callback retry();
+    callback set-target(string);
+    callback pick-audio(int);
+    callback pick-video(int);
+    callback toggle-peek();
+    callback start();
+    callback abort();
+    callback play-now();
+    callback open-liked();
+}
+
+component TargetOption inherits Rectangle {
+    in property <bool> on;
+    in property <bool> enabled: true;
+    in property <image> icon;
+    in property <string> title;
+    in property <string> hint;
+    callback clicked();
+    height: row.preferred-height;
+    border-radius: 6px;
+    border-width: on ? 2px : 1px;
+    border-color: on ? Theme.hot : touch.has-hover && enabled ? Theme.cool.with-alpha(0.55) : Theme.border;
+    background: on ? Theme.hot.with-alpha(0.1) : #0d042066;
+    opacity: enabled ? 1 : 0.45;
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : not-allowed;
+        clicked => { root.clicked(); }
+    }
+    row := HorizontalLayout {
+        padding-top: 12px; padding-bottom: 12px; padding-left: 14px; padding-right: 14px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: start;
+            horizontal-stretch: 0;
+            Rectangle {
+                width: 36px; height: 36px;
+                border-radius: 2px;
+                border-width: 1px;
+                border-color: root.on ? Theme.hot : Theme.border;
+                drop-shadow-blur: root.on ? 12px : 0px;
+                drop-shadow-color: root.on ? #ff297573 : transparent;
+                Icon { source: root.icon; size: 20px; tint: root.on ? Theme.hot : Theme.ink-mid; }
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: start;
+            Text { height: 24px; vertical-alignment: center; text: root.title; font-size: 16px; font-weight: 600; color: Theme.ink-hi; overflow: elide; }
+            // leading-snug (1.375): Inter's own lines are ~1.21, so the
+            // box gets the web's height and the text sits in the middle
+            Rectangle {
+                property <int> lines: max(1, round(hint.preferred-height / (1.213 * 13px)));
+                height: self.lines * 17.875px;
+                hint := Text { y: (parent.height - self.preferred-height) / 2; width: parent.width; text: root.hint; font-size: 13px; color: Theme.ink-lo; wrap: word-wrap; }
+            }
+        }
+    }
+}
+
+// text-sm (20px line) and mb-2
+component FieldLabel inherits Rectangle {
+    in property <string> text;
+    height: 28px;
+    Text { y: 0; height: 20px; vertical-alignment: center; text: root.text; font-size: 14px; font-weight: 600; color: Theme.ink-mid; }
+}
+
+component ChipRows inherits VerticalLayout {
+    in property <[ChipRow]> rows;
+    callback picked(int);
+    spacing: 8px;
+    for row[r] in root.rows: HorizontalLayout {
+        spacing: 8px;
+        alignment: start;
+        for c[i] in row.chips: Chip {
+            text: c.size == "" ? c.label : c.label + " · " + c.size;
+            on: c.on;
+            // a row's chips count on from the rows before it
+            clicked => { root.picked(r * 1000 + i); }
+        }
+    }
+}
+
+export component LinkPanel inherits Rectangle {
+    border-radius: 6px;
+    background: @linear-gradient(160deg, #3d236699 0%, #1a0a2ebf 100%);
+    border-width: 1px;
+    border-color: #00f0ff47;
+    drop-shadow-blur: 30px;
+    drop-shadow-color: #00f0ff12;
+    height: col.preferred-height;
+    col := VerticalLayout {
+        padding-top: Theme.sm ? 20px : 16px;
+        padding-bottom: Theme.sm ? 20px : 16px;
+        padding-left: Theme.sm ? 24px : 16px;
+        padding-right: Theme.sm ? 24px : 16px;
+        spacing: 0px;
+
+        HorizontalLayout {
+            spacing: 16px;
+            Rectangle {
+                width: Theme.sm ? 176px : 128px;
+                height: self.width * 9 / 16;
+                border-radius: 2px;
+                clip: true;
+                if Cap.phase == "analyzing": Skeleton { }
+                if Cap.phase != "analyzing": Cover { url: Cap.thumb; px: 352; width: parent.width; height: parent.height; radius: 2px; }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: start;
+                padding-top: 2px;
+                Text { height: 22px; vertical-alignment: top; text: Cap.is-playlist ? T.tr("capture.playlist") : T.tr("search.link"); font-size: 14px; font-weight: 600; color: Theme.ink-mid; }
+                if Cap.phase == "analyzing": VerticalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    HorizontalLayout { Skeleton { height: 20px; horizontal-stretch: 3; } Rectangle { horizontal-stretch: 1; } }
+                    Text { text: T.tr("capture.analyzing"); font-size: 14px; color: Theme.ink-lo; }
+                }
+                if Cap.phase != "analyzing" && Cap.title != "": Text {
+                    text: Cap.title; font-size: Theme.sm ? 18px : 16px; font-weight: 700; color: Theme.ink-hi;
+                    wrap: word-wrap; overflow: elide; max-height: 2 * 1.4 * self.font-size;
+                }
+                if Cap.phase != "analyzing" && Cap.title == "": Text {
+                    height: 28px; vertical-alignment: center;
+                    text: Cap.url-text; font-family: Theme.pixel; font-size: 18px; color: Theme.ink-mid; overflow: elide;
+                }
+                if Cap.phase != "analyzing" && Cap.sub != "": Text { height: 20px; vertical-alignment: center; text: Cap.sub; font-size: 14px; color: Theme.ink-mid; overflow: elide; }
+            }
+            // -mt-1 -mr-2 on the web
+            if Cap.phase != "downloading": VerticalLayout {
+                alignment: start;
+                padding-top: -4px;
+                padding-right: -8px;
+                Rectangle {
+                    width: 40px; height: 40px;
+                    border-radius: 2px;
+                    background: close.has-hover ? Theme.violet.with-alpha(0.15) : transparent;
+                    Icon { source: Icons.x; size: 20px; tint: close.has-hover ? Theme.ink-hi : Theme.ink-mid; }
+                    close := TouchArea { mouse-cursor: pointer; clicked => { Cap.close(); } }
+                }
+            }
+        }
+
+        if Cap.phase == "error": VerticalLayout {
+            padding-top: 16px;
+            Rectangle {
+                height: err.preferred-height;
+                border-radius: 2px;
+                border-width: 1px;
+                border-color: Theme.crit.with-alpha(0.4);
+                background: Theme.crit.with-alpha(0.1);
+                err := HorizontalLayout {
+                    padding-left: 12px; padding-right: 12px; padding-top: 10px; padding-bottom: 10px;
+                    spacing: 12px;
+                    VerticalLayout { alignment: center; Icon { source: Icons.alert-triangle; size: 20px; tint: Theme.crit; } }
+                    Text { horizontal-stretch: 1; text: Cap.error != "" ? Cap.error : T.tr("common.error"); font-size: 14px; color: Theme.ink-hi; wrap: word-wrap; vertical-alignment: center; }
+                    Button { size: "sm"; icon: Icons.rotate-ccw; text: T.tr("common.retry"); clicked => { Cap.retry(); } }
+                }
+            }
+        }
+
+        if Cap.phase == "ready": VerticalLayout {
+            padding-top: 20px;
+            spacing: 16px;
+            // what to do: side by side when there's room
+            if Theme.sm: HorizontalLayout {
+                spacing: 8px;
+                TargetOption {
+                    width: (parent.width - 8px) / 2;
+                    on: Cap.target == "library";
+                    enabled: !Cap.library-disabled;
+                    icon: Icons.heart;
+                    title: Cap.is-playlist ? T.tr("capture.importPlaylist") : T.tr("capture.toLibrary");
+                    hint: Cap.library-hint;
+                    clicked => { Cap.set-target("library"); }
+                }
+                TargetOption {
+                    width: (parent.width - 8px) / 2;
+                    on: Cap.target == "file";
+                    icon: Icons.file-down;
+                    title: Cap.is-playlist ? T.tr("capture.zip") : T.tr("capture.toDevice");
+                    hint: Cap.is-playlist ? T.tr("capture.zipHint") : T.tr("capture.toDeviceHint");
+                    clicked => { Cap.set-target("file"); }
+                }
+            }
+            if !Theme.sm: VerticalLayout {
+                spacing: 8px;
+                TargetOption {
+                    on: Cap.target == "library";
+                    enabled: !Cap.library-disabled;
+                    icon: Icons.heart;
+                    title: Cap.is-playlist ? T.tr("capture.importPlaylist") : T.tr("capture.toLibrary");
+                    hint: Cap.library-hint;
+                    clicked => { Cap.set-target("library"); }
+                }
+                TargetOption {
+                    on: Cap.target == "file";
+                    icon: Icons.file-down;
+                    title: Cap.is-playlist ? T.tr("capture.zip") : T.tr("capture.toDevice");
+                    hint: Cap.is-playlist ? T.tr("capture.zipHint") : T.tr("capture.toDeviceHint");
+                    clicked => { Cap.set-target("file"); }
+                }
+            }
+            if Cap.target == "file": VerticalLayout {
+                spacing: 12px;
+                VerticalLayout {
+                    FieldLabel { text: Cap.is-playlist ? T.tr("capture.quality") : T.tr("capture.audio"); }
+                    ChipRows { rows: Cap.audio; picked(i) => { Cap.pick-audio(i); } }
+                }
+                if Cap.video.length > 0: VerticalLayout {
+                    FieldLabel { text: T.tr("capture.video"); }
+                    ChipRows { rows: Cap.video; picked(i) => { Cap.pick-video(i); } }
+                }
+            }
+            if Cap.peek.length > 0: VerticalLayout {
+                spacing: 4px;
+                Rectangle {
+                    height: peek.preferred-height;
+                    Rectangle { y: 0; height: 1px; background: Theme.border; }
+                    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
+                    peek := VerticalLayout {
+                        padding-top: 4px; padding-bottom: 4px;
+                        for p in Cap.peek: HorizontalLayout {
+                            height: 36px;
+                            spacing: 12px;
+                            Text { width: 24px; text: p.n; font-family: Theme.pixel; font-size: 16px; color: Theme.ink-lo; horizontal-alignment: right; vertical-alignment: center; }
+                            Text { horizontal-stretch: 1; text: p.title; font-size: 14px; color: Theme.ink-hi; overflow: elide; vertical-alignment: center; }
+                            if p.duration != "": Text { text: p.duration; font-family: Theme.pixel; font-size: 16px; color: Theme.ink-lo; vertical-alignment: center; }
+                        }
+                    }
+                }
+                if Cap.peek-more != "": HorizontalLayout {
+                    alignment: start;
+                    Text {
+                        text: Cap.peek-more; font-size: 14px; font-weight: 600; color: Theme.cool;
+                        TouchArea { mouse-cursor: pointer; clicked => { Cap.toggle-peek(); } }
+                    }
+                }
+            }
+            HorizontalLayout {
+                alignment: start;
+                Button {
+                    variant: Variant.primary; size: "lg"; icon: Icons.cloud-download;
+                    text: T.tr("capture.start");
+                    enabled: Cap.can-start;
+                    clicked => { Cap.start(); }
+                }
+            }
+        }
+
+        if Cap.phase == "downloading": VerticalLayout {
+            padding-top: 20px;
+            spacing: 0px;
+            HorizontalLayout {
+                spacing: 12px;
+                padding-bottom: 8px;
+                Text { text: Cap.status; font-size: 14px; font-weight: 600; color: Theme.ink-hi; vertical-alignment: bottom; }
+                if Cap.track != "": Text { text: Cap.track; font-size: 14px; color: Theme.ink-mid; vertical-alignment: bottom; }
+                Rectangle { horizontal-stretch: 1; }
+                Text { text: round(Cap.progress) + "%"; font-family: Theme.pixel; font-size: 18px; color: Theme.cool; vertical-alignment: bottom; }
+            }
+            Rectangle {
+                height: 6px;
+                border-radius: 3px;
+                background: #fdf4ff24;
+                clip: true;
+                Rectangle {
+                    x: 0;
+                    width: parent.width * min(1, Cap.progress / 100);
+                    animate width { duration: 300ms; }
+                    background: @linear-gradient(90deg, Theme.violet 0%, Theme.hot 55%, Theme.cool 100%);
+                }
+            }
+            if Cap.track-title != "": Text { height: 28px; vertical-alignment: bottom; text: Cap.track-title; font-size: 14px; color: Theme.ink-lo; overflow: elide; }
+            HorizontalLayout {
+                padding-top: 12px;
+                alignment: start;
+                Button { size: "sm"; variant: Variant.ghost; icon: Icons.x; text: T.tr("capture.abort"); clicked => { Cap.abort(); } }
+            }
+        }
+
+        if Cap.phase == "done": HorizontalLayout {
+            padding-top: 20px;
+            spacing: 12px;
+            VerticalLayout { alignment: center; Icon { source: Icons.check; size: 24px; tint: Theme.cool; } }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                Text { text: Cap.done-title; font-size: 16px; font-weight: 600; color: Theme.ink-hi; wrap: word-wrap; }
+                if Cap.summary != "": Text { text: Cap.summary; font-size: 14px; color: Theme.ink-mid; }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: end;
+                if Cap.can-play: Button { variant: Variant.primary; icon: Icons.play-filled; text: T.tr("capture.playNow"); clicked => { Cap.play-now(); } }
+                if Cap.can-open-liked: Button { icon: Icons.list-music; text: T.tr("capture.openLiked"); clicked => { Cap.open-liked(); } }
+                Button { variant: Variant.ghost; text: T.tr("common.done"); clicked => { Cap.close(); } }
+            }
+        }
+    }
+}

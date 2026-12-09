@@ -265,6 +265,9 @@ impl App {
         ui.global::<HomeState>().set_genres(self.set_cards("home.genres", vec![], cards, String::new(), None));
         let pending = x.pending > 0;
         *self.explore.borrow_mut() = Some(x);
+        if self.current().page == "search" {
+            self.search_browse();
+        }
         // YouTube Music pages still loading upstream: ask again shortly.
         if pending {
             let app = Rc::downgrade(self);

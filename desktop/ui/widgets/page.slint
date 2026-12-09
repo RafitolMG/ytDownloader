@@ -50,7 +50,7 @@ export component Page inherits Rectangle {
     in-out property <length> scroll-y <=> flick.content-y;
     out property <length> visible-height: flick.height;
     property <length> debug-scroll: Nav.debug-scroll;
-    changed debug-scroll => { flick.viewport-y = -min(self.debug-scroll, max(0px, flick.viewport-height - flick.height)); }
+    changed debug-scroll => { flick.content-y = -min(self.debug-scroll, max(0px, flick.content-height - flick.height)); }
     flick := Flickable {
         content-height: body.preferred-height;
         body := VerticalLayout {

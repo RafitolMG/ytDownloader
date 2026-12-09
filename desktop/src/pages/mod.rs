@@ -7,3 +7,4 @@ pub mod feeds;
 pub mod library;
 pub mod search;
 pub mod explore;
+pub mod capture;

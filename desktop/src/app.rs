@@ -55,6 +55,7 @@ pub struct App {
     pub radio_seed: RefCell<Option<Track>>,
     pub lib: RefCell<crate::pages::library::LibState>,
     pub search: RefCell<crate::pages::search::SearchState>,
+    pub cap: RefCell<crate::pages::capture::Capture>,
     pub clipboard: RefCell<Option<Option<arboard::Clipboard>>>,
     toast_actions: RefCell<HashMap<i32, Box<dyn Fn(&Rc<App>)>>>,
 }
@@ -95,6 +96,7 @@ impl App {
             radio_seed: RefCell::default(),
             lib: RefCell::default(),
             search: RefCell::default(),
+            cap: RefCell::default(),
             clipboard: RefCell::new(None),
             toast_actions: RefCell::default(),
         });
@@ -112,6 +114,7 @@ impl App {
         app.wire_downloads(ui);
         app.wire_library(ui);
         app.wire_search(ui);
+        app.wire_capture(ui);
         app.player_init();
         app.check_session();
         app
@@ -282,6 +285,10 @@ impl App {
                     .collect();
                 for (k, liked) in keys {
                     app.refresh_liked(&k, liked);
+                }
+                // a link just downloaded can be played now
+                if app.ui().global::<Cap>().get_open() {
+                    app.cap_render();
                 }
             }
         });

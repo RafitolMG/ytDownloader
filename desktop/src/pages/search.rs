@@ -148,11 +148,49 @@ impl App {
 
     pub fn load_search(self: &Rc<Self>, route: &Route) {
         self.sync_recent();
+        self.search_browse();
         if !route.arg.is_empty() && route.arg != self.search.borrow().text {
             self.ui().global::<Srch>().set_text(route.arg.clone().into());
             self.search_edited(route.arg.clone());
             self.search_now();
         }
+    }
+
+    /// Search with nothing typed: your genres, then every other genre and mood.
+    pub fn search_browse(self: &Rc<Self>) {
+        let ui = self.ui();
+        let g = ui.global::<Srch>();
+        let Some(x) = self.explore.borrow().clone() else {
+            g.set_browse_loading(true);
+            let api = self.api();
+            self.fetch(async move { api.explore().await }, |app, r| {
+                app.ui().global::<Srch>().set_browse_loading(false);
+                if let Ok(x) = r {
+                    app.set_explore(x);
+                }
+            });
+            return;
+        };
+        g.set_browse_loading(false);
+        // set_explore keeps your genres as Home's shelf
+        g.set_genres_list("home.genres".into());
+        g.set_genres(ui.global::<HomeState>().get_genres());
+        let yours: HashSet<&str> = x.yours.iter().map(String::as_str).collect();
+        let tiles = |cards: Vec<&crate::model::ExploreCard>, list: &str| {
+            let items: Vec<(CardItem, Target)> = cards
+                .into_iter()
+                .map(|c| {
+                    (
+                        CardItem { kind: "tile".into(), id: c.slug.clone().into(), title: self.explore_title(c).into(), cover: c.covers.first().cloned().unwrap_or_default().into(), ..Default::default() },
+                        Target::Genre(c.slug.clone()),
+                    )
+                })
+                .collect();
+            self.set_cards(list, vec![], items, String::new(), None)
+        };
+        g.set_tiles_title(self.t(if yours.is_empty() { "explore.genres" } else { "explore.moreGenres" }).into());
+        g.set_genre_tiles(tiles(x.genres.iter().filter(|c| !yours.contains(c.slug.as_str())).collect(), "search.genres"));
+        g.set_mood_tiles(tiles(x.moods.iter().collect(), "search.moods"));
     }
 
     pub fn sync_recent(&self) {
@@ -175,7 +213,7 @@ impl App {
         self.sync_recent();
     }
 
-    fn search_edited(self: &Rc<Self>, text: String) {
+    pub fn search_edited(self: &Rc<Self>, text: String) {
         self.search.borrow_mut().text = text.clone();
         let ui = self.ui();
         let g = ui.global::<Srch>();
@@ -511,8 +549,4 @@ impl App {
         let _ = play;
     }
 
-    // The link panel comes with the downloads work; until then a pasted
-    // link just isn't searched.
-    pub fn open_link_panel(self: &Rc<Self>, _url: &str) {}
-    pub fn close_link_panel(self: &Rc<Self>) {}
 }

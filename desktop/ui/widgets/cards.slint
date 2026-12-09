@@ -368,7 +368,8 @@ export component CardGrid inherits Rectangle {
     property <int> cols: Theme.xl ? 6 : Theme.lg ? 5 : Theme.md ? 4 : Theme.width >= 520px ? 3 : 2;
     property <length> gap: 12px;
     property <length> w: (root.width - (root.cols - 1) * root.gap) / root.cols;
-    property <length> row-h: root.w + 46px;
+    // art, 8px, 20px title, 2px, 19.5px subtitle
+    property <length> row-h: root.w + 49.5px;
     property <int> n: root.cards.length + (root.new-tile ? 1 : 0);
     height: root.n == 0 ? 0px : ceil(root.n / root.cols) * (root.row-h + 20px) - 20px;
     for c[i] in root.cards: MediaCard {
@@ -397,5 +398,35 @@ export component CardGrid inherits Rectangle {
             Text { text: root.new-title; font-size: 14px; font-weight: 600; color: Theme.cool; horizontal-alignment: center; wrap: word-wrap; }
             Text { text: root.new-hint; font-size: 13px; color: Theme.ink-lo; horizontal-alignment: center; wrap: word-wrap; }
         }
+    }
+}
+
+// Quick tiles in 2 to 4 columns (the web's genre and mood grids).
+export component TileGrid inherits Rectangle {
+    in property <[CardItem]> cards;
+    in property <string> list;
+    in property <int> skeletons;
+    property <int> cols: Theme.xl ? 4 : Theme.lg ? 3 : 2;
+    property <length> gap: Theme.sm ? 12px : 8px;
+    property <length> tile-h: Theme.sm ? 56px : 48px;
+    property <length> w: (root.width - (root.cols - 1) * root.gap) / root.cols;
+    property <int> n: root.skeletons > 0 ? root.skeletons : root.cards.length;
+    height: root.n == 0 ? 0px : ceil(root.n / root.cols) * (root.tile-h + root.gap) - root.gap;
+    for c[i] in root.cards: QuickTile {
+        x: mod(i, root.cols) * (root.w + root.gap);
+        y: floor(i / root.cols) * (root.tile-h + root.gap);
+        width: root.w;
+        height: root.tile-h;
+        card: c;
+        list: root.list;
+        index: i;
+    }
+    for i in root.skeletons: Rectangle {
+        x: mod(i, root.cols) * (root.w + root.gap);
+        y: floor(i / root.cols) * (root.tile-h + root.gap);
+        width: root.w;
+        height: root.tile-h;
+        border-radius: 2px;
+        background: Theme.surface;
     }
 }

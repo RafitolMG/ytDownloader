@@ -28,6 +28,11 @@ base64 = "0.22"
 arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }
 souvlaki = { version = "0.9", default-features = false, features = ["use_zbus"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+# live job progress; rustls and its verifier are the ones reqwest already uses
+tokio-tungstenite = { version = "0.28", default-features = false, features = ["connect", "rustls-tls-native-roots"] }
+rustls = { version = "0.23", default-features = false, features = ["std", "aws_lc_rs"] }
+rustls-platform-verifier = "0.7"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 
 [build-dependencies]
 slint-build = "1.19"
