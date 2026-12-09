@@ -17,6 +17,7 @@ import { useDebounced } from '@/shared/lib/useDebounced'
 import { useT } from '@/shared/i18n'
 import { Button, IconButton } from '@/shared/ui/Button'
 import { Cover } from '@/shared/ui/Cover'
+import { PlaylistArt } from '@/features/playlists/PlaylistArt'
 import { CardGrid, MediaCard } from '@/shared/ui/MediaCard'
 import { CardSkeletons, Chips, Notice, RowSkeletons, Section } from '@/shared/ui/Section'
 import { useToast } from '@/shared/ui/ToastProvider'
@@ -186,13 +187,16 @@ function PlaylistCard({ p }: { p: PlaylistSummary }) {
     <MediaCard
       inGrid
       art={
-        p.cover_url ? (
-          <Cover src={p.cover_url} size="md" />
-        ) : (
-          <div className="aspect-square rounded-sm cover-placeholder flex items-center justify-center text-ink-hi/80">
-            <ListMusic className="size-10" />
-          </div>
-        )
+        <PlaylistArt
+          cover={p.cover_url}
+          covers={p.cover_urls}
+          size="md"
+          fallback={
+            <div className="aspect-square rounded-sm cover-placeholder flex items-center justify-center text-ink-hi/80">
+              <ListMusic className="size-10" />
+            </div>
+          }
+        />
       }
       badge={p.visibility === 'private' && p.is_owner ? <Lock className="size-4 text-ink-hi drop-shadow" aria-label={t('common.private')} /> : undefined}
       title={p.name}

@@ -8,6 +8,7 @@ import { useOffline } from '@/features/offline/OfflineProvider'
 import { OfflineDownloadButton } from '@/features/offline/OfflineDownloadButton'
 import { offlineIndex } from '@/features/offline/offlineIndex'
 import { VisibilityPicker } from '@/features/playlists/CreatePlaylistSheet'
+import { PlaylistArt, collageCovers } from '@/features/playlists/PlaylistArt'
 import { CollectionActions } from '@/features/tracks/CollectionBody'
 import { useCollectionPlayback, useDurationText, usePlayFrom } from '@/features/tracks/play'
 import { VirtualTrackList } from '@/features/tracks/VirtualTrackList'
@@ -24,6 +25,7 @@ import { withGlyphs } from '@/shared/ui/InlineGlyphs'
 import { useToast } from '@/shared/ui/ToastProvider'
 
 const keyOf = (t: { video_id: string; codec: string; bitrate: string }) => `${t.video_id}/${t.codec}/${t.bitrate}`
+const localCover = (t: PlaylistTrackRow) => offlineIndex.getCover(t.video_id) ?? t.thumbnail_url
 const fold = (s: string | null | undefined) =>
   (s ?? '')
     .toLocaleLowerCase()
@@ -127,16 +129,19 @@ function Loaded({ playlist }: { playlist: PlaylistDetail }) {
   }
 
   const shareUrl = `${API_BASE || window.location.origin}/playlists/${id}`
-  const cover = playlist.cover_url ? (
-    <Cover src={playlist.cover_url} size="lg" eager />
-  ) : order.length >= 4 ? (
-    <CoverCollage urls={order.slice(0, 4).map((x) => offlineIndex.getCover(x.video_id) ?? x.thumbnail_url)} size="lg" />
-  ) : order[0] ? (
-    <Cover src={order[0].thumbnail_url} size="lg" eager />
-  ) : (
-    <div className="aspect-square rounded-md cover-placeholder flex items-center justify-center text-ink-hi/80">
-      <ListMusic className="size-16" />
-    </div>
+  const covers = useMemo(() => collageCovers(order, localCover), [order])
+  const cover = (
+    <PlaylistArt
+      cover={playlist.cover_url}
+      covers={covers}
+      size="lg"
+      eager
+      fallback={
+        <div className="aspect-square rounded-md cover-placeholder flex items-center justify-center text-ink-hi/80">
+          <ListMusic className="size-16" />
+        </div>
+      }
+    />
   )
 
   return (
@@ -427,7 +432,7 @@ function OfflinePlaylist({ name, tracks }: { name: string; tracks: PlaylistTrack
     <div>
       <EntityHeader
         accent="cool"
-        art={<CoverCollage urls={tracks.slice(0, 4).map((x) => offlineIndex.getCover(x.video_id) ?? x.thumbnail_url)} size="lg" />}
+        art={<CoverCollage urls={collageCovers(tracks, localCover)} size="lg" />}
         kicker={t('library.offline')}
         title={name}
         meta={[t('common.tracks', { n: tracks.length })]}

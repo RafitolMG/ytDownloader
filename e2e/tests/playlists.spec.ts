@@ -369,6 +369,40 @@ test.describe('a playlist page', () => {
   })
 })
 
+test.describe('playlist covers', () => {
+  const imgIds = (scope: Locator) =>
+    scope.locator('img').evaluateAll((els) => els.map((e) => (e as HTMLImageElement).src.match(/\/vi\/([^/]+)\//)?.[1] ?? ''))
+  const header = (page: Page) => main(page).locator('header')
+
+  test('a playlist without its own cover shows its songs, one per album @mobile', async ({ page }) => {
+    // Six songs from three albums: fewer than four distinct covers is one cover, never a repeat.
+    await page.goto('/library')
+    await expect.poll(() => imgIds(card(page, 'Late Night Drive'))).toEqual([lateNight.track_ids[0]])
+    await card(page, 'Late Night Drive').click()
+    await expect.poll(() => imgIds(header(page))).toEqual([lateNight.track_ids[0]])
+  })
+
+  test('four albums make a collage, the same in the library and on the playlist', async ({ page, request, apiURL }) => {
+    const byAlbum = new Map<string, string[]>()
+    for (const t of library) if (t.album) byAlbum.set(t.album, [...(byAlbum.get(t.album) ?? []), t.id])
+    const albums = [...byAlbum.values()].filter((ids) => ids.length > 1).slice(0, 5)
+    expect(albums.length).toBe(5)
+    // Two songs of the first album up front: the second must not take a tile.
+    const ids = [albums[0][0], albums[0][1], ...albums.slice(1).map((a) => a[0])]
+    const { id } = await (await request.post(`${apiURL}/api/playlists`, { data: { name: 'Four Albums' } })).json()
+    await request.post(`${apiURL}/api/playlists/${id}/tracks/bulk`, {
+      data: { tracks: ids.map((video_id) => ({ video_id, codec: 'mp3', bitrate: '320' })) },
+    })
+    const expected = [albums[0][0], albums[1][0], albums[2][0], albums[3][0]]
+
+    await page.goto('/library')
+    await expect.poll(() => imgIds(card(page, 'Four Albums'))).toEqual(expected)
+    await expect.poll(() => imgIds(sidebar(page).getByRole('link', { name: /^Four Albums/ }))).toEqual(expected)
+    await card(page, 'Four Albums').click()
+    await expect.poll(() => imgIds(header(page))).toEqual(expected)
+  })
+})
+
 test.describe('export and import', () => {
   async function exportLateNight(page: Page, outPath: string) {
     await openPlaylist(page, 'Late Night Drive')

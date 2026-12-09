@@ -9,6 +9,7 @@ import { explorePath, exploreTitle } from '@/features/explore/lib'
 import { useExternalDownload } from '@/features/catalog/useExternalDownload'
 import { useT } from '@/shared/i18n'
 import { Cover, CoverCollage } from '@/shared/ui/Cover'
+import { PlaylistArt } from '@/features/playlists/PlaylistArt'
 import { MediaCard } from '@/shared/ui/MediaCard'
 import { openTrackMenu } from './TrackMenu'
 import { useArtistImage } from './artistImages'
@@ -160,12 +161,15 @@ export function ArtistCard({ name, subtitle, inGrid }: { name: string; subtitle?
 export function QuickTile({
   label,
   art,
+  covers,
   to,
   liked,
   onPlay,
 }: {
   label: string
   art?: string | null
+  /** Collage covers, used when there's no `art`. */
+  covers?: readonly string[]
   to: string
   liked?: boolean
   onPlay?: () => void
@@ -179,12 +183,18 @@ export function QuickTile({
           <span className="liked-tile size-12 sm:size-14 shrink-0 inline-flex items-center justify-center">
             <Heart className="size-5 fill-current" />
           </span>
-        ) : art ? (
-          <Cover src={art} size="sm" className="size-12 sm:size-14 shrink-0 !rounded-none" />
         ) : (
-          <span className="size-12 sm:size-14 shrink-0 cover-placeholder inline-flex items-center justify-center text-ink-hi/80">
-            <ListMusic className="size-5" />
-          </span>
+          <PlaylistArt
+            cover={art}
+            covers={covers}
+            size="sm"
+            className="size-12 sm:size-14 shrink-0 !rounded-none"
+            fallback={
+              <span className="size-12 sm:size-14 shrink-0 cover-placeholder inline-flex items-center justify-center text-ink-hi/80">
+                <ListMusic className="size-5" />
+              </span>
+            }
+          />
         )}
         <span className="min-w-0 flex-1 line-clamp-2 break-words pr-2 text-[13px] leading-tight sm:text-sm font-bold text-ink-hi">{label}</span>
       </button>

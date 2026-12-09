@@ -16,7 +16,7 @@ import time
 import unicodedata
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
-from typing import Any, Iterator
+from typing import Any, Iterable, Iterator
 
 # ── Paths ─────────────────────────────────────────────────────────────────────
 
@@ -1417,7 +1417,66 @@ def list_playlists(
         """,
         tuple(params),
     ).fetchall()
-    return [dict(r) for r in rows]
+    items = [dict(r) for r in rows]
+    collages = _playlist_collages(conn, [it["id"] for it in items])
+    for it in items:
+        it["cover_urls"] = collages.get(it["id"], [])
+    return items
+
+
+COLLAGE_SIZE = 4
+# Only the head of a playlist is scanned: one that opens with 50 tracks of the
+# same album shows that album alone, like the detail page does.
+_COLLAGE_SCAN = 50
+
+
+def collage_covers(tracks: Iterable[dict[str, Any]], limit: int = COLLAGE_SIZE) -> list[str]:
+    """First `limit` covers of distinct albums, in playlist order. Tracks of one
+    album carry different thumbnail urls (one per video), so the album title is
+    the key; a track without one counts as its own album. The frontend's
+    `collageCovers` applies the same rule to the detail page."""
+    seen: set[str] = set()
+    out: list[str] = []
+    for t in tracks:
+        url = t.get("thumbnail_url")
+        if not url:
+            continue
+        album = (t.get("album") or "").strip().lower()
+        key = f"album:{album}" if album else f"url:{url}"
+        if key in seen or f"url:{url}" in seen:
+            continue
+        seen.update((key, f"url:{url}"))
+        out.append(url)
+        if len(out) == limit:
+            break
+    return out
+
+
+def _playlist_collages(conn: sqlite3.Connection, playlist_ids: list[str]) -> dict[str, list[str]]:
+    if not playlist_ids:
+        return {}
+    marks = ",".join("?" * len(playlist_ids))
+    rows = conn.execute(
+        f"""
+        SELECT playlist_id, album, thumbnail_url FROM (
+            SELECT pt.playlist_id, t.album, t.thumbnail_url,
+                   ROW_NUMBER() OVER (PARTITION BY pt.playlist_id ORDER BY pt.position) AS rn
+              FROM playlist_tracks pt
+              JOIN tracks t
+                ON t.video_id = pt.video_id
+               AND t.codec    = pt.codec
+               AND t.bitrate  = pt.bitrate
+             WHERE pt.playlist_id IN ({marks})
+        )
+         WHERE rn <= ?
+         ORDER BY playlist_id, rn
+        """,
+        (*playlist_ids, _COLLAGE_SCAN),
+    ).fetchall()
+    by_playlist: dict[str, list[dict[str, Any]]] = {}
+    for r in rows:
+        by_playlist.setdefault(r["playlist_id"], []).append(dict(r))
+    return {pid: collage_covers(tracks) for pid, tracks in by_playlist.items()}
 
 
 def list_playlist_tracks(playlist_id: str) -> list[dict[str, Any]]:

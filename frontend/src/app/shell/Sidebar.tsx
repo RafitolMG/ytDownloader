@@ -6,7 +6,7 @@ import { api } from '@/shared/api/client'
 import { countActive, useJobs } from '@/shared/api/useJobs'
 import { useT } from '@/shared/i18n'
 import { useOnlineStatus } from '@/shared/lib/useOnlineStatus'
-import { Cover } from '@/shared/ui/Cover'
+import { PlaylistArt } from '@/features/playlists/PlaylistArt'
 import { playlistPath } from '@/features/tracks/links'
 import { ProfileButton } from './ProfileMenu'
 
@@ -104,13 +104,17 @@ export function Sidebar() {
         </NavLink>
         {mine.map((p) => (
           <NavLink key={p.id} to={playlistPath(p.id)} className={({ isActive }) => item(isActive)} title={p.name}>
-            {p.cover_url ? (
-              <Cover src={p.cover_url} size="sm" className="size-9 lg:size-8 shrink-0" />
-            ) : (
-              <span className="size-9 lg:size-8 shrink-0 rounded-sm cover-placeholder inline-flex items-center justify-center text-ink-hi/80">
-                <ListMusic className="size-4" />
-              </span>
-            )}
+            <PlaylistArt
+              cover={p.cover_url}
+              covers={p.cover_urls}
+              size="sm"
+              className="size-9 lg:size-8 shrink-0"
+              fallback={
+                <span className="size-9 lg:size-8 shrink-0 rounded-sm cover-placeholder inline-flex items-center justify-center text-ink-hi/80">
+                  <ListMusic className="size-4" />
+                </span>
+              }
+            />
             <span className="side-label min-w-0">
               <span className="block truncate">{p.name}</span>
               <span className="block text-xs text-ink-lo font-normal">{t('common.tracks', { n: p.track_count })}</span>
