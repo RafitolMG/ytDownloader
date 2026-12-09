@@ -17,6 +17,11 @@ pub struct CollState {
     /// Downloaded songs in their own order, and those still on YouTube Music.
     pub tracks: Vec<Track>,
     pub remote: Vec<Track>,
+    /// What "download the rest" fetches, and its label when not the usual.
+    pub rest: Vec<Track>,
+    pub rest_label: Option<String>,
+    /// What the big play key plays, when it isn't the rows (an album).
+    pub queue: Option<Vec<Track>>,
     /// What's on screen after the filter and the sort.
     pub shown: Vec<Track>,
     pub filter: String,
@@ -80,6 +85,8 @@ impl App {
         });
         on!(on_download_rest, |app| app.coll_download_rest());
         on!(on_more, |app, x, y| app.playlist_menu(x, y));
+        on!(on_artist, |app, name| app.go("artist", &name));
+        on!(on_retry, |app| app.reload_page());
         let weak = Rc::downgrade(self);
         ui.global::<Rows>().on_window(move |list, first| {
             if let Some(app) = weak.upgrade() {
@@ -89,7 +96,7 @@ impl App {
     }
 
     /// Start a fresh collection page: clears the last one's rows.
-    fn coll_begin(self: &Rc<Self>, route: &Route) -> u64 {
+    pub fn coll_begin(self: &Rc<Self>, route: &Route) -> u64 {
         let gen = {
             let mut c = self.coll.borrow_mut();
             let gen = c.gen + 1;
@@ -120,10 +127,21 @@ impl App {
         g.set_empty_liked(false);
         g.set_numbered(true);
         g.set_art(CardItem::default());
+        g.set_artists(ModelRc::default());
+        g.set_meta_cool(SharedString::default());
+        g.set_warn(SharedString::default());
+        g.set_note(SharedString::default());
+        g.set_remote_title(SharedString::default());
+        g.set_remote_note(SharedString::default());
+        g.set_reordering(false);
+        g.set_remote_numbered(true);
+        g.set_rest_done(false);
+        g.set_preview(false);
+        g.set_can_play(false);
         gen
     }
 
-    fn coll_current(&self, gen: u64) -> bool {
+    pub fn coll_current(&self, gen: u64) -> bool {
         self.coll.borrow().gen == gen
     }
 
@@ -196,7 +214,11 @@ impl App {
     fn coll_play(self: &Rc<Self>, shuffle: bool) {
         let (mut tracks, label, from) = {
             let c = self.coll.borrow();
-            let t = if c.shown.is_empty() { c.remote.clone() } else { c.shown.clone() };
+            let t = match &c.queue {
+                Some(q) => q.clone(),
+                None if c.shown.is_empty() => c.remote.clone(),
+                None => c.shown.clone(),
+            };
             (t, c.label.clone(), c.route.clone())
         };
         if tracks.is_empty() {
@@ -210,9 +232,13 @@ impl App {
     }
 
     fn coll_download_rest(self: &Rc<Self>) {
-        let rest: Vec<Track> = self.coll.borrow().remote.clone();
+        let rest: Vec<Track> = self.coll.borrow().rest.clone();
+        let n = rest.iter().filter(|t| matches!(self.download_state(&t.video_id), 0 | 3)).count();
         for t in rest.iter().filter(|t| self.download_state(&t.video_id) == 0 || self.download_state(&t.video_id) == 3) {
             self.download_track(t);
+        }
+        if n > 0 {
+            self.toast(&self.tp("entity.queuedCount", &[("n", &n.to_string())]));
         }
         self.coll_rest_text();
     }
@@ -221,42 +247,59 @@ impl App {
     pub fn coll_rest_text(&self) {
         let ui = self.ui();
         let g = ui.global::<Coll>();
-        let rest = self.coll.borrow().remote.clone();
+        let (rest, label) = {
+            let c = self.coll.borrow();
+            (c.rest.clone(), c.rest_label.clone())
+        };
         let n = rest.len();
         let done = rest.iter().filter(|t| self.download_state(&t.video_id) == 2).count();
+        let failed = rest.iter().filter(|t| self.download_state(&t.video_id) == 3).count();
         let running = rest.iter().filter(|t| self.download_state(&t.video_id) == 1).count();
+        let all_done = n > 0 && done + failed >= n && running == 0 && failed == 0;
         g.set_rest(n as i32);
         g.set_rest_busy(running > 0);
-        let text = if n > 0 && done == n {
+        g.set_rest_done(all_done);
+        let text = if all_done {
             self.t("entity.allDownloaded")
         } else if running > 0 {
             self.tp("entity.downloadingCount", &[("done", &done.to_string()), ("n", &n.to_string())])
         } else {
-            self.tp("entity.downloadAll", &[("n", &n.to_string())])
+            label.unwrap_or_else(|| self.tp("entity.downloadAll", &[("n", &n.to_string())]))
         };
         g.set_rest_text(text.into());
     }
 
-    fn coll_remote(&self, remote: Vec<Track>, title: String, note: String) {
-        let items: Vec<TrackItem> = remote
+    /// Rows for songs, with the download state of the ones not here yet.
+    pub fn coll_items(&self, tracks: &[Track], show_album: bool) -> Vec<TrackItem> {
+        tracks
             .iter()
             .map(|t| {
-                let mut it = self.track_item(t, false);
-                let st = self.downloads.borrow().by_video.get(&t.video_id).cloned();
-                if let Some(d) = st {
-                    it.dl = d.phase;
-                    it.pct = d.pct;
-                    it.dl_error = d.error.into();
+                let mut it = self.track_item(t, show_album);
+                if !t.playable() {
+                    let st = self.downloads.borrow().by_video.get(&t.video_id).cloned();
+                    if let Some(d) = st {
+                        it.dl = d.phase;
+                        it.pct = d.pct;
+                        it.dl_error = d.error.into();
+                    }
                 }
                 it
             })
-            .collect();
+            .collect()
+    }
+
+    pub fn coll_remote(&self, remote: Vec<Track>, title: String, note: String) {
+        let items = self.coll_items(&remote, false);
         let (label, from) = {
             let c = self.coll.borrow();
             (c.label.clone(), c.route.clone())
         };
         let model = self.set_rows(REMOTE, remote.clone(), items, label, from);
-        self.coll.borrow_mut().remote = remote;
+        {
+            let mut c = self.coll.borrow_mut();
+            c.rest = remote.clone();
+            c.remote = remote;
+        }
         let ui = self.ui();
         let g = ui.global::<Coll>();
         g.set_remote_list(REMOTE.into());
@@ -322,7 +365,7 @@ impl App {
         self.coll_render();
     }
 
-    fn coll_failed(self: &Rc<Self>, e: &api::ApiError) {
+    pub fn coll_failed(self: &Rc<Self>, e: &api::ApiError) {
         let ui = self.ui();
         let g = ui.global::<Coll>();
         g.set_loading(false);

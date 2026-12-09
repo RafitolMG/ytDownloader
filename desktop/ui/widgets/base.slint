@@ -124,7 +124,7 @@ export component Button inherits Rectangle {
         : Theme.cool.with-alpha(0.05);
     drop-shadow-blur: look == Variant.primary ? 18px : 0px;
     drop-shadow-offset-y: 6px;
-    drop-shadow-color: Theme.hot.with-alpha(0.35);
+    drop-shadow-color: look == Variant.primary ? Theme.hot.with-alpha(0.35) : transparent;
     opacity: !enabled && !busy && !unlit ? 0.4 : unlit || busy ? 0.8 : 1;
     preferred-width: row.preferred-width;
     min-width: row.min-width;
@@ -142,7 +142,7 @@ export component Button inherits Rectangle {
         }
         if root.text != "": Text {
             text: root.text.to-uppercase(); color: root.fg; font-family: Theme.pixel; vertical-alignment: center;
-            font-size: size == "sm" ? 15px : size == "lg" ? 23px : 20px;
+            font-size: size == "sm" ? 15px : size == "lg" ? 18px : 16px;
             letter-spacing: 0.1 * self.font-size;
         }
     }

@@ -2,7 +2,7 @@ import { Theme } from "../theme.slint";
 import { T } from "../i18n.slint";
 import { Icons } from "../icons.slint";
 import { Player, TrackItem, CardItem, Nav } from "../state.slint";
-import { Button, Variant, IconButton, PlayFab, Chip } from "../widgets/base.slint";
+import { Button, Variant, IconButton, PlayFab, Chip, Icon } from "../widgets/base.slint";
 import { Page } from "../widgets/page.slint";
 import { Section, Notice, RowSkeletons } from "../widgets/cards.slint";
 import { TrackRow } from "../widgets/tracks.slint";
@@ -19,6 +19,14 @@ export global Coll {
     in property <string> title;
     in property <string> description;
     in property <[string]> meta;
+    in property <[string]> artists;
+    in property <string> meta-cool;
+    callback artist(string);
+    // a heads-up above the list (album: another edition), with a retry
+    in property <string> warn;
+    callback retry();
+    // a quiet line above the list (album: still looking it up)
+    in property <string> note;
     // the downloaded songs (a window of them: see TrackRows)
     in property <string> list;
     in property <[TrackItem]> rows;
@@ -39,8 +47,10 @@ export global Coll {
     in property <[TrackItem]> remote-rows;
     in property <string> remote-title;
     in property <string> remote-note;
+    in property <bool> remote-numbered: true;
     in property <int> rest;
     in property <bool> rest-busy;
+    in property <bool> rest-done;
     in property <string> rest-text;
     in property <string> empty-title;
     in property <string> empty-hint;
@@ -68,6 +78,9 @@ export component CollectionPage inherits Page {
         title: Coll.title;
         description: Coll.description;
         meta: Coll.meta;
+        links: Coll.artists;
+        meta-cool: Coll.meta-cool;
+        link(name) => { Coll.artist(name); }
         if Coll.reordering: Button {
             variant: Variant.primary; icon: Icons.check; text: T.tr("common.done");
             clicked => { Coll.done-reorder(); }
@@ -87,7 +100,8 @@ export component CollectionPage inherits Page {
             clicked => { Coll.radio(); }
         }
         if Coll.rest > 0: Button {
-            variant: Variant.cool; icon: Icons.cloud-download; busy: Coll.rest-busy;
+            variant: Variant.cool; icon: Coll.rest-done ? Icons.check : Icons.cloud-download; busy: Coll.rest-busy;
+            enabled: !Coll.rest-done && !Coll.rest-busy;
             text: Coll.rest-text;
             clicked => { Coll.download-rest(); }
         }
@@ -97,6 +111,22 @@ export component CollectionPage inherits Page {
         }
     }
 
+    if Coll.note != "": Text { text: Coll.note; font-size: 14px; color: Theme.ink-lo; height: 32px; vertical-alignment: top; }
+    if Coll.warn != "": Rectangle {
+        height: warn-row.preferred-height + 16px;
+        border-radius: 6px;
+        border-width: 1px;
+        border-color: Theme.sun.with-alpha(0.3);
+        background: Theme.sun.with-alpha(0.05);
+        warn-row := HorizontalLayout {
+            padding: 10px; padding-left: 12px; padding-right: 12px;
+            spacing: 12px;
+            Icon { y: (parent.height - 20px) / 2; source: Icons.triangle-alert; size: 20px; tint: Theme.sun; }
+            Text { text: Coll.warn; font-size: 14px; color: Theme.ink-mid; wrap: word-wrap; vertical-alignment: center; horizontal-stretch: 1; }
+            Button { size: "sm"; icon: Icons.rotate-ccw; text: T.tr("common.retry"); clicked => { Coll.retry(); } }
+        }
+    }
+    if Coll.warn != "": Rectangle { height: 16px; }
     if Coll.loading: RowSkeletons { count: 8; }
     if !Coll.loading && Coll.error != "": Notice { error: true; icon: Icons.triangle-alert; title: Coll.error; }
 
@@ -134,7 +164,7 @@ export component CollectionPage inherits Page {
         note: Coll.remote-note;
         padding-top: Coll.count > 0 ? 32px : 0px;
         for r[i] in Coll.remote-rows: TrackRow {
-            item: r; list: Coll.remote-list; index: i; number: Coll.count + i + 1;
+            item: r; list: Coll.remote-list; index: i; number: Coll.remote-numbered ? Coll.count + i + 1 : 0;
         }
     }
 

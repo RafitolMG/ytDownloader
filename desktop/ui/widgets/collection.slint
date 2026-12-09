@@ -15,6 +15,11 @@ export component EntityHeader inherits Rectangle {
     in property <string> title;
     in property <string> description;
     in property <[string]> meta;
+    // names before the meta line that lead somewhere (an album's artists)
+    in property <[string]> links;
+    callback link(string);
+    // a last meta item in cyan (an album: "2 not downloaded")
+    in property <string> meta-cool;
     in property <string> accent: "violet";
     // spills over the page padding, like the web's negative margins
     in property <length> bleed;
@@ -51,15 +56,25 @@ export component EntityHeader inherits Rectangle {
                     main := Text { width: parent.width; text: root.title; font-size: root.title-size; font-weight: 800; letter-spacing: -0.02 * root.title-size; color: Theme.ink-hi; wrap: word-wrap; overflow: elide; max-height: 3.3 * root.title-size; }
                 }
                 if root.description != "": Text { text: root.description; font-size: 14px; color: Theme.ink-mid; wrap: word-wrap; overflow: elide; max-height: 40px; }
-                if root.meta.length > 0: HorizontalLayout {
+                if root.meta.length > 0 || root.links.length > 0 || root.meta-cool != "": HorizontalLayout {
                     padding-top: 8px;
                     spacing: 6px;
                     alignment: start;
+                    for l[i] in root.links: HorizontalLayout {
+                        if i > 0: Text { text: ","; font-size: 14px; color: Theme.ink-hi; }
+                        Text {
+                            text: l; font-size: 14px; font-weight: 600; color: Theme.ink-hi;
+                            Rectangle { y: parent.height - 2px; height: 1px; background: link-touch.has-hover ? Theme.ink-hi : transparent; }
+                            link-touch := TouchArea { mouse-cursor: pointer; clicked => { root.link(l); } }
+                        }
+                    }
                     for m[i] in root.meta: HorizontalLayout {
                         spacing: 6px;
-                        if i > 0: Text { text: "·"; font-size: 14px; color: Theme.ink-lo; }
+                        if i > 0 || root.links.length > 0: Text { text: "·"; font-size: 14px; color: Theme.ink-lo; }
                         Text { text: m; font-size: 14px; color: Theme.ink-mid; }
                     }
+                    if root.meta-cool != "": Text { text: "·"; font-size: 14px; color: Theme.ink-lo; }
+                    if root.meta-cool != "": Text { text: root.meta-cool; font-size: 14px; color: Theme.cool; }
                 }
             }
         }

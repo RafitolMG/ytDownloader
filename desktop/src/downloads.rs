@@ -41,6 +41,7 @@ impl App {
     fn set_dl(&self, video_id: &str, d: Dl) {
         self.refresh_download(video_id, d.phase, d.pct, &d.error);
         self.downloads.borrow_mut().by_video.insert(video_id.to_string(), d);
+        self.coll_rest_text();
     }
 
     /// Download (and own) a song that's only on YouTube Music.

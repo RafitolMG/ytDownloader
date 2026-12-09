@@ -109,8 +109,8 @@ export component AppWindow inherits Window {
                 Rectangle {
                     vertical-stretch: 1;
                     if Nav.page == "home": HomePage { }
-                    if Nav.page == "liked" || Nav.page == "playlist": CollectionPage { }
-                    if Nav.page != "home" && Nav.page != "liked" && Nav.page != "playlist": Text { text: Nav.page + " " + Nav.arg; color: Theme.ink-mid; font-family: Theme.pixel; font-size: 32px; }
+                    if Nav.page == "liked" || Nav.page == "playlist" || Nav.page == "album": CollectionPage { }
+                    if Nav.page != "home" && Nav.page != "liked" && Nav.page != "playlist" && Nav.page != "album": Text { text: Nav.page + " " + Nav.arg; color: Theme.ink-mid; font-family: Theme.pixel; font-size: 32px; }
                 }
             }
         }

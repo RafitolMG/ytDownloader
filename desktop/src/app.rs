@@ -460,6 +460,7 @@ impl App {
             "home" => self.load_home(false, false),
             "liked" => self.load_liked(route),
             "playlist" => self.load_playlist(route),
+            "album" => self.load_album(route),
             _ => {}
         }
     }
@@ -468,7 +469,7 @@ impl App {
     pub fn reload_page(self: &Rc<Self>) {
         let route = self.current();
         match route.page.as_str() {
-            "liked" | "playlist" => self.load_page(&route),
+            "liked" | "playlist" | "album" => self.load_page(&route),
             "home" => self.load_home(false, false),
             _ => {}
         }
@@ -548,11 +549,27 @@ impl App {
         self.play_tracks(tracks, 0, label, Some(Route { page: "mix".into(), arg: m.id.clone() }));
     }
 
+    /// A row clicked: a song that's here plays along with the others here
+    /// in the list; one still on YouTube Music is previewed on its own.
     pub fn play_list(self: &Rc<Self>, list: &str, i: usize) {
         let found = self.lists.borrow().get(list).map(|l| (l.tracks.clone(), l.label.clone(), l.from.clone()));
-        if let Some((tracks, label, from)) = found {
-            self.play_tracks(tracks, i, label, from);
+        let Some((tracks, label, from)) = found else { return };
+        let Some(t) = tracks.get(i).map(crate::lists::resolved) else { return };
+        if !t.playable() {
+            return self.play_tracks(vec![t], 0, label, from);
         }
+        let mut at = 0;
+        let mut queue = Vec::with_capacity(tracks.len());
+        for (j, x) in tracks.iter().enumerate() {
+            let x = crate::lists::resolved(x);
+            if x.playable() {
+                if j == i {
+                    at = queue.len();
+                }
+                queue.push(x);
+            }
+        }
+        self.play_tracks(queue, at, label, from);
     }
 
     pub fn toggle_like(self: &Rc<Self>, t: &Track) {
