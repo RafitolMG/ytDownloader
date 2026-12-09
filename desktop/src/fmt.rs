@@ -145,6 +145,8 @@ pub fn relative(lang: &str, iso: &str) -> String {
         (0, 0) => return if en { "now".into() } else { "ahora".into() },
         (3, -1) => return if en { "yesterday".into() } else { "ayer".into() },
         (3, 1) => return if en { "tomorrow".into() } else { "mañana".into() },
+        (3, -2) if !en => return "anteayer".into(),
+        (3, 2) if !en => return "pasado mañana".into(),
         (4, -1) => return if en { "last month".into() } else { "el mes pasado".into() },
         (5, -1) => return if en { "last year".into() } else { "el año pasado".into() },
         _ => {}

@@ -90,13 +90,13 @@ Screens of `frontend/src/pages` and the shell; tick when the native one matches.
 - [ ] Shell (sidebar, rail, bottom bar, profile menu, shortcuts)
 - [x] Player bar, now playing (with its ⋯ menu), queue, sleep timer, media keys
 - [x] Home
-- [ ] Search + link panel
+- [x] Search + link panel
 - [x] Library
-- [ ] Downloads
+- [x] Downloads
 - [x] Playlist detail, Liked songs (edit, cover, reorder, export, delete, undo remove)
 - [x] Album, Artist, Mix, Radio
 - [x] Track menu, add to playlist, new playlist
-- [ ] Explore
+- [x] Explore
 - [x] Explore playlist
 - [ ] Import
 - [ ] Stats

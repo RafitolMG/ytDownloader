@@ -277,6 +277,8 @@ impl App {
             "capfile" => self.ui().global::<Cap>().invoke_set_target("file".into()),
             "capvideo" => self.ui().global::<Cap>().invoke_pick_video(arg.parse::<i32>().unwrap_or(0)),
             "capstart" => self.ui().global::<Cap>().invoke_start(),
+            "go" => self.go(arg, ""),
+            "dlcancel" => self.ui().global::<Dls>().invoke_cancel(arg.parse::<i32>().unwrap_or(0)),
             _ => {}
         }
     }

@@ -7,9 +7,24 @@ use crate::model::{Job, Track};
 use crate::*;
 use serde::Deserialize;
 use serde_json::json;
+use futures_util::StreamExt;
+use serde_json::Value;
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
+
+/// TLS for the progress socket, with the provider and verifier reqwest uses.
+fn tls() -> Option<Arc<rustls::ClientConfig>> {
+    use rustls_platform_verifier::BuilderVerifierExt;
+    let cfg = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
+        .with_safe_default_protocol_versions()
+        .ok()?
+        .with_platform_verifier()
+        .ok()?
+        .with_no_client_auth();
+    Some(Arc::new(cfg))
+}
 
 #[derive(Clone, Default)]
 pub struct Dl {
@@ -34,6 +49,36 @@ struct JobsResponse {
 }
 
 impl App {
+    /// A job's live events from /ws/progress, as JSON, until it closes.
+    /// Abort the handle to hang up.
+    pub fn job_socket(&self, id: &str) -> (tokio::task::JoinHandle<()>, tokio::sync::mpsc::UnboundedReceiver<Value>) {
+        let api = self.api();
+        let mut ws = api.base.clone();
+        let _ = ws.set_scheme(if api.base.scheme() == "https" { "wss" } else { "ws" });
+        ws.set_path(&format!("/ws/progress/{id}"));
+        let cookie = api.session().map(|s| format!("{}={s}", api::SESSION_COOKIE));
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<Value>();
+        let task = rt().spawn(async move {
+            use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+            let Ok(mut req) = ws.as_str().into_client_request() else { return };
+            if let Some(c) = cookie.and_then(|c| c.parse().ok()) {
+                req.headers_mut().insert("Cookie", c);
+            }
+            let connector = tls().map(tokio_tungstenite::Connector::Rustls);
+            let Ok((mut stream, _)) = tokio_tungstenite::connect_async_tls_with_config(req, None, false, connector).await else { return };
+            while let Some(Ok(msg)) = stream.next().await {
+                if let tokio_tungstenite::tungstenite::Message::Text(t) = msg {
+                    if let Ok(v) = serde_json::from_str::<Value>(&t) {
+                        if tx.send(v).is_err() {
+                            break;
+                        }
+                    }
+                }
+            }
+        });
+        (task, rx)
+    }
+
     pub fn download_state(&self, video_id: &str) -> i32 {
         self.downloads.borrow().by_video.get(video_id).map(|d| d.phase).unwrap_or(0)
     }
@@ -97,6 +142,7 @@ impl App {
         self.fetch(async move { api.get::<JobsResponse>("/api/jobs").await }, |app, r| {
             app.downloads.borrow_mut().polling = false;
             let Ok(r) = r else { return };
+            app.jobs_feed(&r.jobs);
             let active = r.jobs.iter().filter(|j| j.active()).count();
             app.ui().global::<Lists>().set_active_jobs(active as i32);
             let tracked: Vec<(String, Dl)> = app.downloads.borrow().by_video.iter().filter(|(_, d)| d.phase == 1 && !d.job.is_empty()).map(|(k, d)| (k.clone(), d.clone())).collect();

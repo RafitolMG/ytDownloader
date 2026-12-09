@@ -5,12 +5,10 @@
 use crate::app::App;
 use crate::model::Track;
 use crate::*;
-use futures_util::StreamExt;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use std::rc::Rc;
-use std::sync::Arc;
 
 /// What a file can be as audio (and a playlist's ZIP quality).
 const FILE_AUDIO: [(&str, &str); 4] = [("mp3-320", "MP3 · 320"), ("mp3-192", "MP3 · 192"), ("m4a", "M4A"), ("flac", "FLAC")];
@@ -88,18 +86,6 @@ fn video_id_of(u: &str) -> Option<String> {
 fn chip_rows(chips: Vec<FormatChip>) -> ModelRc<ChipRow> {
     let rows: Vec<ChipRow> = chips.chunks(CHIPS_PER_ROW).map(|c| ChipRow { chips: ModelRc::new(VecModel::from(c.to_vec())) }).collect();
     ModelRc::new(VecModel::from(rows))
-}
-
-/// TLS for the socket, with the same provider and verifier reqwest uses.
-fn tls() -> Option<Arc<rustls::ClientConfig>> {
-    use rustls_platform_verifier::BuilderVerifierExt;
-    let cfg = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
-        .with_safe_default_protocol_versions()
-        .ok()?
-        .with_platform_verifier()
-        .ok()?
-        .with_no_client_auth();
-    Some(Arc::new(cfg))
 }
 
 impl App {
@@ -419,30 +405,7 @@ impl App {
 
     /// Follow a job over /ws/progress: events come back here as JSON.
     fn cap_follow(self: &Rc<Self>, id: &str, gen: u64) {
-        let api = self.api();
-        let mut ws = api.base.clone();
-        let _ = ws.set_scheme(if api.base.scheme() == "https" { "wss" } else { "ws" });
-        ws.set_path(&format!("/ws/progress/{id}"));
-        let cookie = api.session().map(|s| format!("{}={s}", api::SESSION_COOKIE));
-        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Value>();
-        let task = rt().spawn(async move {
-            use tokio_tungstenite::tungstenite::client::IntoClientRequest;
-            let Ok(mut req) = ws.as_str().into_client_request() else { return };
-            if let Some(c) = cookie.and_then(|c| c.parse().ok()) {
-                req.headers_mut().insert("Cookie", c);
-            }
-            let connector = tls().map(tokio_tungstenite::Connector::Rustls);
-            let Ok((mut stream, _)) = tokio_tungstenite::connect_async_tls_with_config(req, None, false, connector).await else { return };
-            while let Some(Ok(msg)) = stream.next().await {
-                if let tokio_tungstenite::tungstenite::Message::Text(t) = msg {
-                    if let Ok(v) = serde_json::from_str::<Value>(&t) {
-                        if tx.send(v).is_err() {
-                            break;
-                        }
-                    }
-                }
-            }
-        });
+        let (task, mut rx) = self.job_socket(id);
         self.cap.borrow_mut().socket = Some(task);
         let weak = Rc::downgrade(self);
         let _ = slint::spawn_local(async move {
