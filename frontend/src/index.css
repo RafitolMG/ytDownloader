@@ -1,6 +1,9 @@
 @import "tailwindcss";
 @import "./fonts.css";
 
+/* A phone held sideways: wide enough for the rail, but little height. */
+@custom-variant short (@media (min-width: 768px) and (max-height: 520px));
+
 /* ============================================================
    ytDownloader · Design tokens (Tailwind v4 @theme)
    Vaporwave / Outrun 1989. Dark-native only.
@@ -123,6 +126,11 @@ body.player-active {
 @media (min-width: 768px) {
   body.player-active {
     --player-h: 5.75rem;
+  }
+}
+@media (min-width: 768px) and (max-height: 520px) {
+  body.player-active {
+    --player-h: 4.25rem;
   }
 }
 .pb-bottombars {
