@@ -7,7 +7,6 @@ import { useT } from '@/shared/i18n'
 import { Button } from '@/shared/ui/Button'
 import { Popover, Sheet, useIsDesktop } from '@/shared/ui/Overlay'
 import { countActive, useJobs } from '@/shared/api/useJobs'
-import { desktopApp } from '@/shared/lib/desktop'
 import { openShortcuts } from './Shortcuts'
 
 export function Avatar({ name, className = '' }: { name: string; className?: string }) {
@@ -119,8 +118,8 @@ function ProfileMenu({ anchor, onClose }: { anchor: DOMRect; onClose: () => void
         )}
         <MenuLink icon={<ChartColumn className={icon} />} label={t('nav.stats')} to="/stats" onGo={go('/stats')} />
         <MenuLink icon={<FileUp className={icon} />} label={t('nav.import')} to="/import" onGo={go('/import')} />
-        {/* Offered only in a browser: the apps are already installed. */}
-        {!desktopApp && !Capacitor.isNativePlatform() && (
+        {/* Not inside the Android app: it's already installed. */}
+        {!Capacitor.isNativePlatform() && (
           <MenuLink icon={<MonitorDown className={icon} />} label={t('nav.desktopApp')} to="/app" onGo={go('/app')} />
         )}
         <MenuLink icon={<Settings className={icon} />} label={t('nav.settings')} to="/settings" onGo={go('/settings')} />

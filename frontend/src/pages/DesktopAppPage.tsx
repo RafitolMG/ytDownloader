@@ -1,6 +1,5 @@
 import { Download } from 'lucide-react'
 import { useT, type MsgKey } from '@/shared/i18n'
-import { desktopApp } from '@/shared/lib/desktop'
 import { buttonClass } from '@/shared/ui/Button'
 
 type Platform = 'windows' | 'macos' | 'linux'
@@ -42,10 +41,8 @@ export default function DesktopAppPage() {
   return (
     <div className="max-w-2xl">
       <h1 className="page-title mb-3 text-3xl sm:text-4xl">{t('desktopApp.title')}</h1>
-      <p className="mb-6 leading-relaxed text-ink-mid">
-        {desktopApp ? t('desktopApp.running', { version: desktopApp.version }) : t('desktopApp.lead')}
-      </p>
-      {!mine && !desktopApp && <p className="-mt-3 mb-6 text-sm leading-relaxed text-ink-lo">{t('desktopApp.fromComputer')}</p>}
+      <p className="mb-6 leading-relaxed text-ink-mid">{t('desktopApp.lead')}</p>
+      {!mine && <p className="-mt-3 mb-6 text-sm leading-relaxed text-ink-lo">{t('desktopApp.fromComputer')}</p>}
 
       {order.map((p) => {
         const build = BUILDS[p]

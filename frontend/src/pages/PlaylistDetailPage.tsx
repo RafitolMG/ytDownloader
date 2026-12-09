@@ -13,7 +13,7 @@ import { prepareCover } from '@/features/playlists/prepareCover'
 import { CollectionActions } from '@/features/tracks/CollectionBody'
 import { useCollectionPlayback, useDurationText, usePlayFrom } from '@/features/tracks/play'
 import { VirtualTrackList } from '@/features/tracks/VirtualTrackList'
-import { saveTextToDevice } from '@/shared/lib/fileSaver'
+import { SAVE_LOCATION, saveTextToDevice, savesNatively } from '@/shared/lib/fileSaver'
 import { playlistRowToLibrary } from '@/shared/lib/libraryItem'
 import { useDebounced } from '@/shared/lib/useDebounced'
 import { useT } from '@/shared/i18n'
@@ -486,8 +486,8 @@ function exportJson(
   }
   const filename = `${playlist.name.replace(/[^\w.-]+/g, '_').slice(0, 80) || 'playlist'}.json`
   saveTextToDevice(filename, JSON.stringify(data, null, 2), 'application/json')
-    .then((where) => {
-      if (where) toast({ message: t('playlist.exported', { where }), variant: 'success' })
+    .then(() => {
+      if (savesNatively()) toast({ message: t('playlist.exported', { where: SAVE_LOCATION }), variant: 'success' })
     })
     .catch((e) => toast({ message: e instanceof Error ? e.message : t('common.error'), variant: 'err' }))
 }

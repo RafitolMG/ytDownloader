@@ -551,8 +551,7 @@ export const es = {
   'capture.saveFailed': 'No se pudo guardar el archivo',
 
   'desktopApp.title': 'App de escritorio',
-  'desktopApp.lead': 'YTDL en su propia ventana, en Windows, macOS y Linux. Es esta misma app y se mantiene al día sola: cada mejora de la web llega también al escritorio.',
-  'desktopApp.running': 'Ya la estás usando: app de escritorio {version}. Desde aquí puedes descargarla para otro ordenador.',
+  'desktopApp.lead': 'YTDL como programa nativo para Windows, macOS y Linux: tu biblioteca, playlists, mixes y descargas, gastando muy poca memoria.',
   'desktopApp.fromComputer': 'Desde el móvil no se instala: abre esta página en tu ordenador.',
   'desktopApp.download': 'Descargar {format}',
   'desktopApp.windowsHint': 'Para Windows 10 y 11 de 64 bits. Si SmartScreen avisa al abrir el instalador, pulsa «Más información» y luego «Ejecutar de todas formas»: la app no lleva una firma de pago.',

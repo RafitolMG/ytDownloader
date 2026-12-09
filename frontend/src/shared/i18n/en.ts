@@ -539,8 +539,7 @@ export const en: Dict = {
   'capture.saveFailed': 'Couldn\'t save the file',
 
   'desktopApp.title': 'Desktop app',
-  'desktopApp.lead': 'YTDL in its own window, on Windows, macOS and Linux. It\'s this same app and it keeps itself current: every improvement to the site reaches the desktop too.',
-  'desktopApp.running': 'You\'re already using it: desktop app {version}. From here you can get it for another computer.',
+  'desktopApp.lead': 'YTDL as a native program for Windows, macOS and Linux: your library, playlists, mixes and downloads, using very little memory.',
   'desktopApp.fromComputer': 'It doesn\'t install from a phone: open this page on your computer.',
   'desktopApp.download': 'Download {format}',
   'desktopApp.windowsHint': 'For 64-bit Windows 10 and 11. If SmartScreen warns you when you open the installer, click “More info” and then “Run anyway”: the app doesn\'t carry a paid signature.',

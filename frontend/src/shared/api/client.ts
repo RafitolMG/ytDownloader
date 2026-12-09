@@ -36,7 +36,6 @@ import type {
   YtmSync,
 } from './types'
 import { mediaTokenSchema, whoamiSchema, type Validator } from './schemas'
-import { desktopApp } from '@/shared/lib/desktop'
 
 /**
  * Absolute base URL for the API. Empty on the web build — the SPA is served
@@ -114,7 +113,7 @@ export async function ensureMediaToken(force = false): Promise<string | null> {
 /** One-shot token for /api/file. Not cached: it is used immediately and expires
  *  in seconds, so there is nothing to reuse. */
 async function mintFileToken(): Promise<string | null> {
-  if (!IS_REMOTE && !desktopApp) return null
+  if (!IS_REMOTE) return null
   try {
     const r = await json('/api/auth/media-token?scope=file', undefined, mediaTokenSchema)
     return r.token
@@ -274,8 +273,7 @@ export const api = {
    *  leaked media URL can't pull down someone's downloads. */
   fileUrl: async (jobId: string): Promise<string> => {
     const path = `/api/file/${jobId}`
-    // The desktop app fetches from Rust, outside the webview's cookie jar.
-    if (!IS_REMOTE && !desktopApp) return apiUrl(path)
+    if (!IS_REMOTE) return apiUrl(path)
     const token = await mintFileToken()
     return token ? apiUrl(`${path}?mt=${encodeURIComponent(token)}`) : apiUrl(path)
   },
