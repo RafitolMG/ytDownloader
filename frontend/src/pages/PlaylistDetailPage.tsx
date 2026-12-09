@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowDown, ArrowUp, ArrowUpDown, Check, Ellipsis, FileDown, GripVertical, ListMusic, Pencil, Search, Share2, Trash2, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, ArrowUpDown, Check, Ellipsis, FileDown, GripVertical, ImageOff, ImagePlus, ListMusic, Pencil, Search, Share2, Trash2, X } from 'lucide-react'
 import { API_BASE, api } from '@/shared/api/client'
 import type { PlaylistDetail, PlaylistTrackRow, PlaylistVisibility } from '@/shared/api/types'
 import { useOffline } from '@/features/offline/OfflineProvider'
@@ -9,6 +9,7 @@ import { OfflineDownloadButton } from '@/features/offline/OfflineDownloadButton'
 import { offlineIndex } from '@/features/offline/offlineIndex'
 import { VisibilityPicker } from '@/features/playlists/CreatePlaylistSheet'
 import { PlaylistArt, collageCovers } from '@/features/playlists/PlaylistArt'
+import { prepareCover } from '@/features/playlists/prepareCover'
 import { CollectionActions } from '@/features/tracks/CollectionBody'
 import { useCollectionPlayback, useDurationText, usePlayFrom } from '@/features/tracks/play'
 import { VirtualTrackList } from '@/features/tracks/VirtualTrackList'
@@ -262,7 +263,7 @@ function Loaded({ playlist }: { playlist: PlaylistDetail }) {
         />
       )}
 
-      {editing && <EditSheet playlist={playlist} onClose={() => setEditing(false)} />}
+      {editing && <EditSheet playlist={playlist} covers={covers} onClose={() => setEditing(false)} />}
       {deleting && <DeleteSheet playlist={playlist} onClose={() => setDeleting(false)} />}
     </div>
   )
@@ -328,15 +329,23 @@ function ReorderList({ tracks, onMove }: { tracks: PlaylistTrackRow[]; onMove: (
   )
 }
 
-function EditSheet({ playlist, onClose }: { playlist: PlaylistDetail; onClose: () => void }) {
+/** `undefined` keeps the current cover, `null` drops it, a string is a new one. */
+type CoverDraft = string | null | undefined
+
+function EditSheet({ playlist, covers, onClose }: { playlist: PlaylistDetail; covers: string[]; onClose: () => void }) {
   const t = useT()
   const qc = useQueryClient()
   const toast = useToast()
   const [name, setName] = useState(playlist.name)
   const [description, setDescription] = useState(playlist.description ?? '')
   const [visibility, setVisibility] = useState<PlaylistVisibility>(playlist.visibility)
+  const [cover, setCover] = useState<CoverDraft>(undefined)
   const save = useMutation({
-    mutationFn: () => api.updatePlaylist(playlist.id, { name: name.trim(), description: description.trim() || null, visibility }),
+    mutationFn: async () => {
+      if (cover) await api.uploadPlaylistCover(playlist.id, cover)
+      else if (cover === null) await api.removePlaylistCover(playlist.id)
+      await api.updatePlaylist(playlist.id, { name: name.trim(), description: description.trim() || null, visibility })
+    },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['playlist', playlist.id] })
       qc.invalidateQueries({ queryKey: ['playlists'] })
@@ -354,13 +363,14 @@ function EditSheet({ playlist, onClose }: { playlist: PlaylistDetail; onClose: (
           if (name.trim() && !save.isPending) save.mutate()
         }}
       >
+        <CoverPicker current={playlist.cover_url} covers={covers} draft={cover} onChange={setCover} />
         <label className="flex flex-col gap-1.5">
           <span className="field-label">{t('playlist.name')}</span>
           <input className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={100} autoFocus />
         </label>
         <label className="flex flex-col gap-1.5">
           <span className="field-label">{t('playlist.description')}</span>
-          <textarea className="input !h-24 py-2 resize-none" value={description} onChange={(e) => setDescription(e.target.value)} maxLength={500} />
+          <textarea className="input !h-24 py-2 resize-none" value={description} onChange={(e) => setDescription(e.target.value)} maxLength={2000} />
         </label>
         <VisibilityPicker value={visibility} onChange={setVisibility} />
         <div className="flex justify-end gap-2">
@@ -371,6 +381,75 @@ function EditSheet({ playlist, onClose }: { playlist: PlaylistDetail; onClose: (
         </div>
       </form>
     </Sheet>
+  )
+}
+
+function CoverPicker({
+  current,
+  covers,
+  draft,
+  onChange,
+}: {
+  current: string | null
+  covers: string[]
+  draft: CoverDraft
+  onChange: (next: CoverDraft) => void
+}) {
+  const t = useT()
+  const toast = useToast()
+  const input = useRef<HTMLInputElement>(null)
+  const [reading, setReading] = useState(false)
+  const shown = draft === undefined ? current : draft
+  const pick = async (file: File | undefined) => {
+    if (!file) return
+    setReading(true)
+    try {
+      onChange(await prepareCover(file))
+    } catch {
+      toast({ message: t('playlist.coverBad'), variant: 'err' })
+    } finally {
+      setReading(false)
+    }
+  }
+  return (
+    <div className="flex items-center gap-4">
+      <div className="w-28 shrink-0" role="img" aria-label={t('playlist.cover')}>
+        <PlaylistArt
+          cover={shown}
+          covers={covers}
+          size="md"
+          eager
+          fallback={
+            <div className="aspect-square rounded-sm cover-placeholder flex items-center justify-center text-ink-hi/80">
+              <ListMusic className="size-10" />
+            </div>
+          }
+        />
+      </div>
+      <div className="flex min-w-0 flex-col items-start gap-2">
+        <input
+          ref={input}
+          type="file"
+          accept="image/*"
+          className="sr-only"
+          tabIndex={-1}
+          aria-hidden
+          onChange={(e) => {
+            void pick(e.target.files?.[0])
+            e.target.value = ''
+          }}
+        />
+        <Button size="sm" icon={<ImagePlus className="size-4" />} busy={reading} onClick={() => input.current?.click()}>
+          {t('playlist.coverChange')}
+        </Button>
+        {shown && (
+          <Button size="sm" variant="ghost" icon={<ImageOff className="size-4" />} onClick={() => onChange(current ? null : undefined)}>
+            {t('playlist.coverRemove')}
+          </Button>
+        )}
+        <p className="text-[13px] text-ink-lo">{t('playlist.coverHint')}</p>
+      </div>
+    </div>
   )
 }
 

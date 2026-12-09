@@ -401,6 +401,55 @@ test.describe('playlist covers', () => {
     await card(page, 'Four Albums').click()
     await expect.poll(() => imgIds(header(page))).toEqual(expected)
   })
+
+  // 6×4 hot-pink PNG: wider than tall, so the crop to a square shows.
+  const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAYAAAAECAIAAAAiZtkUAAAAFElEQVR4nGP8r1nKgAqY0PhECwEAeWgBpSOHYGsAAAAASUVORK5CYII=', 'base64')
+  const srcs = (scope: Locator) => scope.locator('img').evaluateAll((els) => els.map((e) => (e as HTMLImageElement).src))
+
+  async function editSheet(page: Page) {
+    const menu = await openPlaylistMenu(page, 'Late Night Drive')
+    await menu.getByRole('menuitem', { name: 'Edit playlist' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Edit playlist' })
+    await expect(dialog).toBeVisible()
+    return dialog
+  }
+
+  test('upload an image as the cover, then go back to the songs @mobile', async ({ page, request }) => {
+    await openPlaylist(page, 'Late Night Drive')
+    let dialog = await editSheet(page)
+    const chooser = page.waitForEvent('filechooser')
+    await dialog.getByRole('button', { name: 'Change image' }).click()
+    await (await chooser).setFiles({ name: 'cover.png', mimeType: 'image/png', buffer: PNG })
+    await expect.poll(() => srcs(dialog.getByRole('img', { name: 'Cover' }))).toEqual([expect.stringMatching(/^data:image\/jpeg;base64,/)])
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    await expect(toast(page, 'Changes saved')).toBeVisible()
+
+    await expect.poll(() => srcs(header(page))).toEqual([expect.stringMatching(/\/api\/playlist-covers\/[0-9a-f]{32}\.jpg$/)])
+    const [url] = await srcs(header(page))
+    const res = await request.get(url)
+    expect(res.headers()['content-type']).toBe('image/jpeg')
+    await page.goto('/library')
+    await expect.poll(() => srcs(card(page, 'Late Night Drive'))).toEqual([url])
+
+    await card(page, 'Late Night Drive').click()
+    dialog = await editSheet(page)
+    await dialog.getByRole('button', { name: 'Remove image' }).click()
+    await expect(dialog.getByRole('button', { name: 'Remove image' })).toHaveCount(0)
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    await expect(toast(page, 'Changes saved')).toBeVisible()
+    await expect.poll(() => imgIds(header(page))).toEqual([lateNight.track_ids[0]])
+    expect((await request.get(url)).status()).toBe(404)
+  })
+
+  test('a file that is not an image is turned away', async ({ page }) => {
+    await openPlaylist(page, 'Late Night Drive')
+    const dialog = await editSheet(page)
+    const chooser = page.waitForEvent('filechooser')
+    await dialog.getByRole('button', { name: 'Change image' }).click()
+    await (await chooser).setFiles({ name: 'notes.png', mimeType: 'image/png', buffer: Buffer.from('not a picture') })
+    await expect(toast(page, "Couldn't use that image")).toBeVisible()
+    await expect(dialog.getByRole('button', { name: 'Remove image' })).toHaveCount(0)
+  })
 })
 
 test.describe('export and import', () => {

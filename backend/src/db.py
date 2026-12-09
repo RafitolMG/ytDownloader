@@ -1334,8 +1334,9 @@ def update_playlist(
     cover_url: str | None = None,
 ) -> bool:
     """Partial update. Returns True iff a row was modified — False means the
-    patch was empty. Raises ValueError on an invalid `visibility`; returning
-    False for that used to discard the valid fields alongside it."""
+    patch was empty. An empty `description` clears it. Raises ValueError on an
+    invalid `visibility`; returning False for that used to discard the valid
+    fields alongside it."""
     updates: list[str] = []
     params: list[Any] = []
     if name is not None:
@@ -1343,7 +1344,7 @@ def update_playlist(
         params.append(name)
     if description is not None:
         updates.append("description = ?")
-        params.append(description)
+        params.append(description or None)
     if visibility is not None:
         if visibility not in _VISIBILITIES:
             raise ValueError(f"invalid visibility: {visibility!r}")
@@ -1363,6 +1364,15 @@ def update_playlist(
             tuple(params),
         )
         return cur.rowcount > 0
+
+
+def set_playlist_cover(playlist_id: str, cover_url: str | None) -> None:
+    """Set or clear (None) a playlist's own cover."""
+    with _write() as conn:
+        conn.execute(
+            "UPDATE playlists SET cover_url = ?, updated_at = ? WHERE id = ?",
+            (cover_url, _now(), playlist_id),
+        )
 
 
 def delete_playlist(playlist_id: str) -> bool:

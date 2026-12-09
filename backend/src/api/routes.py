@@ -28,6 +28,7 @@ from starlette.concurrency import run_in_threadpool
 from src import (
     artists,
     config,
+    covers,
     db,
     explore,
     media_token as media_token_mod,
@@ -2343,10 +2344,15 @@ def patch_playlist(
     if playlist is None:
         raise HTTPException(status_code=404, detail="playlist not found")
     _ensure_playlist_owner(playlist, user)
+    # `null` is "no change" for every field except an explicit description,
+    # which is how the edit form clears one.
+    description = body.description
+    if description is None and "description" in body.model_fields_set:
+        description = ""
     applied = db.update_playlist(
         playlist_id,
         name=body.name.strip() if body.name is not None else None,
-        description=body.description,
+        description=description,
         visibility=body.visibility,
         cover_url=body.cover_url,
     )
@@ -2367,7 +2373,77 @@ def delete_playlist(
         raise HTTPException(status_code=404, detail="playlist not found")
     _ensure_playlist_owner(playlist, user)
     db.delete_playlist(playlist_id)
+    covers.remove(playlist["cover_url"])
     return {"ok": True}
+
+
+class PlaylistCoverUpload(BaseModel):
+    # A `data:` URL rather than multipart: the native app's requests go through
+    # CapacitorHttp, which carries a JSON string reliably and a Blob less so.
+    image: str = Field(max_length=config.MAX_REQUEST_BYTES)
+
+
+_cover_limiter = rate_limit.SlidingWindowLimiter(20, 600)
+
+
+@app.put("/api/playlists/{playlist_id}/cover")
+def upload_playlist_cover(
+    playlist_id: str,
+    body: PlaylistCoverUpload,
+    user: CurrentUser = Depends(current_user),
+):
+    playlist = db.get_playlist(playlist_id)
+    if playlist is None:
+        raise HTTPException(status_code=404, detail="playlist not found")
+    _ensure_playlist_owner(playlist, user)
+    ok, retry_after = _cover_limiter.check(user.user_id)
+    if not ok:
+        raise HTTPException(
+            status_code=429,
+            detail="too many uploads — try again in a moment",
+            headers={"Retry-After": str(retry_after)},
+        )
+    try:
+        jpeg = covers.normalize(covers.decode_data_url(body.image))
+    except covers.CoverError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    url = covers.save(jpeg)
+    db.set_playlist_cover(playlist_id, url)
+    covers.remove(playlist["cover_url"])
+    return {"cover_url": url}
+
+
+@app.delete("/api/playlists/{playlist_id}/cover")
+def delete_playlist_cover(
+    playlist_id: str,
+    user: CurrentUser = Depends(current_user),
+):
+    playlist = db.get_playlist(playlist_id)
+    if playlist is None:
+        raise HTTPException(status_code=404, detail="playlist not found")
+    _ensure_playlist_owner(playlist, user)
+    db.set_playlist_cover(playlist_id, None)
+    covers.remove(playlist["cover_url"])
+    return {"ok": True}
+
+
+@app.get("/api/playlist-covers/{name}")
+def playlist_cover_file(name: str):
+    """Unauthenticated on purpose: the native app's <img> can't send the
+    session cookie cross-origin, and the name is 128 random bits that only
+    reach someone who can see the playlist. A new upload gets a new name, so the
+    file can be cached forever."""
+    path = covers.path_for(name)
+    if path is None or not os.path.isfile(path):
+        raise HTTPException(status_code=404, detail="cover not found")
+    return FileResponse(
+        path,
+        media_type="image/jpeg",
+        headers={
+            "Cache-Control": "public, max-age=31536000, immutable",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 @app.post("/api/playlists/{playlist_id}/tracks")

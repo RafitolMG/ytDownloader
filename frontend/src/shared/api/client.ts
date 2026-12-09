@@ -135,6 +135,11 @@ function mediaUrl(path: string): string {
   return apiUrl(`${path}${sep}mt=${encodeURIComponent(mediaToken)}`)
 }
 
+/** Uploaded covers come back root-relative; the native app needs them absolute. */
+function withCoverUrl<T extends { cover_url: string | null }>(p: T): T {
+  return p.cover_url ? { ...p, cover_url: apiUrl(p.cover_url) } : p
+}
+
 export class ApiError extends Error {
   status: number
   constructor(status: number, message: string) {
@@ -509,12 +514,13 @@ export const api = {
     ),
 
   // ── playlists ──
-  playlists: (opts: { owner?: 'me' | string; limit?: number } = {}) => {
+  playlists: async (opts: { owner?: 'me' | string; limit?: number } = {}) => {
     const qs = new URLSearchParams()
     if (opts.owner) qs.set('owner_id', opts.owner)
     if (opts.limit != null) qs.set('limit', String(opts.limit))
     const tail = qs.toString()
-    return json<PlaylistsResponse>(`/api/playlists${tail ? `?${tail}` : ''}`)
+    const r = await json<PlaylistsResponse>(`/api/playlists${tail ? `?${tail}` : ''}`)
+    return { ...r, items: r.items.map(withCoverUrl) }
   },
 
   createPlaylist: (payload: {
@@ -527,8 +533,18 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
-  playlist: (id: string) =>
-    json<PlaylistDetail>(`/api/playlists/${encodeURIComponent(id)}`),
+  playlist: async (id: string) =>
+    withCoverUrl(await json<PlaylistDetail>(`/api/playlists/${encodeURIComponent(id)}`)),
+
+  /** Upload a playlist's own cover as a `data:` URL; see `prepareCover`. */
+  uploadPlaylistCover: (id: string, image: string) =>
+    json<{ cover_url: string }>(`/api/playlists/${encodeURIComponent(id)}/cover`, {
+      method: 'PUT',
+      body: JSON.stringify({ image }),
+    }),
+
+  removePlaylistCover: (id: string) =>
+    json<{ ok: true }>(`/api/playlists/${encodeURIComponent(id)}/cover`, { method: 'DELETE' }),
 
   updatePlaylist: (
     id: string,
