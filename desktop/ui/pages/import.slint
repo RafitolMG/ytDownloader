@@ -1,0 +1,278 @@
+import { Theme } from "../theme.slint";
+import { T } from "../i18n.slint";
+import { Icons } from "../icons.slint";
+import { Nav } from "../state.slint";
+import { Button, Variant, Icon } from "../widgets/base.slint";
+import { Page, PageTitle, ScrollBar } from "../widgets/page.slint";
+import { Notice, Section } from "../widgets/cards.slint";
+
+export struct ImportSkip {
+    title: string,
+    message: string,
+}
+
+export global Imp {
+    in-out property <string> source;
+    in-out property <string> name;
+    // idle, running, done, error
+    in property <string> phase: "idle";
+    in property <string> error;
+    in property <string> playlist;
+    in property <bool> capped;
+    in property <string> total;
+    in property <float> pct;
+    in property <string> current;
+    in property <string> new-text;
+    in property <string> reused-text;
+    in property <string> no-match-text;
+    in property <string> skipped-text;
+    in property <string> problems;
+    in property <[ImportSkip]> skips;
+    callback start();
+    callback upload();
+}
+
+// .settings-card
+component Panel inherits Rectangle {
+    border-radius: 6px;
+    background: #24124099;
+    border-width: 1px;
+    border-color: #b537f226;
+    height: col.preferred-height;
+    col := VerticalLayout {
+        padding: 20px;
+        @children
+    }
+}
+
+// .field-label: 14px, a 21px line (the body's 1.5)
+component Label inherits Rectangle {
+    in property <string> text;
+    height: 21px;
+    Text { x: 0; y: 0; width: parent.width; height: parent.height; vertical-alignment: center; text: root.text; font-size: 14px; font-weight: 600; color: Theme.ink-mid; }
+}
+
+// Seven pixel-font lines that scroll, like the web's textarea.
+component Area inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder;
+    in property <bool> enabled: true;
+    property <length> line: 24.75px;
+    height: 7 * self.line + 24px + 2px;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.cool : Theme.border;
+    background: #0d042099;
+    drop-shadow-blur: input.has-focus ? 12px : 0px;
+    drop-shadow-color: Theme.cool.with-alpha(0.25);
+    opacity: enabled ? 1 : 0.6;
+    clip: true;
+    flick := Flickable {
+        x: 14px; y: 12px;
+        width: parent.width - 28px;
+        height: parent.height - 24px;
+        content-height: max(self.height, input.preferred-height);
+        input := TextInput {
+            width: flick.width;
+            height: max(flick.height, self.preferred-height);
+            text <=> root.text;
+            enabled: root.enabled;
+            single-line: false;
+            wrap: word-wrap;
+            font-family: Theme.pixel;
+            font-size: 18px;
+            line-height-factor: 1.375;
+            color: Theme.ink-hi;
+            selection-background-color: Theme.cool.with-alpha(0.3);
+            page-height: flick.height;
+            cursor-position-changed(cpos) => {
+                if cpos.y + flick.content-y < 0px {
+                    flick.content-y = min(0px, -cpos.y);
+                } else if cpos.y + flick.content-y > flick.height - root.line {
+                    flick.content-y = min(0px, max(flick.height - self.height, flick.height - cpos.y - root.line));
+                }
+            }
+        }
+        if root.text == "": Text {
+            y: 0;
+            width: flick.width;
+            text: root.placeholder;
+            font-family: Theme.pixel; font-size: 18px; color: Theme.ink-lo;
+            line-height-factor: 1.375;
+            wrap: word-wrap;
+        }
+    }
+    ScrollBar {
+        x: root.width - self.width - 1px;
+        y: 1px;
+        height: root.height - 2px;
+        content-y <=> flick.content-y;
+        content-height: flick.content-height;
+        visible-height: flick.height;
+    }
+}
+
+component Input inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder;
+    in property <bool> enabled: true;
+    height: 44px;
+    border-radius: 4px;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.cool : Theme.border;
+    background: #0d042099;
+    drop-shadow-blur: input.has-focus ? 12px : 0px;
+    drop-shadow-color: Theme.cool.with-alpha(0.25);
+    opacity: enabled ? 1 : 0.6;
+    clip: true;
+    input := TextInput {
+        x: 14px;
+        width: parent.width - 28px;
+        height: parent.height;
+        text <=> root.text;
+        enabled: root.enabled;
+        single-line: true;
+        vertical-alignment: center;
+        font-size: 16px;
+        color: Theme.ink-hi;
+        selection-background-color: Theme.cool.with-alpha(0.3);
+    }
+    if root.text == "": Text {
+        x: 14px;
+        width: parent.width - 28px;
+        height: parent.height;
+        vertical-alignment: center;
+        text: root.placeholder; font-size: 16px; color: Theme.ink-lo; overflow: elide;
+    }
+}
+
+// Body text on the web's 24px lines (Inter's own are 1.21 × size)
+component Para inherits Text {
+    font-size: 16px;
+    color: Theme.ink-mid;
+    wrap: word-wrap;
+    line-height-factor: 24 / (1.21 * 16);
+}
+
+// A 20px line of text-sm
+component Small inherits Text {
+    height: 20px;
+    font-size: 14px;
+    vertical-alignment: center;
+}
+
+export component ImportPage inherits Page {
+    property <bool> running: Imp.phase == "running";
+    HorizontalLayout {
+        alignment: start;
+        VerticalLayout {
+            width: min(768px, parent.width);
+            PageTitle { text: T.tr("nav.import"); }
+            Rectangle { height: 8px; }
+            Para { text: T.tr("import.intro"); }
+            Rectangle { height: 24px; }
+            Panel {
+                // an inline label: it sits on the card's 24px line, by the baseline
+                Rectangle {
+                    height: 24px;
+                    Text { x: 0; y: 4px; width: parent.width; text: T.tr("import.sourceLabel"); font-size: 14px; font-weight: 600; color: Theme.ink-mid; }
+                }
+                Area { text <=> Imp.source; placeholder: T.tr("import.placeholder"); enabled: !root.running; }
+                // the textarea is inline-block: the line's descent hangs below it
+                Rectangle { height: 6px + 8px; }
+                Small { text: T.tr("import.limits"); color: Theme.ink-lo; wrap: word-wrap; height: self.preferred-height < 25px ? 20px : self.preferred-height; }
+                Rectangle { height: 16px; }
+                Label { text: T.tr("import.nameLabel"); }
+                Input { text <=> Imp.name; placeholder: T.tr("import.namePlaceholder"); enabled: !root.running; }
+                Rectangle { height: 16px; }
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 8px;
+                    Button { text: T.tr("import.uploadCsv"); icon: Icons.file-up; enabled: !root.running; clicked => { Imp.upload(); } }
+                    Button {
+                        variant: Variant.primary; icon: Icons.download;
+                        busy: root.running;
+                        enabled: !Imp.source.is-empty;
+                        text: root.running ? T.tr("import.importing") : T.tr("import.start");
+                        clicked => { Imp.start(); }
+                    }
+                }
+            }
+            Rectangle { height: 24px; }
+            if Imp.phase == "error": VerticalLayout {
+                padding-bottom: 24px;
+                Notice { error: true; icon: Icons.alert-triangle; title: T.tr("import.failed"); hint: Imp.error; }
+            }
+            if root.running || Imp.phase == "done": VerticalLayout {
+                padding-bottom: 24px;
+                Panel {
+                    HorizontalLayout {
+                        spacing: 12px;
+                        HorizontalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 8px;
+                            alignment: start;
+                            Text { height: 24px; vertical-alignment: center; text: Imp.playlist != "" ? Imp.playlist : T.tr("import.importing"); font-size: 16px; font-weight: 600; color: Theme.ink-hi; overflow: elide; }
+                            if Imp.capped: Small { height: 24px; text: T.tr("import.capped"); color: Theme.sun; }
+                        }
+                        if Imp.total != "": Small { height: 24px; text: Imp.total; color: Theme.ink-lo; }
+                    }
+                    Rectangle { height: 12px; }
+                    Rectangle {
+                        height: 6px;
+                        border-radius: 3px;
+                        background: Theme.ink-lo.with-alpha(0.2);
+                        clip: true;
+                        Rectangle {
+                            x: 0;
+                            width: parent.width * clamp(Imp.pct / 100, 0, 1);
+                            border-radius: 3px;
+                            background: @linear-gradient(90deg, Theme.violet 0%, Theme.hot 50%, Theme.sun 100%);
+                            animate width { duration: 150ms; }
+                        }
+                    }
+                    if root.running && Imp.current != "": VerticalLayout {
+                        padding-top: 8px;
+                        Small { text: Imp.current; color: Theme.ink-mid; overflow: elide; }
+                    }
+                    Rectangle { height: 12px; }
+                    HorizontalLayout {
+                        spacing: 16px;
+                        alignment: start;
+                        Small { text: Imp.new-text; color: Theme.cool; }
+                        if Imp.reused-text != "": Small { text: Imp.reused-text; color: Theme.violet; }
+                        if Imp.no-match-text != "": Small { text: Imp.no-match-text; color: Theme.sun; }
+                        if Imp.skipped-text != "": Small { text: Imp.skipped-text; color: Theme.crit; }
+                    }
+                    if Imp.phase == "done": VerticalLayout {
+                        padding-top: 16px;
+                        HorizontalLayout {
+                            spacing: 12px;
+                            HorizontalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 6px;
+                                alignment: start;
+                                VerticalLayout { alignment: center; Icon { source: Icons.circle-check; size: 16px; tint: Theme.cool; } }
+                                Text { vertical-alignment: center; text: T.tr("import.complete"); font-size: 16px; color: Theme.cool; }
+                            }
+                            Button { size: "sm"; icon: Icons.list-music; text: T.tr("import.openLiked"); clicked => { Nav.go("liked", ""); } }
+                        }
+                    }
+                }
+            }
+            if Imp.skips.length > 0: Section {
+                title: Imp.problems;
+                VerticalLayout {
+                    for s[i] in Imp.skips: VerticalLayout {
+                        if i > 0: Rectangle { height: 1px; background: Theme.border-soft; }
+                        VerticalLayout {
+                            padding-top: 8px; padding-bottom: 8px;
+                            Text { height: 24px; vertical-alignment: center; text: s.title; font-size: 16px; color: Theme.ink-hi; overflow: elide; }
+                            Small { text: s.message; color: Theme.ink-lo; overflow: elide; }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

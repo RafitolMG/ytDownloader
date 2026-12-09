@@ -57,6 +57,7 @@ pub struct App {
     pub search: RefCell<crate::pages::search::SearchState>,
     pub cap: RefCell<crate::pages::capture::Capture>,
     pub jobs: RefCell<crate::pages::jobs::JobsState>,
+    pub import: RefCell<crate::pages::import::ImportState>,
     pub clipboard: RefCell<Option<Option<arboard::Clipboard>>>,
     toast_actions: RefCell<HashMap<i32, Box<dyn Fn(&Rc<App>)>>>,
 }
@@ -99,6 +100,7 @@ impl App {
             search: RefCell::default(),
             cap: RefCell::default(),
             jobs: RefCell::default(),
+            import: RefCell::default(),
             clipboard: RefCell::new(None),
             toast_actions: RefCell::default(),
         });
@@ -118,6 +120,7 @@ impl App {
         app.wire_search(ui);
         app.wire_capture(ui);
         app.wire_jobs(ui);
+        app.wire_import(ui);
         app.player_init();
         app.check_session();
         app
@@ -492,6 +495,7 @@ impl App {
             "search" => self.load_search(route),
             "explore" => self.load_explore(route),
             "downloads" => self.load_downloads(),
+            "import" => self.import_render(),
             _ => {}
         }
     }

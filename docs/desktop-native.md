@@ -98,7 +98,7 @@ Screens of `frontend/src/pages` and the shell; tick when the native one matches.
 - [x] Track menu, add to playlist, new playlist
 - [x] Explore
 - [x] Explore playlist
-- [ ] Import
+- [x] Import
 - [ ] Stats
 - [ ] Settings
 - [ ] Admin

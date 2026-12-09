@@ -278,6 +278,8 @@ impl App {
             "capvideo" => self.ui().global::<Cap>().invoke_pick_video(arg.parse::<i32>().unwrap_or(0)),
             "capstart" => self.ui().global::<Cap>().invoke_start(),
             "go" => self.go(arg, ""),
+            "impsrc" => self.ui().global::<Imp>().set_source(arg.replace('|', "\n").into()),
+            "impstart" => self.ui().global::<Imp>().invoke_start(),
             "dlcancel" => self.ui().global::<Dls>().invoke_cancel(arg.parse::<i32>().unwrap_or(0)),
             _ => {}
         }
