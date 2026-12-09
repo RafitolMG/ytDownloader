@@ -12,10 +12,11 @@ import { PlayerBar } from "player.slint";
 import { QueuePanel } from "queue.slint";
 import { NowPlaying } from "nowplaying.slint";
 import { CollectionPage, Coll } from "pages/collection.slint";
+import { LibraryPage, Lib } from "pages/library.slint";
 import { Menu, MenuEntry, MenuHost, AddTo, AddToSheet } from "overlays.slint";
 import { PlEdit, PlaylistEditSheet, PlaylistDeleteSheet } from "playlist.slint";
 
-export { PlEdit, Coll, Menu, MenuEntry, AddTo, Rows, QueueState, QueueRow, T, Theme, Session, Nav, Toasts, Toast, Backdrop, Covers, Lists, PlaylistCard, Player, Act, Cards, CardItem, TrackItem, HomeState }
+export { Lib, PlEdit, Coll, Menu, MenuEntry, AddTo, Rows, QueueState, QueueRow, T, Theme, Session, Nav, Toasts, Toast, Backdrop, Covers, Lists, PlaylistCard, Player, Act, Cards, CardItem, TrackItem, HomeState }
 
 component ToastView inherits Rectangle {
     in property <Toast> toast;
@@ -110,7 +111,8 @@ export component AppWindow inherits Window {
                     vertical-stretch: 1;
                     if Nav.page == "home": HomePage { }
                     if Nav.page == "liked" || Nav.page == "playlist" || Nav.page == "album" || Nav.page == "artist" || Nav.page == "mix" || Nav.page == "radio": CollectionPage { }
-                    if Nav.page != "home" && Nav.page != "liked" && Nav.page != "playlist" && Nav.page != "album" && Nav.page != "artist" && Nav.page != "mix" && Nav.page != "radio": Text { text: Nav.page + " " + Nav.arg; color: Theme.ink-mid; font-family: Theme.pixel; font-size: 32px; }
+                    if Nav.page == "library": LibraryPage { }
+                    if Nav.page != "home" && Nav.page != "liked" && Nav.page != "playlist" && Nav.page != "album" && Nav.page != "artist" && Nav.page != "mix" && Nav.page != "radio" && Nav.page != "library": Text { text: Nav.page + " " + Nav.arg; color: Theme.ink-mid; font-family: Theme.pixel; font-size: 32px; }
                 }
             }
         }

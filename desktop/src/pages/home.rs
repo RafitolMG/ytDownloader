@@ -51,6 +51,7 @@ impl App {
             playable: true,
             dl: 0,
             pct: 0,
+            private: false,
         }
     }
 
@@ -69,6 +70,7 @@ impl App {
             playable: false,
             dl: 0,
             pct: 0,
+            private: false,
         }
     }
 

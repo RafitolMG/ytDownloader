@@ -17,6 +17,8 @@ pub enum Target {
     Playlist(String),
     Liked,
     Album(String),
+    /// An album grouped from the library: its songs are `tracks[first..first + len]`.
+    LocalAlbum { title: String, artist: String, first: usize, len: usize },
     Genre(String),
     YtmPlaylist(String),
 }
@@ -103,6 +105,7 @@ impl App {
             playable: true,
             dl: 0,
             pct: 0,
+            private: false,
         }
     }
 

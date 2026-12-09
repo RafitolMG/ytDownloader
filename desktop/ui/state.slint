@@ -148,6 +148,8 @@ export struct CardItem {
     // remote download state, as on rows
     dl: int,
     pct: int,
+    // a lock on the art (your private playlist)
+    private: bool,
 }
 
 export global Cards {

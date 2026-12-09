@@ -53,6 +53,7 @@ pub struct App {
     pub editing: RefCell<crate::pages::playlist::EditState>,
     /// The song a radio starts from, when known before the feed answers.
     pub radio_seed: RefCell<Option<Track>>,
+    pub lib: RefCell<crate::pages::library::LibState>,
     pub clipboard: RefCell<Option<Option<arboard::Clipboard>>>,
     toast_actions: RefCell<HashMap<i32, Box<dyn Fn(&Rc<App>)>>>,
 }
@@ -91,6 +92,7 @@ impl App {
             coll: RefCell::default(),
             editing: RefCell::default(),
             radio_seed: RefCell::default(),
+            lib: RefCell::default(),
             clipboard: RefCell::new(None),
             toast_actions: RefCell::default(),
         });
@@ -106,6 +108,7 @@ impl App {
         app.wire_coll(ui);
         app.wire_playlist(ui);
         app.wire_downloads(ui);
+        app.wire_library(ui);
         app.player_init();
         app.check_session();
         app
@@ -468,6 +471,7 @@ impl App {
             "artist" => self.load_artist(route),
             "mix" => self.load_mix(route),
             "radio" => self.load_radio(route, 0),
+            "library" => self.load_library(route),
             _ => {}
         }
     }
@@ -476,7 +480,7 @@ impl App {
     pub fn reload_page(self: &Rc<Self>) {
         let route = self.current();
         match route.page.as_str() {
-            "liked" | "playlist" | "album" | "artist" | "mix" => self.load_page(&route),
+            "liked" | "playlist" | "album" | "artist" | "mix" | "library" => self.load_page(&route),
             "home" => self.load_home(false, false),
             _ => {}
         }
@@ -535,6 +539,7 @@ impl App {
             Some(Target::Playlist(id)) => self.go("playlist", &id),
             Some(Target::Liked) => self.go("liked", ""),
             Some(Target::Album(id)) => self.go("album", &id),
+            Some(Target::LocalAlbum { title, artist, .. }) => self.go("album", &format!("find\n{title}\n{artist}")),
             Some(Target::Genre(slug)) => self.go("explore", &slug),
             Some(Target::YtmPlaylist(id)) => self.go("explore-playlist", &id),
             None => {}
@@ -546,6 +551,10 @@ impl App {
         match target {
             Some(Target::Track(t)) => self.play_list(list, t),
             Some(Target::Mix(m)) => self.play_mix(&m),
+            Some(Target::LocalAlbum { title, artist, first, len }) => {
+                let tracks: Vec<Track> = self.lists.borrow().get(list).map(|l| l.tracks.iter().skip(first).take(len).cloned().collect()).unwrap_or_default();
+                self.play_tracks(tracks, 0, title.clone(), Some(Route { page: "album".into(), arg: format!("find\n{title}\n{artist}") }));
+            }
             _ => self.open_card(list, i),
         }
     }

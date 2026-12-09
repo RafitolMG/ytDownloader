@@ -23,7 +23,9 @@ export component CardArt inherits Rectangle {
     if card.kind == "liked": Rectangle {
         border-radius: 4px;
         background: @linear-gradient(135deg, #5b2bd4 0%, Theme.hot 60%, Theme.sun 130%);
-        Icon { source: Icons.heart-filled; tint: Theme.ink-hi; size: side * 0.3; }
+        // the library's tile: heart up top, the count below
+        if card.label == "": Icon { source: Icons.heart-filled; tint: Theme.ink-hi; size: side * 0.3; }
+        if card.label != "": Icon { x: 12px; y: 16px; source: Icons.heart-filled; tint: Theme.ink-hi; size: 32px; }
     }
     if card.kind == "artist" && card.cover == "": CoverPlaceholder {
         border-radius: side / 2;
@@ -44,7 +46,15 @@ export component CardArt inherits Rectangle {
         drop-shadow-blur: 18px;
         drop-shadow-color: (card.accent == 1 ? Theme.hot : card.accent == 2 ? Theme.cool : Theme.violet).with-alpha(0.45);
     }
-    if card.label != "" && card.kind != "artist": Text {
+    if card.private: Icon {
+        x: 10px; y: 10px;
+        source: Icons.lock; tint: Theme.ink-hi; size: 16px;
+    }
+    if card.label != "" && card.kind == "liked": Text {
+        x: 12px; y: parent.height - self.height - 12px;
+        text: card.label; font-family: Theme.pixel; font-size: 18px; color: Theme.ink-hi;
+    }
+    if card.label != "" && card.kind != "artist" && card.kind != "liked": Text {
         x: 8px;
         width: parent.width - (card.kind == "mix" ? 72px : 16px);
         y: parent.height - self.height - 10px;
@@ -314,6 +324,50 @@ export component QuickTile inherits Rectangle {
                 Icon { source: Icons.play-filled; tint: Theme.page; size: 16px; x: (parent.width - self.width) / 2 + 1px; }
                 TouchArea { mouse-cursor: pointer; clicked => { Cards.play(root.list, root.index); } }
             }
+        }
+    }
+}
+
+// Cards in rows that fill the width, as the web's CardGrid: 2 to 6 columns.
+export component CardGrid inherits Rectangle {
+    in property <[CardItem]> cards;
+    in property <string> list;
+    // a dashed "new playlist" tile after the cards
+    in property <bool> new-tile;
+    in property <string> new-title;
+    in property <string> new-hint;
+    callback create();
+    property <int> cols: Theme.xl ? 6 : Theme.lg ? 5 : Theme.md ? 4 : Theme.width >= 520px ? 3 : 2;
+    property <length> gap: 12px;
+    property <length> w: (root.width - (root.cols - 1) * root.gap) / root.cols;
+    property <length> row-h: root.w + 46px;
+    property <int> n: root.cards.length + (root.new-tile ? 1 : 0);
+    height: root.n == 0 ? 0px : ceil(root.n / root.cols) * (root.row-h + 20px) - 20px;
+    for c[i] in root.cards: MediaCard {
+        x: mod(i, root.cols) * (root.w + root.gap);
+        y: floor(i / root.cols) * (root.row-h + 20px);
+        side: root.w;
+        card: c;
+        list: root.list;
+        index: i;
+    }
+    if root.new-tile: Rectangle {
+        property <int> i: root.cards.length;
+        x: mod(self.i, root.cols) * (root.w + root.gap);
+        y: floor(self.i / root.cols) * (root.row-h + 20px);
+        width: root.w; height: root.w;
+        border-radius: 4px;
+        border-width: 1px;
+        border-color: Theme.cool.with-alpha(0.5);
+        background: new-touch.has-hover ? Theme.cool.with-alpha(0.06) : transparent;
+        new-touch := TouchArea { mouse-cursor: pointer; clicked => { root.create(); } }
+        VerticalLayout {
+            padding: 16px;
+            alignment: center;
+            spacing: 4px;
+            Icon { source: Icons.plus; tint: Theme.cool; size: 32px; }
+            Text { text: root.new-title; font-size: 14px; font-weight: 600; color: Theme.cool; horizontal-alignment: center; wrap: word-wrap; }
+            Text { text: root.new-hint; font-size: 13px; color: Theme.ink-lo; horizontal-alignment: center; wrap: word-wrap; }
         }
     }
 }
