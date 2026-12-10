@@ -30,9 +30,9 @@ jobs:
       matrix:
         include:
           # 22.04: the oldest glibc still on offer, so the AppImage runs on more distros.
-          - { name: linux, os: ubuntu-22.04, tools: 'cargo-packager,cargo-generate-rpm' }
-          - { name: windows, os: windows-latest, tools: cargo-packager }
-          - { name: macos, os: macos-latest, tools: cargo-packager }
+          - { name: linux, os: ubuntu-22.04, tools: 'cargo-packager@0.11.8,cargo-generate-rpm@0.21.1' }
+          - { name: windows, os: windows-latest, tools: cargo-packager@0.11.8 }
+          - { name: macos, os: macos-latest, tools: cargo-packager@0.11.8 }
     defaults:
       run:
         working-directory: desktop
@@ -54,9 +54,11 @@ jobs:
         with:
           workspaces: desktop
 
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: ${{ matrix.tools }}
+      # rust-cache keeps ~/.cargo/bin, so this compiles once
+      - name: Packaging tools
+        run: |
+          IFS=, read -ra tools <<< "${{ matrix.tools }}"
+          for t in "${tools[@]}"; do cargo install --locked "$t"; done
 
       - name: Linux libraries
         if: matrix.name == 'linux'
