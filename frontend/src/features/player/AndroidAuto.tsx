@@ -64,7 +64,7 @@ async function collection(list: string, { qc, t, offline }: Deps): Promise<Colle
   if (list.startsWith('pl:')) {
     const id = list.slice(3)
     try {
-      const p = await qc.fetchQuery({ queryKey: ['playlist', id], queryFn: () => api.playlist(id) })
+      const p = await qc.fetchQuery({ queryKey: ['playlist', id], queryFn: () => api.playlist(id), staleTime: 60_000 })
       return {
         items: p.tracks.map(rowToItem),
         context: { label: p.name, to: `/playlists/${encodeURIComponent(id)}`, kind: 'playlist' },
@@ -203,9 +203,10 @@ async function snapshot(deps: Deps): Promise<Record<string, CarItem[]>> {
   return lists
 }
 
-/** Wait after start-up, and don't redo it more often than this. */
+/** Wait after start-up; going to the background syncs again, but not twice
+ *  within a minute (switching apps back and forth). */
 const SYNC_DELAY_MS = 8_000
-const SYNC_EVERY_MS = 10 * 60_000
+const SYNC_GAP_MS = 60_000
 
 export function AndroidAuto() {
   const qc = useQueryClient()
@@ -245,7 +246,7 @@ export function AndroidAuto() {
     let last = 0
     let running = false
     const sync = async () => {
-      if (running || Date.now() - last < SYNC_EVERY_MS) return
+      if (running || Date.now() - last < SYNC_GAP_MS) return
       running = true
       try {
         const lists = await snapshot(deps.current)
@@ -253,6 +254,8 @@ export function AndroidAuto() {
           await NativeMedia.cacheBrowse({ lists })
           last = Date.now()
         }
+      } catch {
+        // Next time.
       } finally {
         running = false
       }

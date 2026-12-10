@@ -6,7 +6,6 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
-import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
 import android.os.Build;
 import android.os.Bundle;
@@ -127,7 +126,6 @@ public class PlaybackService extends MediaBrowserServiceCompat {
     static void attach(MediaSessionPlugin p) {
         plugin = p;
         needsApp = false;
-        launching = false;
         if (pendingEvent != null) {
             p.fireEvent(pendingEvent, pendingData);
             pendingEvent = null;
@@ -146,6 +144,8 @@ public class PlaybackService extends MediaBrowserServiceCompat {
 
     /** The player's state changed: start, refresh or stop the foreground service. */
     static void stateChanged(Context context) {
+        // Started for Android Auto: loading until the player has something.
+        if (NowPlaying.isActive()) launching = false;
         if (NowPlaying.isActive()) {
             if (instance == null || !instance.foreground) startForegroundService(context);
         } else if (instance != null && instance.foreground
@@ -167,13 +167,11 @@ public class PlaybackService extends MediaBrowserServiceCompat {
 
     /** The whole browse tree, sent while the app runs; with the app closed it's all there is to show. */
     static void cacheBrowse(Context context, JSONObject lists) {
-        SharedPreferences.Editor e = cache(context).edit();
         for (Iterator<String> it = lists.keys(); it.hasNext(); ) {
             String parentId = it.next();
             JSONArray items = lists.optJSONArray(parentId);
-            if (items != null) e.putString(parentId, items.toString());
+            if (items != null) BrowseCache.put(context, parentId, items.toString());
         }
-        e.apply();
     }
 
     static void deliverBrowse(String requestId, @Nullable JSONArray items) {
@@ -203,6 +201,8 @@ public class PlaybackService extends MediaBrowserServiceCompat {
         session.setSessionActivity(openAppIntent());
         session.setQueueTitle(getString(R.string.queue_title));
         setSessionToken(session.getSessionToken());
+        // Where the browse cache used to live, before BrowseCache.
+        deleteSharedPreferences("android_auto_browse");
 
         NotificationManager nm = getSystemService(NotificationManager.class);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && nm != null) {
@@ -227,6 +227,7 @@ public class PlaybackService extends MediaBrowserServiceCompat {
 
     @Override
     public void onDestroy() {
+        main.removeCallbacks(launchTimeout);
         for (BrowseRequest r : browseRequests.values()) r.result.sendResult(new ArrayList<>());
         browseRequests.clear();
         session.setActive(false);
@@ -401,6 +402,14 @@ public class PlaybackService extends MediaBrowserServiceCompat {
         }
     };
 
+    /** The app never came up, or came up and couldn't play it. */
+    private final Runnable launchTimeout = () -> {
+        if (!launching) return;
+        launching = false;
+        if (plugin == null) needsApp = true;
+        refresh(false);
+    };
+
     private static JSObject query(@Nullable String q) {
         JSObject data = new JSObject();
         data.put("query", q == null ? "" : q);
@@ -427,14 +436,16 @@ public class PlaybackService extends MediaBrowserServiceCompat {
         pendingEvent = name;
         pendingData = data;
         if (MediaSessionPlugin.canLaunchFromBackground(this)) {
+            // The permission doesn't cover starting the foreground service from
+            // Android 15, and the WebView takes a while: start it now, inside the
+            // command's grace period.
+            keepForegroundUntil = SystemClock.elapsedRealtime() + LAUNCH_TIMEOUT_MS;
+            if (!foreground) startForegroundService(this);
+            // Again would bring the app to the front.
+            if (!launching) startAppInBackground();
             launching = true;
-            startAppInBackground();
-            main.postDelayed(() -> {
-                if (!launching) return;
-                launching = false;
-                needsApp = true;
-                refresh(false);
-            }, LAUNCH_TIMEOUT_MS);
+            main.removeCallbacks(launchTimeout);
+            main.postDelayed(launchTimeout, LAUNCH_TIMEOUT_MS);
         } else {
             // Android won't let it start itself: the user has to open it.
             needsApp = true;
@@ -485,7 +496,7 @@ public class PlaybackService extends MediaBrowserServiceCompat {
     private void answer(String requestId, JSONArray items) {
         BrowseRequest r = browseRequests.remove(requestId);
         if (r == null) return; // timed out and answered from the cache already
-        cache(this).edit().putString(r.parentId, items.toString()).apply();
+        BrowseCache.put(this, r.parentId, items.toString());
         r.result.sendResult(toMediaItems(items));
     }
 
@@ -493,7 +504,7 @@ public class PlaybackService extends MediaBrowserServiceCompat {
         BrowseRequest r = browseRequests.remove(requestId);
         if (r == null) return;
         staleParents.add(r.parentId);
-        String json = cache(this).getString(r.parentId, null);
+        String json = BrowseCache.get(this, r.parentId);
         List<MediaItem> items = new ArrayList<>();
         if (json == null && ROOT_ID.equals(r.parentId)) {
             items = defaultRoot();
@@ -505,10 +516,6 @@ public class PlaybackService extends MediaBrowserServiceCompat {
             }
         }
         r.result.sendResult(items);
-    }
-
-    private static SharedPreferences cache(Context context) {
-        return context.getSharedPreferences("android_auto_browse", MODE_PRIVATE);
     }
 
     /** The app has never sent a tree: at least the top level, the same one it builds. */
