@@ -86,6 +86,29 @@ audio share is the ALSA → PipeWire bridge, the same as `aplay` (4 %) and below
 The software renderer took 40–74 % here (it repaints the whole 4K window), so
 it stays a fallback.
 
+## Against the Tauri version
+
+The Tauri build of 34e4878 (its CI AppImage) and the native AppImage, same
+machine, same 1280×820 window on the 4K screen at scale 1.5, both against one
+local backend (Tauri loading the production web build, not the dev server),
+audio to a null sink, three runs each:
+
+| | Tauri (webview) | native |
+|---|---|---|
+| window on screen | 0.35 s | 0.18 s |
+| Home shown | 3.7 s | 0.5 s |
+| memory (PSS), idle on Home | 366 MB | 108 MB |
+| memory (PSS), playing | 391 MB | 111 MB |
+| CPU playing, % of one core | 10.6 % | 1.0 % |
+| CPU idle | 0 % | 0.1 % |
+| processes | 3 (app, WebKit web, WebKit network) | 1 |
+
+Tauri's Home waits on the web app itself: its queries go out ~2.8 s after
+the page starts, the server answers each in under 10 ms. Against the live site
+it would also pay the network. The absolute CPU differs from the table above
+(null sink instead of a real device, another session); the two columns here
+share their conditions.
+
 ## Parity checklist
 
 Screens of `frontend/src/pages` and the shell; tick when the native one matches.
