@@ -59,6 +59,35 @@ component StatusTag inherits Rectangle {
     tag := Text { text: root.text.to-uppercase(); font-family: Theme.pixel; font-size: 15px; letter-spacing: 1.2px; color: root.ink; }
 }
 
+// The web's `Chips`: one line of chips that scrolls sideways once it doesn't
+// fit, with no scrollbar. The scroller reaches past the strip so the lit
+// chip's glow isn't cut off, and below `sm` it runs into the page padding the
+// way the web's -mx-3 px-3 does.
+export component ChipStrip inherits Rectangle {
+    property <length> bleed: Theme.sm ? 24px : 12px;
+    // what's left of the 24px glow past this is too faint to see, and more
+    // would cover the buttons around the strip
+    property <length> glow: 20px;
+    height: 34px;
+    preferred-width: row.preferred-width - 2 * self.bleed;
+    min-width: 0px;
+    Flickable {
+        x: -root.bleed;
+        y: -root.glow;
+        width: root.width + 2 * root.bleed;
+        height: root.height + 2 * root.glow;
+        content-width: row.preferred-width;
+        content-height: self.height;
+        row := HorizontalLayout {
+            padding-left: root.bleed; padding-right: root.bleed;
+            padding-top: root.glow; padding-bottom: root.glow;
+            spacing: 8px;
+            alignment: start;
+            @children
+        }
+    }
+}
+
 export component JobRow inherits Rectangle {
     in property <JobItem> job;
     callback cancel();
@@ -148,18 +177,16 @@ export component JobRow inherits Rectangle {
 }
 
 export component DownloadsPage inherits Page {
-    HorizontalLayout {
+    // the button drops under the title when both don't fit
+    FlexboxLayout {
         spacing: 12px;
+        alignment: space-between;
+        cross-axis-alignment: center;
         PageTitle { text: T.tr("downloads.title"); }
-        if Dls.can-clear: VerticalLayout {
-            alignment: center;
-            Button { size: "sm"; variant: Variant.ghost; icon: Icons.trash-2; busy: Dls.clearing; text: T.tr("downloads.clearFinished"); clicked => { Dls.clear(); } }
-        }
+        if Dls.can-clear: Button { size: "sm"; variant: Variant.ghost; icon: Icons.trash-2; busy: Dls.clearing; text: T.tr("downloads.clearFinished"); clicked => { Dls.clear(); } }
     }
     Rectangle { height: 16px; }
-    HorizontalLayout {
-        spacing: 8px;
-        alignment: start;
+    ChipStrip {
         Chip { text: T.tr("downloads.all"); on: Dls.filter == "all"; clicked => { Dls.pick-filter("all"); } }
         Chip { text: T.tr("downloads.active"); count: Dls.active-count > 0 ? Dls.active-count : ""; on: Dls.filter == "active"; clicked => { Dls.pick-filter("active"); } }
         Chip { text: T.tr("downloads.done"); on: Dls.filter == "done"; clicked => { Dls.pick-filter("done"); } }

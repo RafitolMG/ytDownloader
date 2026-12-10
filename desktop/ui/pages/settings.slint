@@ -75,12 +75,14 @@ export component SettingsPage inherits Page {
             }
             Card {
                 title: T.tr("settings.account");
-                HorizontalLayout {
+                // flex-wrap justify-between: the button goes under the name
+                // when the card is too narrow for both
+                FlexboxLayout {
                     spacing: 16px;
+                    alignment: space-between;
+                    cross-axis-alignment: center;
                     HorizontalLayout {
-                        horizontal-stretch: 1;
                         spacing: 12px;
-                        alignment: start;
                         Avatar { name: Session.initial; size: 56px; }
                         VerticalLayout {
                             alignment: center;
@@ -94,17 +96,13 @@ export component SettingsPage inherits Page {
                             }
                         }
                     }
-                    VerticalLayout {
-                        alignment: center;
-                        Button { text: T.tr("nav.logout"); icon: Icons.log-out; variant: Variant.danger; clicked => { Session.logout(); } }
-                    }
+                    Button { text: T.tr("nav.logout"); icon: Icons.log-out; variant: Variant.danger; clicked => { Session.logout(); } }
                 }
             }
             Card {
                 title: T.tr("settings.language");
-                HorizontalLayout {
+                FlexboxLayout {
                     spacing: 8px;
-                    alignment: start;
                     Chip { text: T.tr("settings.languageAuto"); on: Prefs.lang-pref == "auto"; clicked => { Session.set-lang("auto"); } }
                     Chip { text: "Español"; on: Prefs.lang-pref == "es"; clicked => { Session.set-lang("es"); } }
                     Chip { text: "English"; on: Prefs.lang-pref == "en"; clicked => { Session.set-lang("en"); } }
@@ -123,9 +121,8 @@ export component SettingsPage inherits Page {
                 title: T.tr("settings.ytm");
                 Hint { text: Prefs.ytm-hint; }
                 Rectangle { height: 16px; }
-                HorizontalLayout {
+                FlexboxLayout {
                     spacing: 8px;
-                    alignment: start;
                     opacity: Prefs.ytm-available ? 1 : 0.4;
                     Chip { text: T.tr("settings.off"); on: !Prefs.ytm-enabled; clicked => { if Prefs.ytm-available && !Prefs.ytm-busy { Prefs.set-ytm(false); } } }
                     Chip { text: T.tr("settings.on"); on: Prefs.ytm-enabled; clicked => { if Prefs.ytm-available && !Prefs.ytm-busy { Prefs.set-ytm(true); } } }
