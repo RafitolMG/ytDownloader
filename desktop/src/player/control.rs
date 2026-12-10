@@ -278,6 +278,29 @@ impl App {
             "capvideo" => self.ui().global::<Cap>().invoke_pick_video(arg.parse::<i32>().unwrap_or(0)),
             "capstart" => self.ui().global::<Cap>().invoke_start(),
             "go" => self.go(arg, ""),
+            // shot:/path.png, the window as it renders now (works with the
+            // monitors off, unlike grim)
+            "shot" => match self.ui().window().take_snapshot() {
+                Ok(px) => {
+                    let saved = image::save_buffer(
+                        arg,
+                        px.as_bytes(),
+                        px.width(),
+                        px.height(),
+                        image::ExtendedColorType::Rgba8,
+                    );
+                    eprintln!("shot {arg}: {saved:?}");
+                }
+                Err(e) => eprintln!("shot {arg}: {e}"),
+            },
+            // size:WxH in logical pixels (the compositor may say no to a tiled window)
+            "size" => {
+                let (w, h) = arg.split_once('x').unwrap_or(("800", "600"));
+                self.ui().window().set_size(slint::LogicalSize::new(
+                    w.parse().unwrap_or(800.0),
+                    h.parse().unwrap_or(600.0),
+                ));
+            }
             // mouse:back|forward, a click of the side button through winit
             "mouse" => {
                 use slint::winit_030::winit::event::{DeviceId, ElementState, MouseButton, WindowEvent};
