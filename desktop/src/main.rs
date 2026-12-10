@@ -33,6 +33,15 @@ pub fn rt() -> &'static tokio::runtime::Runtime {
 }
 
 fn main() {
+    // On Wayland winit already waits for the compositor's frame callback before
+    // each frame, and NVIDIA's driver waits for vblank again in the swap Slint
+    // asks for: every frame took two refreshes (scrolling at 30 fps on a 60 Hz
+    // screen). Without the driver's wait it keeps to the refresh rate, and
+    // Wayland never tears. First thing, before any thread or GL context.
+    #[cfg(all(unix, not(target_os = "macos")))]
+    if std::env::var_os("WAYLAND_DISPLAY").is_some() && std::env::var_os("__GL_SYNC_TO_VBLANK").is_none() {
+        std::env::set_var("__GL_SYNC_TO_VBLANK", "0");
+    }
     // OpenGL when there is one; the software renderer when not (VMs, remote
     // sessions). SLINT_BACKEND still wins when set.
     if std::env::var_os("SLINT_BACKEND").is_none() {

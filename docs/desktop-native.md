@@ -82,6 +82,10 @@ audio share is the ALSA → PipeWire bridge, the same as `aplay` (4 %) and below
 - no `opacity` on groups that stay on screen: Slint renders those offscreen on
   every frame;
 - the full-window player hides what's under it instead of drawing over it.
+- on Wayland with NVIDIA, the driver's vsync in the swap came on top of
+  winit's wait for the frame callback, and every frame took two refreshes
+  (scrolling at 30 fps on a 60 Hz screen, with frames drawn in under 2 ms);
+  `main.rs` turns the driver's wait off (`__GL_SYNC_TO_VBLANK=0`).
 
 The software renderer took 40–74 % here (it repaints the whole 4K window), so
 it stays a fallback.
