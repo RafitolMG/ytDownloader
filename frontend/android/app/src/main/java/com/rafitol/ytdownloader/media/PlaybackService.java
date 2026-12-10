@@ -42,6 +42,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -157,6 +158,17 @@ public class PlaybackService extends MediaBrowserServiceCompat {
         if (instance == null) return;
         instance.session.setQueue(NowPlaying.queue.isEmpty() ? null : NowPlaying.queue);
         instance.refresh(false);
+    }
+
+    /** The whole browse tree, sent while the app runs; with the app closed it's all there is to show. */
+    static void cacheBrowse(Context context, JSONObject lists) {
+        SharedPreferences.Editor e = cache(context).edit();
+        for (Iterator<String> it = lists.keys(); it.hasNext(); ) {
+            String parentId = it.next();
+            JSONArray items = lists.optJSONArray(parentId);
+            if (items != null) e.putString(parentId, items.toString());
+        }
+        e.apply();
     }
 
     static void deliverBrowse(String requestId, @Nullable JSONArray items) {
@@ -455,7 +467,7 @@ public class PlaybackService extends MediaBrowserServiceCompat {
     private void answer(String requestId, JSONArray items) {
         BrowseRequest r = browseRequests.remove(requestId);
         if (r == null) return; // timed out and answered from the cache already
-        cache().edit().putString(r.parentId, items.toString()).apply();
+        cache(this).edit().putString(r.parentId, items.toString()).apply();
         r.result.sendResult(toMediaItems(items));
     }
 
@@ -463,9 +475,11 @@ public class PlaybackService extends MediaBrowserServiceCompat {
         BrowseRequest r = browseRequests.remove(requestId);
         if (r == null) return;
         staleParents.add(r.parentId);
-        String json = cache().getString(r.parentId, null);
+        String json = cache(this).getString(r.parentId, null);
         List<MediaItem> items = new ArrayList<>();
-        if (json != null) {
+        if (json == null && ROOT_ID.equals(r.parentId)) {
+            items = defaultRoot();
+        } else if (json != null) {
             try {
                 items = toMediaItems(new JSONArray(json));
             } catch (JSONException e) {
@@ -475,8 +489,21 @@ public class PlaybackService extends MediaBrowserServiceCompat {
         r.result.sendResult(items);
     }
 
-    private SharedPreferences cache() {
-        return getSharedPreferences("android_auto_browse", MODE_PRIVATE);
+    private static SharedPreferences cache(Context context) {
+        return context.getSharedPreferences("android_auto_browse", MODE_PRIVATE);
+    }
+
+    /** The app has never sent a tree: at least the top level, the same one it builds. */
+    private List<MediaItem> defaultRoot() {
+        List<MediaItem> out = new ArrayList<>();
+        out.add(browsable("playlists", getString(R.string.browse_playlists)));
+        out.add(browsable("list|recent", getString(R.string.browse_recent)));
+        return out;
+    }
+
+    private static MediaItem browsable(String id, String title) {
+        return new MediaItem(new MediaDescriptionCompat.Builder().setMediaId(id).setTitle(title).build(),
+                MediaItem.FLAG_BROWSABLE);
     }
 
     private List<MediaItem> toMediaItems(JSONArray items) {

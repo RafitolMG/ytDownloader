@@ -167,6 +167,14 @@ public class MediaSessionPlugin extends Plugin {
         call.resolve();
     }
 
+    /** Every list Android Auto can open, kept for when the app isn't running. */
+    @PluginMethod
+    public void cacheBrowse(PluginCall call) {
+        JSONObject lists = call.getObject("lists");
+        if (lists != null) main.post(() -> PlaybackService.cacheBrowse(getContext(), lists));
+        call.resolve();
+    }
+
     /**
      * Only `data:` URLs: the JS side never hands over a network URL (a fetch on
      * this thread could hang or fail with no network).

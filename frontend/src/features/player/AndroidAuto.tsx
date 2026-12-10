@@ -186,6 +186,27 @@ async function playFromSearch(query: string, deps: Deps): Promise<void> {
   deps.player.play(hits, 0)
 }
 
+/** Every list the car can open, for the service to answer with while the app is
+ *  closed: it has no WebView to ask then. Lists that fail to load are left out,
+ *  and the service keeps its previous copy of them. */
+async function snapshot(deps: Deps): Promise<Record<string, CarItem[]>> {
+  const lists: Record<string, CarItem[]> = {}
+  const walk = async (parentId: string) => {
+    try {
+      lists[parentId] = await children(parentId, deps)
+    } catch {
+      return
+    }
+    for (const it of lists[parentId]) if (!it.playable) await walk(it.id)
+  }
+  await walk('root')
+  return lists
+}
+
+/** Wait after start-up, and don't redo it more often than this. */
+const SYNC_DELAY_MS = 8_000
+const SYNC_EVERY_MS = 10 * 60_000
+
 export function AndroidAuto() {
   const qc = useQueryClient()
   const t = useT()
@@ -215,6 +236,35 @@ export function AndroidAuto() {
     ]
     return () => {
       for (const s of subs) void s.then((h) => h.remove())
+    }
+  }, [])
+
+  // Keep the service's copy current: shortly after start-up and whenever the
+  // app goes to the background, which is usually right before the drive.
+  useEffect(() => {
+    let last = 0
+    let running = false
+    const sync = async () => {
+      if (running || Date.now() - last < SYNC_EVERY_MS) return
+      running = true
+      try {
+        const lists = await snapshot(deps.current)
+        if (Object.keys(lists).length) {
+          await NativeMedia.cacheBrowse({ lists })
+          last = Date.now()
+        }
+      } finally {
+        running = false
+      }
+    }
+    const timer = window.setTimeout(() => void sync(), SYNC_DELAY_MS)
+    const onHide = () => {
+      if (document.visibilityState === 'hidden') void sync()
+    }
+    document.addEventListener('visibilitychange', onHide)
+    return () => {
+      window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', onHide)
     }
   }, [])
 
