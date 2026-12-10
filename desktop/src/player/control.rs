@@ -333,6 +333,22 @@ impl App {
             "impsrc" => self.ui().global::<Imp>().set_source(arg.replace('|', "\n").into()),
             "impstart" => self.ui().global::<Imp>().invoke_start(),
             "dlcancel" => self.ui().global::<Dls>().invoke_cancel(arg.parse::<i32>().unwrap_or(0)),
+            // type:text into the focused field; key:tab|enter presses that key
+            "type" | "key" => {
+                use slint::platform::{Key, WindowEvent};
+                let keys: Vec<SharedString> = match (cmd, arg) {
+                    ("key", "tab") => vec![Key::Tab.into()],
+                    ("key", "enter") => vec![Key::Return.into()],
+                    ("key", _) => vec![],
+                    _ => arg.chars().map(|c| SharedString::from(c.to_string())).collect(),
+                };
+                let ui = self.ui();
+                let w = ui.window();
+                for text in keys {
+                    w.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+                    w.dispatch_event(WindowEvent::KeyReleased { text });
+                }
+            }
             _ => {}
         }
     }
