@@ -11,11 +11,6 @@ export struct FormatChip {
     on: bool,
 }
 
-// Chips come in rows: Slint lays nothing out in wrapping lines.
-export struct ChipRow {
-    chips: [FormatChip],
-}
-
 export struct PeekTrack {
     n: int,
     title: string,
@@ -37,8 +32,8 @@ export global Cap {
     in property <string> target: "library";
     in property <bool> library-disabled;
     in property <string> library-hint;
-    in property <[ChipRow]> audio;
-    in property <[ChipRow]> video;
+    in property <[FormatChip]> audio;
+    in property <[FormatChip]> video;
     in property <[PeekTrack]> peek;
     in property <string> peek-more;
     in property <bool> can-start;
@@ -120,19 +115,15 @@ component FieldLabel inherits Rectangle {
     Text { y: 0; height: 20px; vertical-alignment: center; text: root.text; font-size: 14px; font-weight: 600; color: Theme.ink-mid; }
 }
 
-component ChipRows inherits VerticalLayout {
-    in property <[ChipRow]> rows;
+// flex-wrap gap-2: as many chips per line as fit
+component FormatChips inherits FlexboxLayout {
+    in property <[FormatChip]> chips;
     callback picked(int);
     spacing: 8px;
-    for row[r] in root.rows: HorizontalLayout {
-        spacing: 8px;
-        alignment: start;
-        for c[i] in row.chips: Chip {
-            text: c.size == "" ? c.label : c.label + " · " + c.size;
-            on: c.on;
-            // a row's chips count on from the rows before it
-            clicked => { root.picked(r * 1000 + i); }
-        }
+    for c[i] in root.chips: Chip {
+        text: c.size == "" ? c.label : c.label + " · " + c.size;
+        on: c.on;
+        clicked => { root.picked(i); }
     }
 }
 
@@ -261,11 +252,11 @@ export component LinkPanel inherits Rectangle {
                 spacing: 12px;
                 VerticalLayout {
                     FieldLabel { text: Cap.is-playlist ? T.tr("capture.quality") : T.tr("capture.audio"); }
-                    ChipRows { rows: Cap.audio; picked(i) => { Cap.pick-audio(i); } }
+                    FormatChips { chips: Cap.audio; picked(i) => { Cap.pick-audio(i); } }
                 }
                 if Cap.video.length > 0: VerticalLayout {
                     FieldLabel { text: T.tr("capture.video"); }
-                    ChipRows { rows: Cap.video; picked(i) => { Cap.pick-video(i); } }
+                    FormatChips { chips: Cap.video; picked(i) => { Cap.pick-video(i); } }
                 }
             }
             if Cap.peek.length > 0: VerticalLayout {

@@ -13,7 +13,6 @@ use std::rc::Rc;
 /// What a file can be as audio (and a playlist's ZIP quality).
 const FILE_AUDIO: [(&str, &str); 4] = [("mp3-320", "MP3 · 320"), ("mp3-192", "MP3 · 192"), ("m4a", "M4A"), ("flac", "FLAC")];
 const PEEK: usize = 5;
-const CHIPS_PER_ROW: usize = 5;
 
 #[derive(Deserialize, Clone, Default)]
 #[serde(default)]
@@ -83,11 +82,6 @@ fn video_id_of(u: &str) -> Option<String> {
     u.query_pairs().find(|(k, _)| k == "v").map(|(_, v)| v.to_string())
 }
 
-fn chip_rows(chips: Vec<FormatChip>) -> ModelRc<ChipRow> {
-    let rows: Vec<ChipRow> = chips.chunks(CHIPS_PER_ROW).map(|c| ChipRow { chips: ModelRc::new(VecModel::from(c.to_vec())) }).collect();
-    ModelRc::new(VecModel::from(rows))
-}
-
 impl App {
     pub fn wire_capture(self: &Rc<Self>, ui: &AppWindow) {
         let g = ui.global::<Cap>();
@@ -129,8 +123,7 @@ impl App {
             app.cap_render();
         });
         on!(on_pick_audio, |app, i| {
-            let i = (i / 1000) as usize * CHIPS_PER_ROW + (i % 1000) as usize;
-            if let Some((q, _)) = FILE_AUDIO.get(i) {
+            if let Some((q, _)) = FILE_AUDIO.get(i as usize) {
                 let mut c = app.cap.borrow_mut();
                 if c.is_playlist {
                     c.zip_quality = q.to_string();
@@ -143,7 +136,7 @@ impl App {
             app.cap_render();
         });
         on!(on_pick_video, |app, i| {
-            let i = (i / 1000) as usize * CHIPS_PER_ROW + (i % 1000) as usize;
+            let i = i as usize;
             {
                 let mut c = app.cap.borrow_mut();
                 if i < c.formats.len() {
@@ -286,13 +279,13 @@ impl App {
         );
         let picked = if c.is_playlist { Some(c.zip_quality.as_str()) } else { c.audio.as_deref() };
         let audio: Vec<FormatChip> = FILE_AUDIO.iter().map(|(q, label)| FormatChip { label: (*label).into(), size: SharedString::default(), on: picked == Some(*q) }).collect();
-        g.set_audio(chip_rows(audio));
+        g.set_audio(ModelRc::new(VecModel::from(audio)));
         let video: Vec<FormatChip> = if c.is_playlist || c.is_music {
             vec![]
         } else {
             c.formats.iter().enumerate().map(|(i, f)| FormatChip { label: f.resolution.clone().into(), size: f.size_display.clone().into(), on: c.audio.is_none() && c.video == Some(i) }).collect()
         };
-        g.set_video(chip_rows(video));
+        g.set_video(ModelRc::new(VecModel::from(video)));
         let shown = if c.show_all { c.tracks.len() } else { c.tracks.len().min(PEEK) };
         let peek: Vec<PeekTrack> = c.tracks[..shown]
             .iter()
