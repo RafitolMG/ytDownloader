@@ -371,9 +371,9 @@ export component SearchPage inherits Page {
     }
     if Srch.searching && !Srch.loading && Srch.tab == "all" && Srch.suggestions.length > 0: Section {
         title: T.tr("search.suggestions");
-        HorizontalLayout {
+        // wraps onto more lines like the web's flex-wrap
+        FlexboxLayout {
             spacing: 8px;
-            alignment: start;
             for s in Srch.suggestions: TextChip { text: s; clicked => { Srch.pick(s); } }
         }
     }
