@@ -1,0 +1,399 @@
+import { Theme } from "../theme.slint";
+import { T } from "../i18n.slint";
+import { Icons } from "../icons.slint";
+import { Player, CardItem, TrackItem, Nav } from "../state.slint";
+import { Button, Variant, IconButton, PlayFab, Chip, Icon } from "../widgets/base.slint";
+import { Page, PageTitle } from "../widgets/page.slint";
+import { Section, Notice, RowSkeletons, CardSkeletons, Shelf, CardGrid, CardArt, TileGrid } from "../widgets/cards.slint";
+import { TrackRow } from "../widgets/tracks.slint";
+import { Cover } from "../widgets/cover.slint";
+import { TrackRows, RowList } from "../widgets/collection.slint";
+import { LinkPanel, Cap } from "../capture.slint";
+
+// A YouTube video from "videos": previews on click, downloads, or opens
+// the link panel for formats.
+export struct VideoItem {
+    id: string,
+    title: string,
+    sub: string,
+    thumb: string,
+    duration: string,
+    dl: int,
+    pct: int,
+}
+
+export global Srch {
+    in-out property <string> text;
+    in property <string> tab: "all";
+    in property <bool> searching;
+    // nothing typed yet
+    in property <[string]> recent;
+    // and the genres to browse
+    in property <bool> browse-loading;
+    in property <string> genres-list;
+    in property <[CardItem]> genres;
+    in property <string> tiles-title;
+    in property <[CardItem]> genre-tiles;
+    in property <[CardItem]> mood-tiles;
+    callback pick(string);
+    callback forget(string);
+    callback clear-recent();
+    // results
+    in property <bool> loading;
+    in property <string> notice;
+    in property <string> notice-hint;
+    // the top result: an artist or a song
+    in property <bool> has-top;
+    in property <CardItem> top;
+    in property <string> top-tag;
+    in property <bool> top-playing;
+    callback top-open();
+    callback top-play();
+    // the songs next to it (all), or every song here (songs)
+    in property <string> songs-list;
+    in property <[TrackItem]> songs;
+    in property <int> songs-count;
+    in property <string> artists-list;
+    in property <[CardItem]> artists;
+    in property <string> albums-list;
+    in property <[CardItem]> albums;
+    in property <bool> albums-loading;
+    in property <string> remote-list;
+    in property <[TrackItem]> remote;
+    in property <bool> remote-loading;
+    in property <bool> remote-failed;
+    in property <[string]> suggestions;
+    in property <[VideoItem]> videos;
+    in property <string> playing-video;
+    callback edited(string);
+    callback submit();
+    callback pick-tab(string);
+    callback play-video(int);
+    callback download-video(int);
+    callback video-options(int);
+}
+
+component SeeAll inherits Rectangle {
+    in property <string> to;
+    width: see.preferred-width;
+    height: 24px;
+    see := Text {
+        text: T.tr("common.seeAll").to-uppercase(); font-family: Theme.pixel; font-size: 14px; letter-spacing: 1.4px;
+        color: touch.has-hover ? Theme.cool : Theme.ink-lo; vertical-alignment: center;
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { Srch.pick-tab(root.to); } }
+}
+
+component SearchBar inherits Rectangle {
+    height: 52px;
+    border-radius: 2px;
+    background: #241240f5;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.cool : #b537f259;
+    drop-shadow-blur: 24px; drop-shadow-offset-y: 8px; drop-shadow-color: #00000059;
+    HorizontalLayout {
+        padding-left: 16px; padding-right: 8px; spacing: 12px;
+        Text { text: ">"; font-family: Theme.pixel; font-size: 24px; color: Theme.hot; vertical-alignment: center; }
+        Rectangle {
+            horizontal-stretch: 1;
+            clip: true;
+            input := TextInput {
+                width: parent.width;
+                text <=> Srch.text;
+                font-family: Theme.pixel; font-size: 24px; color: Theme.ink-hi;
+                vertical-alignment: center; single-line: true;
+                edited => { Srch.edited(self.text); }
+                accepted => { Srch.submit(); }
+                init => { self.focus(); }
+                changed has-focus => { if !self.has-focus { Srch.submit(); } }
+                property <int> focus-req: Nav.search-focus;
+                changed focus-req => { self.focus(); }
+            }
+            if Srch.text == "": Text { width: parent.width; text: T.tr("search.placeholder"); font-family: Theme.pixel; font-size: 24px; color: Theme.ink-lo; vertical-alignment: center; overflow: elide; }
+        }
+        if Srch.text != "": Rectangle {
+            width: 32px; height: 32px; y: (parent.height - self.height) / 2;
+            border-radius: 2px;
+            background: clear.has-hover ? Theme.violet.with-alpha(0.15) : transparent;
+            Icon { source: Icons.x; size: 20px; tint: clear.has-hover ? Theme.ink-hi : Theme.ink-mid; }
+            clear := TouchArea { mouse-cursor: pointer; clicked => { Srch.text = ""; Srch.edited(""); input.focus(); } }
+        }
+    }
+}
+
+component TextChip inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    height: 34px;
+    width: row.preferred-width;
+    border-radius: 2px;
+    border-width: 1px;
+    border-color: touch.has-hover ? Theme.cool.with-alpha(0.6) : Theme.border;
+    background: #2d1b4e59;
+    row := HorizontalLayout {
+        padding-left: 13px; padding-right: 13px; spacing: 8px;
+        Icon { y: (parent.height - 14px) / 2; source: Icons.search; size: 14px; tint: Theme.ink-mid; }
+        Text { text: root.text; font-size: 14px; font-weight: 600; color: touch.has-hover ? Theme.ink-hi : Theme.ink-mid; vertical-alignment: center; }
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+component DeckTag inherits Rectangle {
+    in property <string> text;
+    width: tag.preferred-width + 13px;
+    height: 22px;
+    border-radius: 2px;
+    background: #0d042099;
+    tag := Text { text: root.text.to-uppercase(); font-family: Theme.pixel; font-size: 16px; letter-spacing: 1.3px; color: Theme.ink-mid; }
+}
+
+component TopResult inherits Rectangle {
+    height: max(240px, col.preferred-height);
+    border-radius: 6px;
+    background: touch.has-hover
+        ? @linear-gradient(150deg, #6f41ac99 0%, #2e1650b3 100%)
+        : @linear-gradient(150deg, #5b378e8c 0%, #241240a6 100%);
+    border-width: 1px;
+    border-color: #b537f22e;
+    touch := TouchArea { mouse-cursor: pointer; clicked => { Srch.top-open(); } }
+    col := VerticalLayout {
+        padding: 20px;
+        spacing: 0px;
+        alignment: start;
+        HorizontalLayout { alignment: start; CardArt { card: Srch.top; side: 96px; } }
+        Rectangle { height: 16px; }
+        Text { text: Srch.top.title; font-size: 24px; font-weight: 800; color: Theme.ink-hi; wrap: word-wrap; overflow: elide; max-height: 62px; }
+        Rectangle { height: 4px; }
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            DeckTag { text: Srch.top-tag; }
+            if Srch.top.sub != "": Text { text: Srch.top.sub; font-size: 14px; color: Theme.ink-mid; vertical-alignment: center; overflow: elide; }
+        }
+    }
+    if Srch.top.kind != "artist": PlayFab {
+        x: parent.width - self.width - 20px;
+        y: parent.height - self.height - 20px;
+        size: "lg";
+        playing: Srch.top-playing;
+        clicked => { Srch.top-play(); }
+    }
+}
+
+component VideoRow inherits Rectangle {
+    in property <VideoItem> v;
+    in property <int> index;
+    property <bool> current: Srch.playing-video == v.id;
+    height: row.preferred-height;
+    border-radius: 6px;
+    background: touch.has-hover ? Theme.violet.with-alpha(0.1) : transparent;
+    touch := TouchArea { mouse-cursor: pointer; clicked => { Srch.play-video(root.index); } }
+    row := HorizontalLayout {
+        padding-left: 8px; padding-right: 4px; padding-top: 14px; padding-bottom: 14px;
+        spacing: 12px;
+        Rectangle {
+            width: Theme.sm ? 176px : 144px;
+            height: self.width * 9 / 16;
+            border-radius: 2px;
+            clip: true;
+            Cover { url: root.v.thumb; px: 352; width: parent.width; height: parent.height; }
+            if root.v.duration != "": Rectangle {
+                x: parent.width - self.width - 4px; y: parent.height - self.height - 4px;
+                width: dur.preferred-width + 8px; height: 18px;
+                border-radius: 1px;
+                background: #0d0420d9;
+                dur := Text { text: root.v.duration; font-family: Theme.pixel; font-size: 14px; color: Theme.ink-hi; }
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: start;
+            padding-top: 2px;
+            spacing: 2px;
+            Text { text: root.v.title; font-size: 15px; font-weight: 550; color: root.current ? Theme.hot-ink : Theme.ink-hi; wrap: word-wrap; overflow: elide; max-height: 40px; }
+            Text { text: root.v.sub; font-size: 13px; color: Theme.ink-lo; overflow: elide; }
+        }
+        HorizontalLayout {
+            width: 80px;
+            horizontal-stretch: 0;
+            spacing: 0px;
+            alignment: start;
+            Rectangle {
+                width: 40px; height: 40px;
+                if root.v.dl == 1: Text { text: root.v.pct + "%"; font-family: Theme.pixel; font-size: 15px; color: Theme.cool; horizontal-alignment: center; vertical-alignment: center; }
+                if root.v.dl != 1: IconButton {
+                    icon: root.v.dl == 2 ? Icons.check : Icons.cloud-download;
+                    tint: Theme.cool;
+                    enabled: root.v.dl != 2;
+                    label: T.tr("track.download");
+                    clicked => { Srch.download-video(root.index); }
+                }
+            }
+            IconButton {
+                icon: Icons.sliders-horizontal; icon-size: 18px; label: T.tr("search.moreOptions");
+                clicked => { Srch.video-options(root.index); }
+            }
+        }
+    }
+}
+
+export component SearchPage inherits Page {
+    if Theme.md: PageTitle { text: T.tr("nav.search"); }
+    if Theme.md: Rectangle { height: 16px; }
+    HorizontalLayout {
+        alignment: start;
+        SearchBar { width: min(640px, parent.width); }
+    }
+
+    // a pasted link
+    if Cap.open && !Srch.searching: VerticalLayout {
+        padding-top: 20px;
+        LinkPanel { }
+    }
+
+    // nothing typed: recent searches, then genres and moods to browse
+    if !Srch.searching && !Cap.open: VerticalLayout {
+        padding-top: 24px;
+        if Srch.recent.length > 0: Section {
+        title: T.tr("search.recent");
+        text-action: T.tr("search.clearRecent");
+        text-act => { Srch.clear-recent(); }
+        for r in Srch.recent: Rectangle {
+            x: -8px; width: parent.width + 16px;
+            height: 48px;
+            border-radius: 6px;
+            background: rt.has-hover ? Theme.violet.with-alpha(0.1) : transparent;
+            rt := TouchArea { mouse-cursor: pointer; clicked => { Srch.pick(r); } }
+            HorizontalLayout {
+                padding-left: 8px; padding-right: 4px; spacing: 12px;
+                Icon { y: (parent.height - 20px) / 2; source: Icons.history; size: 20px; tint: Theme.ink-lo; }
+                Text { horizontal-stretch: 1; text: r; font-size: 15px; color: Theme.ink-hi; vertical-alignment: center; overflow: elide; }
+                IconButton { y: (parent.height - self.height) / 2; size: "sm"; icon: Icons.x; label: T.tr("common.delete"); clicked => { Srch.forget(r); } }
+            }
+        }
+    }
+
+        if Srch.browse-loading: TileGrid { skeletons: 8; }
+        if Srch.genres.length > 0: Section {
+            title: T.tr("explore.yours");
+            Shelf { cards: Srch.genres; list: Srch.genres-list; }
+        }
+        if Srch.genre-tiles.length > 0: Section {
+            title: Srch.tiles-title;
+            TileGrid { cards: Srch.genre-tiles; list: "search.genres"; }
+        }
+        if Srch.mood-tiles.length > 0: Section {
+            title: T.tr("explore.moods");
+            TileGrid { cards: Srch.mood-tiles; list: "search.moods"; }
+        }
+    }
+
+    if Srch.searching: HorizontalLayout {
+        padding-top: 16px;
+        padding-bottom: 20px;
+        spacing: 8px;
+        alignment: start;
+        Chip { text: T.tr("search.all"); on: Srch.tab == "all"; clicked => { Srch.pick-tab("all"); } }
+        Chip { text: T.tr("search.songs"); on: Srch.tab == "songs"; clicked => { Srch.pick-tab("songs"); } }
+        Chip { text: T.tr("search.albums"); on: Srch.tab == "albums"; clicked => { Srch.pick-tab("albums"); } }
+        Chip { text: T.tr("search.artists"); on: Srch.tab == "artists"; clicked => { Srch.pick-tab("artists"); } }
+        Chip { text: T.tr("search.videos"); on: Srch.tab == "videos"; clicked => { Srch.pick-tab("videos"); } }
+    }
+
+    if Srch.searching && Srch.loading: RowSkeletons { count: 8; }
+    if Srch.searching && !Srch.loading && Srch.notice != "": Notice { icon: Icons.search; title: Srch.notice; hint: Srch.notice-hint; }
+
+    // all: top result and songs side by side on wide windows
+    if Srch.searching && !Srch.loading && Srch.tab == "all" && (Srch.has-top || Srch.songs.length > 0): Rectangle {
+        height: Theme.lg ? max(top-col.preferred-height, songs-col.preferred-height) + 36px : top-col.preferred-height + songs-col.preferred-height + 24px + 36px;
+        top-col := VerticalLayout {
+            x: 0; y: 0;
+            height: self.preferred-height;
+            alignment: start;
+            width: Theme.lg ? min(352px, (parent.width - 24px) / 2) : parent.width;
+            spacing: 12px;
+            if Srch.has-top: Text { text: T.tr("search.topResult"); font-size: 22px; font-weight: 750; color: Theme.ink-hi; }
+            if Srch.has-top: TopResult { }
+        }
+        songs-col := VerticalLayout {
+            x: Theme.lg ? top-col.width + 24px : 0;
+            y: Theme.lg ? 0 : top-col.preferred-height + 24px;
+            width: Theme.lg ? parent.width - top-col.width - 24px : parent.width;
+            height: self.preferred-height;
+            alignment: start;
+            spacing: 12px;
+            if Srch.songs.length > 0: HorizontalLayout {
+                Text { horizontal-stretch: 1; text: T.tr("search.songs"); font-size: 22px; font-weight: 750; color: Theme.ink-hi; }
+                SeeAll { to: "songs"; }
+            }
+            RowList { rows: Srch.songs; list: Srch.songs-list; }
+        }
+    }
+    if Srch.searching && !Srch.loading && Srch.tab == "all" && Srch.artists.length > 0: Section {
+        title: T.tr("search.artists");
+        text-action: T.tr("common.seeAll");
+        text-act => { Srch.pick-tab("artists"); }
+        Shelf { cards: Srch.artists; list: Srch.artists-list; }
+    }
+    if Srch.searching && !Srch.loading && Srch.tab == "all" && (Srch.albums-loading || Srch.albums.length > 0): Section {
+        title: T.tr("search.albums");
+        text-action: T.tr("common.seeAll");
+        text-act => { Srch.pick-tab("albums"); }
+        if Srch.albums-loading: CardSkeletons { }
+        if !Srch.albums-loading: Shelf { cards: Srch.albums; list: Srch.albums-list; }
+    }
+
+    // songs: every song here
+    if Srch.searching && !Srch.loading && Srch.tab == "songs" && Srch.songs-count > 0: Section {
+        title: T.tr("search.inLibrary");
+        TrackRows {
+            list: Srch.songs-list; rows: Srch.songs; count: Srch.songs-count; numbered: false;
+            scroll-top: 0px;
+        }
+    }
+
+    // songs on YouTube Music (all, songs)
+    if Srch.searching && !Srch.loading && (Srch.tab == "all" || Srch.tab == "songs") && Srch.remote-failed: Text {
+        text: T.tr("search.ytmFailed"); font-size: 14px; color: Theme.ink-lo; height: 52px;
+    }
+    if Srch.searching && !Srch.loading && (Srch.tab == "all" || Srch.tab == "songs") && Srch.remote-loading: Section {
+        title: T.tr("search.onYtm"); note: T.tr("search.searchingYtm");
+        RowSkeletons { count: 4; }
+    }
+    if Srch.searching && !Srch.loading && (Srch.tab == "all" || Srch.tab == "songs") && !Srch.remote-loading && Srch.remote.length > 0: Section {
+        title: T.tr("search.onYtm"); note: T.tr("search.onYtmNote");
+        RowList { rows: Srch.remote; list: Srch.remote-list; }
+    }
+
+    if Srch.searching && !Srch.loading && Srch.tab == "all" && Srch.notice == "": Section {
+        title: T.tr("search.videos"); note: T.tr("search.videosNote");
+        HorizontalLayout { alignment: start; TextChip { text: T.p("search.searchVideos", "q", Srch.text); clicked => { Srch.pick-tab("videos"); } } }
+    }
+    if Srch.searching && !Srch.loading && Srch.tab == "all" && Srch.suggestions.length > 0: Section {
+        title: T.tr("search.suggestions");
+        // wraps onto more lines like the web's flex-wrap
+        FlexboxLayout {
+            spacing: 8px;
+            for s in Srch.suggestions: TextChip { text: s; clicked => { Srch.pick(s); } }
+        }
+    }
+
+    // albums / artists: grids
+    if Srch.searching && !Srch.loading && Srch.tab == "albums" && Srch.albums-loading: CardSkeletons { count: 6; }
+    if Srch.searching && !Srch.loading && Srch.tab == "albums" && !Srch.albums-loading: CardGrid { cards: Srch.albums; list: Srch.albums-list; }
+    if Srch.searching && !Srch.loading && Srch.tab == "artists": CardGrid { cards: Srch.artists; list: Srch.artists-list; }
+
+    // videos
+    if Srch.searching && !Srch.loading && Srch.tab == "videos" && Cap.open: VerticalLayout {
+        padding-bottom: 24px;
+        LinkPanel { }
+    }
+    if Srch.searching && !Srch.loading && Srch.tab == "videos": Rectangle {
+        height: vids.preferred-height;
+        vids := VerticalLayout {
+            x: -8px; width: parent.width + 16px;
+            spacing: 4px;
+            for v[i] in Srch.videos: VideoRow { v: v; index: i; }
+        }
+    }
+}

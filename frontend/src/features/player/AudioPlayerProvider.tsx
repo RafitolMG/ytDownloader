@@ -20,8 +20,7 @@ import {
   msSetPosition,
   msSetQueue,
 } from './mediaSession'
-import { resolveArtworkUrl } from '@/shared/lib/thumbnail'
-import { nativeCoverDataUrl } from './nativeCover'
+import { knownTrackArt, trackArt, type TrackArt } from './trackArt'
 import { offlineIndex } from '@/features/offline/offlineIndex'
 import { getPlaybackTime, setPlaybackTime } from './playbackStore'
 import { catalogToLibrary } from '@/shared/lib/libraryItem'
@@ -803,37 +802,36 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
       artist: current.artist ?? '',
       album: current.album ?? undefined,
     }
-    // Prefer the square YT Music album cover (proper art, no awkward 16:9 crop
-    // in the notification). Fall back to a verified hi-res video frame when YT
-    // Music has none.
-    void (async () => {
-      // Prefer the cover saved alongside an offline download — no network, and
-      // it's the same square art we'd otherwise fetch.
-      let art: string | null | undefined = offlineIndex.getCover(vid)
-      if (!art) {
-        try {
-          art = (await api.trackCover(vid)).cover_url
-        } catch {
-          /* ignore */
-        }
-      }
-      if (!art) art = await resolveArtworkUrl(current.thumbnail_url)
-      if (cancelled) return
-      setCoverUrl(art ?? null)
-      // Fast path: title/artist/album + the WebView session's artwork (from the
-      // URL) show immediately.
-      msSetMetadata({ ...base, artworkUrl: art })
-      // Native only: re-hand the cover as a data: URL the plugin can actually
-      // render (its loader can't fetch remote/capacitor_file URLs), so the
-      // notification/lock-screen art is reliable offline. No-op on web.
-      const nativeArt = await nativeCoverDataUrl(vid, art ?? null)
-      if (cancelled || !nativeArt) return
-      msSetMetadata({ ...base, artworkUrl: nativeArt })
-    })()
+    // The square YT Music cover when there is one, else a verified hi-res video
+    // frame (see trackArt). Usually ready already: it was fetched while the
+    // previous song played, so title and cover change together.
+    const show = (art: TrackArt) => {
+      setCoverUrl(art.url)
+      msSetMetadata({ ...base, artworkUrl: art.native ?? art.url })
+    }
+    const known = knownTrackArt(vid)
+    if (known) {
+      show(known)
+      return
+    }
+    // The title can't wait for the cover.
+    msSetMetadata({ ...base, artworkUrl: null })
+    void trackArt(current).then((art) => {
+      if (!cancelled) show(art)
+    })
     return () => {
       cancelled = true
     }
   }, [current && trackKey(current)])
+
+  // The next song's cover, while this one plays. Not right away, so it doesn't
+  // compete with the song that just started.
+  const nextUp = pos >= 0 && pos + 1 < order.length ? queue[order[pos + 1]] : undefined
+  useEffect(() => {
+    if (!nextUp) return
+    const id = window.setTimeout(() => void trackArt(nextUp), 4000)
+    return () => window.clearTimeout(id)
+  }, [nextUp?.video_id])
 
   useEffect(() => {
     // 'playing' is what starts the native foreground service.

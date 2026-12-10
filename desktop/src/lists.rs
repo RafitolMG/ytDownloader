@@ -1,0 +1,232 @@
+//! Every row and card on screen belongs to a named list. The UI only holds
+//! the drawn fields (`TrackItem`, `CardItem`); the full tracks and what a card
+//! leads to stay here, so a click (`list`, `index`) finds them.
+
+use crate::app::{App, Route};
+use crate::model::{DailyMix, Track};
+use crate::*;
+use slint::{Model, ModelRc, SharedString, VecModel};
+use std::rc::Rc;
+
+#[derive(Clone, Debug)]
+pub enum Target {
+    /// A song in `List::tracks`, at the card's index.
+    Track(usize),
+    Mix(DailyMix),
+    Artist(String),
+    Playlist(String),
+    Liked,
+    Album(String),
+    /// An album grouped from the library: its songs are `tracks[first..first + len]`.
+    LocalAlbum { title: String, artist: String, first: usize, len: usize },
+    Genre(String),
+    YtmPlaylist(String),
+}
+
+#[derive(Default)]
+pub struct List {
+    pub tracks: Vec<Track>,
+    pub targets: Vec<Target>,
+    /// Where playback started, for the player's "playing from".
+    pub label: String,
+    pub from: Option<Route>,
+    /// The rows on screen: all of them, or for a long list a window of `all`.
+    pub rows: Option<Rc<VecModel<TrackItem>>>,
+    pub all: Option<Vec<TrackItem>>,
+    pub start: usize,
+    pub cards: Option<Rc<VecModel<CardItem>>>,
+    /// Track-menu extras for this list.
+    pub menu: MenuOpts,
+}
+
+#[derive(Default, Clone)]
+pub struct MenuOpts {
+    pub hide_album: bool,
+    pub hide_artist: Option<String>,
+    /// "Remove from this playlist" (playlist id).
+    pub remove_from: Option<String>,
+}
+
+/// Rows built at a time for a long list (`TrackRows`): about two screens.
+const WINDOW: usize = 64;
+
+pub fn key(t: &Track) -> String {
+    if t.playable() { format!("{}/{}/{}", t.video_id, t.codec, t.bitrate) } else { format!("{}/preview", t.video_id) }
+}
+
+/// A YouTube Music row with its catalog twin plays that instead.
+pub fn resolved(t: &Track) -> Track {
+    match &t.catalog {
+        Some(c) if c.playable() => (**c).clone(),
+        _ => t.clone(),
+    }
+}
+
+impl App {
+    fn unknown(&self) -> String {
+        self.t("common.unknownArtist")
+    }
+
+    pub fn track_item(&self, t: &Track, show_album: bool) -> TrackItem {
+        let title = if t.title.is_empty() { t.video_id.clone() } else { t.title.clone() };
+        let artist = if t.artist.is_empty() { self.unknown() } else { t.artist.clone() };
+        let sub = if show_album && !t.album.is_empty() && t.playable() { format!("{artist} · {}", t.album) } else { artist };
+        TrackItem {
+            pos: 0,
+            key: key(t).into(),
+            id: t.video_id.clone().into(),
+            title: title.into(),
+            sub: sub.into(),
+            sub2: SharedString::default(),
+            cover: t.thumbnail_url.clone().into(),
+            duration: fmt::opt_duration(t.duration_sec).into(),
+            remote: !t.playable(),
+            liked: t.playable() && self.is_liked(t),
+            dl: 0,
+            pct: 0,
+            dl_error: SharedString::default(),
+            tag: SharedString::default(),
+            tag_kind: SharedString::default(),
+            trail: SharedString::default(),
+        }
+    }
+
+    pub fn track_card(&self, t: &Track, sub: Option<String>) -> CardItem {
+        let title = if t.title.is_empty() { t.video_id.clone() } else { t.title.clone() };
+        CardItem {
+            kind: if t.playable() { "track".into() } else { "remote".into() },
+            id: t.video_id.clone().into(),
+            title: title.into(),
+            sub: sub.unwrap_or_else(|| if t.artist.is_empty() { self.unknown() } else { t.artist.clone() }).into(),
+            cover: t.thumbnail_url.clone().into(),
+            covers: ModelRc::default(),
+            label: SharedString::default(),
+            accent: 0,
+            key: key(t).into(),
+            playable: true,
+            dl: 0,
+            pct: 0,
+            private: false,
+        }
+    }
+
+    /// Register rows; returns the model the page shows.
+    pub fn set_rows(&self, name: &str, tracks: Vec<Track>, mut items: Vec<TrackItem>, label: String, from: Option<Route>) -> ModelRc<TrackItem> {
+        for (i, it) in items.iter_mut().enumerate() {
+            it.pos = i as i32;
+        }
+        let model = Rc::new(VecModel::from(items));
+        self.lists.borrow_mut().insert(
+            name.to_string(),
+            List { tracks, label, from, rows: Some(model.clone()), ..Default::default() },
+        );
+        ModelRc::from(model)
+    }
+
+    /// Like `set_rows` for a list of any length: the model holds a window.
+    pub fn set_long_rows(&self, name: &str, tracks: Vec<Track>, mut items: Vec<TrackItem>, label: String, from: Option<Route>, menu: MenuOpts) -> ModelRc<TrackItem> {
+        for (i, it) in items.iter_mut().enumerate() {
+            it.pos = i as i32;
+        }
+        let model = Rc::new(VecModel::from(items[..items.len().min(WINDOW)].to_vec()));
+        self.lists.borrow_mut().insert(
+            name.to_string(),
+            List { tracks, label, from, rows: Some(model.clone()), all: Some(items), menu, ..Default::default() },
+        );
+        ModelRc::from(model)
+    }
+
+    /// The list scrolled: rebuild its window around `first`.
+    pub fn row_window(&self, name: &str, first: usize) {
+        let mut lists = self.lists.borrow_mut();
+        let Some(l) = lists.get_mut(name) else { return };
+        let (Some(all), Some(rows)) = (&l.all, &l.rows) else { return };
+        // A screen behind, the rest ahead; moved in steps so small scrolls
+        // don't touch it.
+        let start = (first.saturating_sub(16) / 8 * 8).min(all.len().saturating_sub(WINDOW));
+        if start == l.start {
+            return;
+        }
+        l.start = start;
+        for i in 0..rows.row_count() {
+            if let Some(r) = all.get(start + i) {
+                rows.set_row_data(i, r.clone());
+            }
+        }
+    }
+
+    pub fn set_menu(&self, name: &str, menu: MenuOpts) {
+        if let Some(l) = self.lists.borrow_mut().get_mut(name) {
+            l.menu = menu;
+        }
+    }
+
+    /// Register cards; `tracks` holds the songs `Target::Track` points at.
+    pub fn set_cards(&self, name: &str, tracks: Vec<Track>, cards: Vec<(CardItem, Target)>, label: String, from: Option<Route>) -> ModelRc<CardItem> {
+        let (items, targets): (Vec<_>, Vec<_>) = cards.into_iter().unzip();
+        let model = Rc::new(VecModel::from(items));
+        self.lists.borrow_mut().insert(
+            name.to_string(),
+            List { tracks, targets, label, from, cards: Some(model.clone()), ..Default::default() },
+        );
+        ModelRc::from(model)
+    }
+
+    /// Light every visible ♥ for `key` after a like or unlike.
+    pub fn refresh_liked(&self, key: &str, liked: bool) {
+        for list in self.lists.borrow_mut().values_mut() {
+            if let Some(all) = list.all.as_mut() {
+                for r in all.iter_mut().filter(|r| r.key == key) {
+                    r.liked = liked;
+                }
+            }
+            if let Some(rows) = &list.rows {
+                for i in 0..rows.row_count() {
+                    let mut r = rows.row_data(i).unwrap();
+                    if r.key == key && r.liked != liked {
+                        r.liked = liked;
+                        rows.set_row_data(i, r);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Download progress of a remote song on every row and card showing it.
+    pub fn refresh_download(&self, video_id: &str, dl: i32, pct: i32, error: &str) {
+        for list in self.lists.borrow_mut().values_mut() {
+            if let Some(all) = list.all.as_mut() {
+                for r in all.iter_mut().filter(|r| r.remote && r.id == video_id) {
+                    r.dl = dl;
+                    r.pct = pct;
+                    r.dl_error = error.into();
+                }
+            }
+            if let Some(rows) = &list.rows {
+                for i in 0..rows.row_count() {
+                    let mut r = rows.row_data(i).unwrap();
+                    if r.remote && r.id == video_id {
+                        r.dl = dl;
+                        r.pct = pct;
+                        r.dl_error = error.into();
+                        rows.set_row_data(i, r);
+                    }
+                }
+            }
+            if let Some(cards) = &list.cards {
+                for i in 0..cards.row_count() {
+                    let mut c = cards.row_data(i).unwrap();
+                    if c.kind == "remote" && c.id == video_id {
+                        c.dl = dl;
+                        c.pct = pct;
+                        cards.set_row_data(i, c);
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn strings(v: &[String]) -> ModelRc<SharedString> {
+    ModelRc::new(VecModel::from(v.iter().map(SharedString::from).collect::<Vec<_>>()))
+}

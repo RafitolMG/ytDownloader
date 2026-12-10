@@ -1,0 +1,252 @@
+import { Theme } from "theme.slint";
+import { T } from "i18n.slint";
+import { Icons } from "icons.slint";
+import { Player } from "state.slint";
+import { Icon, Spinner } from "widgets/base.slint";
+import { Cover } from "widgets/cover.slint";
+
+// `.transport-btn`: lit cyan when on.
+export component TransportButton inherits Rectangle {
+    in property <image> icon;
+    in property <length> icon-size: 20px;
+    in property <bool> on;
+    in property <bool> enabled: true;
+    in property <bool> danger;
+    in property <string> tip;
+    callback clicked();
+    width: 40px;
+    height: 40px;
+    border-radius: 2px;
+    background: touch.has-hover && enabled ? Theme.violet.with-alpha(0.15) : transparent;
+    opacity: enabled ? 1 : 0.3;
+    Icon {
+        source: root.icon;
+        size: root.icon-size;
+        tint: root.danger ? Theme.crit : root.on ? Theme.cool : touch.has-hover && root.enabled ? Theme.ink-hi : Theme.ink-mid;
+    }
+    touch := TouchArea { mouse-cursor: root.enabled ? pointer : not-allowed; clicked => { if root.enabled { root.clicked(); } } }
+}
+
+export component PlayPause inherits Rectangle {
+    in property <string> size: "md";
+    width: size == "lg" ? 72px : Theme.short ? 40px : 44px;
+    height: self.width;
+    border-radius: self.width / 2;
+    background: @linear-gradient(135deg, #ff5a94 0%, Theme.hot 45%, #c2189b 100%);
+    drop-shadow-blur: 18px; drop-shadow-offset-y: 6px; drop-shadow-color: Theme.hot.with-alpha(0.45);
+    property <length> glyph: size == "lg" ? 32px : 20px;
+    if Player.loading: Spinner { size: glyph; tint: Theme.page; }
+    if !Player.loading: Icon {
+        source: Player.playing ? Icons.pause-filled : Icons.play-filled;
+        tint: Theme.page; size: glyph;
+        x: (parent.width - self.width) / 2 + (Player.playing ? 0px : 1px);
+    }
+    Rectangle { border-radius: parent.border-radius; background: touch.has-hover ? #ffffff1a : transparent; }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { Player.toggle(); } }
+}
+
+export component Transport inherits HorizontalLayout {
+    in property <bool> big;
+    spacing: big ? 28px : 12px;
+    alignment: center;
+    property <length> ic: big ? 28px : 20px;
+    property <length> small: big ? 24px : 18px;
+    TransportButton {
+        y: (parent.height - self.height) / 2;
+        icon: Icons.shuffle; icon-size: small; on: Player.shuffle;
+        clicked => { Player.toggle-shuffle(); }
+    }
+    TransportButton {
+        y: (parent.height - self.height) / 2;
+        icon: Icons.skip-back-filled; icon-size: ic; enabled: Player.has-prev;
+        clicked => { Player.prev(); }
+    }
+    PlayPause { size: root.big ? "lg" : "md"; }
+    TransportButton {
+        y: (parent.height - self.height) / 2;
+        icon: Icons.skip-forward-filled; icon-size: ic; enabled: Player.has-next;
+        clicked => { Player.next(); }
+    }
+    TransportButton {
+        y: (parent.height - self.height) / 2;
+        icon: Player.repeat == 2 ? Icons.repeat-1 : Icons.repeat; icon-size: small; on: Player.repeat != 0;
+        clicked => { Player.cycle-repeat(); }
+    }
+}
+
+// Draggable progress bar with the times on either side.
+export component Scrubber inherits HorizontalLayout {
+    // Set from the pointer while dragging (-1 otherwise): a binding on the
+    // bar's own width would loop through the layout.
+    property <float> held: -1;
+    property <float> ratio: held >= 0 ? held : Player.duration > 0 ? min(1, Player.position / Player.duration) : 0;
+    spacing: 12px;
+    Text {
+        width: 40px; horizontal-alignment: right; vertical-alignment: center;
+        text: root.held >= 0 ? root.fmt(root.held * Player.duration) : Player.position-text;
+        font-family: Theme.pixel; font-size: 16px; color: Theme.ink-lo;
+    }
+    drag := TouchArea {
+        height: 16px;
+        y: (parent.height - self.height) / 2;
+        mouse-cursor: pointer;
+        pointer-event(e) => {
+            if Player.duration <= 0 { return; }
+            if e.kind == PointerEventKind.down {
+                root.held = clamp(self.mouse-x / self.width, 0, 1);
+            } else if e.kind == PointerEventKind.up && root.held >= 0 {
+                Player.seek(clamp(self.mouse-x / self.width, 0, 1) * Player.duration);
+                root.held = -1;
+            } else if e.kind == PointerEventKind.cancel {
+                root.held = -1;
+            }
+        }
+        moved => { if root.held >= 0 { root.held = clamp(self.mouse-x / self.width, 0, 1); } }
+        Rectangle {
+            height: 4px;
+            border-radius: 2px;
+            background: #fdf4ff24;
+            clip: true;
+            Rectangle {
+                x: 0;
+                width: parent.width * root.ratio;
+                background: @linear-gradient(90deg, Theme.violet 0%, Theme.hot 55%, Theme.cool 100%);
+            }
+        }
+        if drag.has-hover || drag.pressed: Rectangle {
+            x: parent.width * root.ratio - 6.4px;
+            width: 12.8px; height: 12.8px;
+            border-radius: 6.4px;
+            background: Theme.ink-hi;
+            drop-shadow-blur: 24px; drop-shadow-color: Theme.hot.with-alpha(0.45);
+        }
+    }
+    Text {
+        width: 40px; vertical-alignment: center;
+        text: Player.duration-text;
+        font-family: Theme.pixel; font-size: 16px; color: Theme.ink-lo;
+    }
+    function fmt(s: float) -> string {
+        floor(s / 60) + ":" + (mod(floor(s), 60) < 10 ? "0" : "") + mod(floor(s), 60)
+    }
+}
+
+export component VolumeControl inherits HorizontalLayout {
+    spacing: 8px;
+    TransportButton {
+        y: (parent.height - self.height) / 2;
+        icon: Player.muted ? Icons.volume-x : Player.volume < 0.5 ? Icons.volume-1 : Icons.volume-2;
+        danger: Player.muted;
+        clicked => { Player.mute(); }
+    }
+    slide := TouchArea {
+        horizontal-stretch: 1;
+        height: 16px;
+        y: (parent.height - self.height) / 2;
+        mouse-cursor: pointer;
+        property <float> v: Player.muted ? 0 : Player.volume;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down { Player.set-volume(clamp(self.mouse-x / self.width, 0, 1)); }
+        }
+        moved => { if self.pressed { Player.set-volume(clamp(self.mouse-x / self.width, 0, 1)); } }
+        scroll-event(e) => {
+            Player.set-volume(clamp(Player.volume + (e.delta-y > 0 ? 0.05 : -0.05), 0, 1));
+            accept
+        }
+        Rectangle {
+            height: 4px; border-radius: 2px; background: #fdf4ff24; clip: true;
+            Rectangle { x: 0; width: parent.width * slide.v; background: Theme.cool; }
+        }
+        Rectangle {
+            x: parent.width * slide.v - 6.4px;
+            width: 12.8px; height: 12.8px; border-radius: 6.4px;
+            background: Theme.ink-hi;
+            drop-shadow-blur: 18px; drop-shadow-color: Theme.cool.with-alpha(0.4);
+        }
+    }
+}
+
+export component PlayerBar inherits Rectangle {
+    height: Theme.short ? 68px : 92px;
+    background: @linear-gradient(180deg, #1a0a2ef5 0%, #0d0420fc 100%);
+    drop-shadow-blur: 40px; drop-shadow-offset-y: -10px; drop-shadow-color: #0000008c;
+    Rectangle { y: 0; height: 1px; background: Theme.violet.with-alpha(0.3); }
+    TouchArea { } // the bar swallows clicks meant for the page under it
+    // The web's 1fr 2fr 1fr grid.
+    property <length> quarter: (root.width - 32px - 48px) / 4;
+    HorizontalLayout {
+        padding-left: 16px; padding-right: 16px;
+        spacing: 24px;
+        // left: what's playing
+        HorizontalLayout {
+            width: root.quarter;
+            spacing: 12px;
+            art := Rectangle {
+                width: Theme.short ? 44px : 56px; height: self.width; y: (parent.height - self.height) / 2;
+                Cover { url: Player.cover; px: 56; }
+                TouchArea { mouse-cursor: pointer; clicked => { Player.open-now(true); } }
+            }
+            VerticalLayout {
+                alignment: center;
+                min-width: 0;
+                title := TouchArea {
+                    height: tt.preferred-height;
+                    mouse-cursor: pointer;
+                    clicked => { Player.open-now(true); }
+                    tt := Text { width: parent.width; text: Player.title; font-size: 14px; font-weight: 600; color: Theme.ink-hi; overflow: elide; }
+                    Rectangle { visible: title.has-hover; y: tt.height - 2px; height: 1px; width: min(parent.width, tt.preferred-width); x: 0; background: Theme.ink-hi; }
+                }
+                ar := TouchArea {
+                    height: at.preferred-height;
+                    mouse-cursor: Player.remote ? default : pointer;
+                    clicked => { if !Player.remote { Player.go-artist(); } }
+                    at := Text { width: parent.width; text: Player.artist; font-size: 13px; color: ar.has-hover && !Player.remote ? Theme.ink-hi : Theme.ink-lo; overflow: elide; }
+                }
+            }
+            if !Player.remote: like := Rectangle {
+                width: 40px; height: 40px; y: (parent.height - self.height) / 2;
+                border-radius: 2px;
+                background: lt.has-hover ? Theme.violet.with-alpha(0.15) : transparent;
+                Icon { source: Player.liked ? Icons.heart-filled : Icons.heart; size: 20px; tint: Player.liked ? Theme.hot : lt.has-hover ? Theme.ink-hi : Theme.ink-lo; }
+                lt := TouchArea { mouse-cursor: pointer; clicked => { Player.like(); } }
+            }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        // centre: transport and position
+        VerticalLayout {
+            width: root.quarter * 2;
+            alignment: center;
+            spacing: Theme.short ? 0px : 4px;
+            Transport { }
+            HorizontalLayout {
+                alignment: center;
+                Scrubber { width: min(root.quarter * 2, 672px); }
+            }
+        }
+        // right: queue, volume, expand, close
+        HorizontalLayout {
+            width: root.quarter;
+            alignment: end;
+            spacing: 6px;
+            if Theme.xl && Player.counter != "": Text {
+                text: Player.counter; font-family: Theme.pixel; font-size: 16px; color: Theme.ink-lo; vertical-alignment: center;
+            }
+            TransportButton {
+                y: (parent.height - self.height) / 2;
+                icon: Icons.list-music; on: Player.queue-open;
+                clicked => { Player.open-queue(!Player.queue-open); }
+            }
+            VolumeControl { width: 144px; }
+            TransportButton {
+                y: (parent.height - self.height) / 2;
+                icon: Icons.maximize-2; icon-size: 18px;
+                clicked => { Player.open-now(true); }
+            }
+            TransportButton {
+                y: (parent.height - self.height) / 2;
+                icon: Icons.x; icon-size: 18px;
+                clicked => { Player.stop(); }
+            }
+        }
+    }
+}

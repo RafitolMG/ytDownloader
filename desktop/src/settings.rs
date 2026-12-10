@@ -1,0 +1,77 @@
+//! What the app keeps between runs, in the OS config dir: the server, the
+//! language, the session and the player's volume.
+
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+
+pub const DEFAULT_SERVER: &str = "https://ytdl.rafitolmg.dev";
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(default)]
+pub struct Settings {
+    pub server: String,
+    /// "auto", "es" or "en"
+    pub lang: String,
+    /// The `ytdl_session` cookie.
+    pub session: Option<String>,
+    pub volume: f32,
+    pub muted: bool,
+    /// Liked songs: 0 recent, 1 title, 2 artist.
+    #[serde(default)]
+    pub liked_sort: usize,
+    /// Library cards: 0 recent, 1 name, 2 count.
+    #[serde(default)]
+    pub library_sort: usize,
+    #[serde(default)]
+    pub recent_searches: Vec<String>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings { server: DEFAULT_SERVER.into(), lang: "auto".into(), session: None, volume: 1.0, muted: false, liked_sort: 0, library_sort: 0, recent_searches: vec![] }
+    }
+}
+
+/// YTDL_URL points a run at another server (a local backend); its settings
+/// live apart so they never touch the real ones.
+fn override_url() -> Option<String> {
+    std::env::var("YTDL_URL").ok().map(|u| u.trim_end_matches('/').to_string()).filter(|u| !u.is_empty())
+}
+
+fn path() -> Option<PathBuf> {
+    let name = if override_url().is_some() { "settings.dev.json" } else { "settings.json" };
+    Some(dirs::config_dir()?.join("ytdl").join(name))
+}
+
+impl Settings {
+    pub fn load() -> Settings {
+        let mut s: Settings = path()
+            .and_then(|p| std::fs::read(p).ok())
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
+        if let Some(url) = override_url() {
+            if url != s.server {
+                s.server = url;
+                s.session = None;
+            }
+        }
+        s
+    }
+
+    pub fn save(&self) {
+        let Some(p) = path() else { return };
+        if let Some(dir) = p.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let tmp = p.with_extension("json.tmp");
+        let Ok(bytes) = serde_json::to_vec_pretty(self) else { return };
+        if std::fs::write(&tmp, bytes).is_ok() {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
+            }
+            let _ = std::fs::rename(&tmp, &p);
+        }
+    }
+}

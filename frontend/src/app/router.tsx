@@ -23,6 +23,7 @@ const pages = {
   stats: () => import('@/pages/StatsPage'),
   import: () => import('@/pages/ImportPage'),
   settings: () => import('@/pages/SettingsPage'),
+  desktopApp: () => import('@/pages/DesktopAppPage'),
   admin: () => import('@/pages/AdminPage'),
 }
 
@@ -41,6 +42,7 @@ const ExplorePlaylistPage = lazy(pages.explorePlaylist)
 const StatsPage = lazy(pages.stats)
 const ImportPage = lazy(pages.import)
 const SettingsPage = lazy(pages.settings)
+const DesktopAppPage = lazy(pages.desktopApp)
 const AdminPage = lazy(pages.admin)
 
 /** Once signed in, fetch every page chunk while the browser is idle so moving
@@ -99,6 +101,7 @@ export function AppRouter() {
           <Route path="stats" element={<StatsPage />} />
           <Route path="import" element={<ImportPage />} />
           <Route path="settings" element={<SettingsPage />} />
+          <Route path="app" element={<DesktopAppPage />} />
           <Route
             path="admin"
             element={

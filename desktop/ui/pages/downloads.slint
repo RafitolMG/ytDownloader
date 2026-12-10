@@ -1,0 +1,185 @@
+import { Theme } from "../theme.slint";
+import { T } from "../i18n.slint";
+import { Icons } from "../icons.slint";
+import { Nav } from "../state.slint";
+import { Button, Variant, IconButton, Chip, Icon } from "../widgets/base.slint";
+import { Page, PageTitle } from "../widgets/page.slint";
+import { Notice, RowSkeletons } from "../widgets/cards.slint";
+import { Cover } from "../widgets/cover.slint";
+
+export struct JobItem {
+    id: string,
+    thumb: string,
+    video: bool,
+    // running, queued, done, error, cancelled, interrupted
+    status: string,
+    status-text: string,
+    playlist: bool,
+    title: string,
+    meta: string,
+    active: bool,
+    pct: float,
+    track: string,
+    error: string,
+    can-play: bool,
+    can-retry: bool,
+}
+
+export global Dls {
+    in property <bool> loading;
+    in property <string> error;
+    in property <[JobItem]> jobs;
+    in property <string> filter: "all";
+    in property <int> active-count;
+    in property <int> failed-count;
+    in property <bool> can-clear;
+    in property <bool> clearing;
+    in property <string> notice;
+    in property <string> notice-hint;
+    in property <bool> notice-search;
+    callback pick-filter(string);
+    callback clear();
+    callback cancel(int);
+    callback retry(int);
+    callback delete(int);
+    callback play(int);
+}
+
+component StatusTag inherits Rectangle {
+    in property <string> status;
+    in property <string> text;
+    property <color> ink: status == "running" || status == "done" ? Theme.cool : status == "error" || status == "interrupted" ? Theme.crit : Theme.ink-mid;
+    width: tag.preferred-width + 13px;
+    height: 20px;
+    border-radius: 2px;
+    border-width: 1px;
+    border-color: status == "running" ? Theme.cool : status == "done" ? #00f0ff73 : status == "error" || status == "interrupted" ? #ff787880 : #c9a8ff4d;
+    drop-shadow-blur: status == "running" ? 12px : 0px;
+    drop-shadow-color: status == "running" ? #00f0ff59 : transparent;
+    tag := Text { text: root.text.to-uppercase(); font-family: Theme.pixel; font-size: 15px; letter-spacing: 1.2px; color: root.ink; }
+}
+
+export component JobRow inherits Rectangle {
+    in property <JobItem> job;
+    callback cancel();
+    callback retry();
+    callback delete();
+    callback play();
+    height: row.preferred-height;
+    border-radius: 6px;
+    background: #24124080;
+    border-width: 1px;
+    border-color: #b537f21f;
+    row := HorizontalLayout {
+        padding: 10px;
+        spacing: 14px;
+        // a song shows its square art; a video keeps its frame
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: root.job.video ? (Theme.sm ? 112px : 96px) : 56px;
+                height: root.job.video ? self.width * 9 / 16 : 56px;
+                border-radius: 2px;
+                clip: true;
+                Cover { url: root.job.thumb; px: 224; width: parent.width; height: parent.height; radius: 2px; }
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                StatusTag { status: root.job.status; text: root.job.status-text; }
+                if root.job.playlist: VerticalLayout { alignment: center; Icon { source: Icons.list-music; size: 16px; tint: Theme.violet; } }
+            }
+            Rectangle { height: 2px; }
+            Text { height: 24px; vertical-alignment: center; text: root.job.title; font-size: 16px; font-weight: 600; color: Theme.ink-hi; overflow: elide; }
+            Text { height: 19.5px; vertical-alignment: center; text: root.job.meta; font-size: 13px; color: Theme.ink-lo; overflow: elide; }
+            if root.job.active: VerticalLayout {
+                padding-top: 8px;
+                spacing: 4px;
+                Rectangle {
+                    height: 4px;
+                    border-radius: 2px;
+                    background: #fdf4ff24;
+                    clip: true;
+                    Rectangle {
+                        x: 0;
+                        width: parent.width * min(1, root.job.pct / 100);
+                        animate width { duration: 500ms; }
+                        background: @linear-gradient(90deg, Theme.violet 0%, Theme.hot 55%, Theme.cool 100%);
+                    }
+                }
+                HorizontalLayout {
+                    height: 24px;
+                    spacing: 12px;
+                    Text { horizontal-stretch: 1; text: root.job.track; font-size: 13px; color: Theme.ink-mid; overflow: elide; vertical-alignment: center; }
+                    Text { text: round(root.job.pct) + "%"; font-family: Theme.pixel; font-size: 16px; color: Theme.cool; vertical-alignment: center; }
+                }
+            }
+            if root.job.error != "": HorizontalLayout {
+                padding-top: 4px;
+                spacing: 6px;
+                VerticalLayout { alignment: start; padding-top: 2px; Icon { source: Icons.alert-triangle; size: 14px; tint: Theme.crit; } }
+                // 19.5px lines (13px at 1.5), two at most
+                Rectangle {
+                    horizontal-stretch: 1;
+                    property <int> lines: min(2, max(1, round(err.preferred-height / (1.213 * 13px))));
+                    height: self.lines * 19.5px;
+                    err := Text {
+                        width: parent.width;
+                        height: parent.lines * 1.213 * 13px;
+                        y: (parent.height - self.height) / 2;
+                        text: root.job.error; font-size: 13px; color: Theme.crit; wrap: word-wrap; overflow: elide;
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: 4px;
+            alignment: end;
+            if root.job.active: VerticalLayout { alignment: center; IconButton { icon: Icons.x; label: T.tr("downloads.cancel"); clicked => { root.cancel(); } } }
+            if !root.job.active && root.job.can-play: VerticalLayout { alignment: center; IconButton { icon: Icons.play-filled; label: T.tr("common.play"); clicked => { root.play(); } } }
+            if !root.job.active && root.job.can-retry: VerticalLayout { alignment: center; IconButton { icon: Icons.rotate-ccw; label: T.tr("downloads.retry"); clicked => { root.retry(); } } }
+            if !root.job.active: VerticalLayout { alignment: center; IconButton { icon: Icons.trash-2; icon-size: 18px; label: T.tr("downloads.delete"); clicked => { root.delete(); } } }
+        }
+    }
+}
+
+export component DownloadsPage inherits Page {
+    HorizontalLayout {
+        spacing: 12px;
+        PageTitle { text: T.tr("downloads.title"); }
+        if Dls.can-clear: VerticalLayout {
+            alignment: center;
+            Button { size: "sm"; variant: Variant.ghost; icon: Icons.trash-2; busy: Dls.clearing; text: T.tr("downloads.clearFinished"); clicked => { Dls.clear(); } }
+        }
+    }
+    Rectangle { height: 16px; }
+    HorizontalLayout {
+        spacing: 8px;
+        alignment: start;
+        Chip { text: T.tr("downloads.all"); on: Dls.filter == "all"; clicked => { Dls.pick-filter("all"); } }
+        Chip { text: T.tr("downloads.active"); count: Dls.active-count > 0 ? Dls.active-count : ""; on: Dls.filter == "active"; clicked => { Dls.pick-filter("active"); } }
+        Chip { text: T.tr("downloads.done"); on: Dls.filter == "done"; clicked => { Dls.pick-filter("done"); } }
+        Chip { text: T.tr("downloads.failed"); count: Dls.failed-count > 0 ? Dls.failed-count : ""; on: Dls.filter == "failed"; clicked => { Dls.pick-filter("failed"); } }
+    }
+    Rectangle { height: 20px; }
+    if Dls.loading: RowSkeletons { count: 6; }
+    if !Dls.loading && Dls.error != "": Notice { error: true; title: Dls.error; }
+    if !Dls.loading && Dls.error == "" && Dls.notice != "": Notice {
+        icon: Icons.cloud-download; title: Dls.notice; hint: Dls.notice-hint;
+        if Dls.notice-search: Button { variant: Variant.primary; icon: Icons.search; text: T.tr("nav.search"); clicked => { Nav.go("search", ""); } }
+    }
+    if !Dls.loading && Dls.error == "": VerticalLayout {
+        spacing: 8px;
+        for j[i] in Dls.jobs: JobRow {
+            job: j;
+            cancel => { Dls.cancel(i); }
+            retry => { Dls.retry(i); }
+            delete => { Dls.delete(i); }
+            play => { Dls.play(i); }
+        }
+    }
+}

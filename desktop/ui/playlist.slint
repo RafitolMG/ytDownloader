@@ -1,0 +1,152 @@
+import { Theme } from "theme.slint";
+import { T } from "i18n.slint";
+import { Icons } from "icons.slint";
+import { CardItem } from "state.slint";
+import { Button, Variant, Icon } from "widgets/base.slint";
+import { CardArt } from "widgets/cards.slint";
+import { Sheet } from "overlays.slint";
+
+// New playlist, or editing one: name, description, who sees it, its cover.
+export global PlEdit {
+    in property <bool> open;
+    in property <bool> creating;
+    in-out property <string> name;
+    in-out property <string> description;
+    in-out property <bool> public;
+    in property <CardItem> art;
+    // a picked cover, not saved yet
+    in property <image> draft;
+    in property <bool> has-draft;
+    in property <bool> picking;
+    in property <bool> busy;
+    callback save();
+    callback pick-cover();
+    callback drop-cover();
+    callback close();
+    // delete
+    in property <bool> deleting;
+    in property <string> delete-name;
+    in property <bool> delete-busy;
+    callback confirm-delete();
+    callback close-delete();
+}
+
+component FieldLabel inherits Text {
+    font-size: 14px; font-weight: 600; color: Theme.ink-mid;
+}
+
+component Field inherits Rectangle {
+    in property <bool> multi;
+    in-out property <string> text;
+    in property <bool> autofocus;
+    height: multi ? 96px : 44px;
+    border-radius: 2px;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.cool : Theme.border;
+    background: #0d042099;
+    drop-shadow-blur: input.has-focus ? 12px : 0px;
+    drop-shadow-color: Theme.cool.with-alpha(0.25);
+    clip: true;
+    input := TextInput {
+        x: 14px; y: root.multi ? 8px : 0px;
+        width: parent.width - 28px;
+        height: root.multi ? parent.height - 16px : parent.height;
+        text <=> root.text;
+        font-size: 16px; color: Theme.ink-hi;
+        single-line: !root.multi;
+        wrap: root.multi ? word-wrap : no-wrap;
+        vertical-alignment: root.multi ? top : center;
+        init => { if root.autofocus { self.focus(); } }
+    }
+}
+
+component Choice inherits Rectangle {
+    in property <bool> on;
+    in property <string> title;
+    in property <string> hint;
+    callback clicked();
+    height: col.preferred-height;
+    border-radius: 2px;
+    border-width: 1px;
+    border-color: on ? Theme.hot : touch.has-hover ? Theme.cool.with-alpha(0.6) : Theme.border;
+    background: on ? Theme.hot.with-alpha(0.1) : transparent;
+    drop-shadow-blur: on ? 24px : 0px;
+    drop-shadow-color: Theme.hot.with-alpha(0.45);
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    col := VerticalLayout {
+        padding: 12px;
+        Text { text: root.title; font-size: 14px; font-weight: 600; color: Theme.ink-hi; }
+        Text { text: root.hint; font-size: 12px; color: Theme.ink-lo; wrap: word-wrap; }
+    }
+}
+
+export component PlaylistEditSheet inherits Sheet {
+    title: PlEdit.creating ? T.tr("nav.newPlaylist") : T.tr("playlist.edit");
+    close => { PlEdit.close(); }
+    VerticalLayout {
+        padding: 16px;
+        spacing: 16px;
+        if !PlEdit.creating: HorizontalLayout {
+            spacing: 16px;
+            Rectangle {
+                width: 112px; height: 112px;
+                if !PlEdit.has-draft: CardArt { card: PlEdit.art; side: 112px; }
+                if PlEdit.has-draft: Rectangle {
+                    border-radius: 4px; clip: true;
+                    Image { source: PlEdit.draft; image-fit: cover; width: parent.width; height: parent.height; }
+                }
+            }
+            VerticalLayout {
+                spacing: 8px;
+                alignment: center;
+                HorizontalLayout {
+                    spacing: 8px; alignment: start;
+                    Button { size: "sm"; icon: Icons.image-plus; text: T.tr("playlist.coverChange"); busy: PlEdit.picking; clicked => { PlEdit.pick-cover(); } }
+                    if PlEdit.has-draft || PlEdit.art.cover != "": Button { size: "sm"; variant: Variant.ghost; icon: Icons.image-off; text: T.tr("playlist.coverRemove"); clicked => { PlEdit.drop-cover(); } }
+                }
+                Text { text: T.tr("playlist.coverHint"); font-size: 13px; color: Theme.ink-lo; wrap: word-wrap; }
+            }
+        }
+        VerticalLayout {
+            spacing: 6px;
+            FieldLabel { text: T.tr("playlist.name"); }
+            Field { text <=> PlEdit.name; autofocus: true; }
+        }
+        VerticalLayout {
+            spacing: 6px;
+            FieldLabel { text: T.tr("playlist.description"); }
+            Field { text <=> PlEdit.description; multi: true; }
+        }
+        VerticalLayout {
+            spacing: 6px;
+            FieldLabel { text: T.tr("playlist.visibility"); }
+            HorizontalLayout {
+                spacing: 8px;
+                Choice { horizontal-stretch: 1; on: !PlEdit.public; title: T.tr("common.private"); hint: T.tr("playlist.privateHint"); clicked => { PlEdit.public = false; } }
+                Choice { horizontal-stretch: 1; on: PlEdit.public; title: T.tr("common.public"); hint: T.tr("playlist.publicHint"); clicked => { PlEdit.public = true; } }
+            }
+        }
+        HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+            Button { text: T.tr("common.cancel"); clicked => { PlEdit.close(); } }
+            Button { variant: Variant.primary; text: T.tr("common.save"); busy: PlEdit.busy; enabled: PlEdit.name != ""; clicked => { PlEdit.save(); } }
+        }
+    }
+}
+
+export component PlaylistDeleteSheet inherits Sheet {
+    title: T.tr("playlist.delete");
+    close => { PlEdit.close-delete(); }
+    VerticalLayout {
+        padding: 16px;
+        spacing: 16px;
+        Text { text: T.p("playlist.deleteConfirm", "name", PlEdit.delete-name); font-size: 16px; color: Theme.ink-mid; wrap: word-wrap; }
+        HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+            Button { text: T.tr("common.cancel"); clicked => { PlEdit.close-delete(); } }
+            Button { variant: Variant.danger; icon: Icons.trash-2; text: T.tr("common.delete"); busy: PlEdit.delete-busy; clicked => { PlEdit.confirm-delete(); } }
+        }
+    }
+}

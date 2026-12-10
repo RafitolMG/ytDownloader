@@ -2694,16 +2694,21 @@ _PREVIEW_CONTENT_TYPES = {
 }
 
 
-def _resolve_preview(video_id: str) -> tuple[str, str] | None:
+def _preview_key(video_id: str, fmt: str | None) -> str:
+    return f"{video_id}:{fmt}" if fmt else video_id
+
+
+def _resolve_preview(video_id: str, fmt: str | None = None) -> tuple[str, str] | None:
     """Resolve (and cache) a direct audio URL + content-type for a video.
     Cached because every Range request (seek) would otherwise re-run yt-dlp."""
     now = time.time()
-    hit = _preview_cache.get(video_id)
+    key = _preview_key(video_id, fmt)
+    hit = _preview_cache.get(key)
     if hit and hit[2] > now:
         return hit[0], hit[1]
     try:
         info = ytDownloaderFunctions.get_audio_stream_url(
-            f"https://www.youtube.com/watch?v={video_id}"
+            f"https://www.youtube.com/watch?v={video_id}", prefer=fmt
         )
     except Exception:
         traceback.print_exc()
@@ -2712,7 +2717,7 @@ def _resolve_preview(video_id: str) -> tuple[str, str] | None:
     if not direct:
         return None
     ct = _PREVIEW_CONTENT_TYPES.get((info.get("ext") or "").lower(), "audio/webm")
-    _preview_cache_put(video_id, (direct, ct, now + _PREVIEW_TTL))
+    _preview_cache_put(key, (direct, ct, now + _PREVIEW_TTL))
     return direct, ct
 
 
@@ -2730,6 +2735,7 @@ def _open_preview_upstream(direct: str, range_header: str | None):
 async def preview_track(
     video_id: str,
     request: Request,
+    fmt: str | None = Query(None, alias="format", pattern="^m4a$"),
     user: CurrentUser = Depends(media_user),
 ):
     """
@@ -2737,6 +2743,7 @@ async def preview_track(
     previewed before downloading. YouTube media URLs are IP-locked and expire,
     so we relay the bytes here rather than redirecting the browser. Honors Range
     for seeking, and retries once with a fresh URL if the cached one 403s.
+    `?format=m4a` asks for AAC (the desktop app has no Opus decoder).
 
     The yt-dlp resolution + upstream open are blocking and network-bound, so they
     run on the extraction pool; only the lazy byte relay rides the response.
@@ -2746,7 +2753,8 @@ async def preview_track(
     # Rate-limit only the expensive path — a fresh yt-dlp resolve. Seeking re-hits
     # this endpoint with Range requests against the already-cached URL; charging
     # those against the budget would 429 a scrub mid-track.
-    _hit = _preview_cache.get(video_id)
+    key = _preview_key(video_id, fmt)
+    _hit = _preview_cache.get(key)
     if not (_hit and _hit[2] > time.time()):
         _enforce_extraction_budget(user)
     range_header = request.headers.get("range") or request.headers.get("Range")
@@ -2756,7 +2764,7 @@ async def preview_track(
         abandon on timeout — it opens no socket, so nothing leaks."""
         try:
             resolved = await run_extraction(
-                lambda: _resolve_preview(video_id),
+                lambda: _resolve_preview(video_id, fmt),
                 timeout=config.EXTRACTION_TIMEOUT_SEC,
             )
         except asyncio.TimeoutError:
@@ -2783,7 +2791,7 @@ async def preview_track(
     if upstream.status_code == 403:
         upstream.close()
         client.close()
-        _preview_cache.pop(video_id, None)
+        _preview_cache.pop(key, None)
         direct, content_type = await resolve()
         client, upstream = await open_upstream(direct)
 

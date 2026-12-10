@@ -1,0 +1,99 @@
+[package]
+name = "ytdl-desktop"
+version = "1.0.0"
+edition = "2021"
+rust-version = "1.85"
+description = "YTDL for Windows, macOS and Linux, native"
+license = "AGPL-3.0-only"
+publish = false
+
+[[bin]]
+name = "ytdl"
+path = "src/main.rs"
+
+[dependencies]
+# unstable-winit-030: for the mouse's back and forward buttons (App::wire_nav)
+slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg", "renderer-software", "raw-window-handle-06", "unstable-winit-030"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"] }
+reqwest = { version = "0.13", features = ["json", "cookies", "query", "multipart"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+dirs = "7"
+open = "5"
+url = "2"
+rodio = { version = "0.23", default-features = false, features = ["playback", "symphonia-mp3", "symphonia-aac", "symphonia-isomp4", "symphonia-flac", "symphonia-vorbis", "symphonia-ogg", "symphonia-wav"] }
+rand = "0.9"
+rfd = "0.18"
+base64 = "0.22"
+arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }
+souvlaki = { version = "0.9", default-features = false, features = ["use_zbus"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+# live job progress; rustls and its verifier are the ones reqwest already uses
+tokio-tungstenite = { version = "0.28", default-features = false, features = ["connect", "rustls-tls-native-roots"] }
+rustls = { version = "0.23", default-features = false, features = ["std", "aws_lc_rs"] }
+rustls-platform-verifier = "0.7"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+
+[build-dependencies]
+slint-build = "1.19"
+# the icon and details of ytdl.exe; does nothing for other targets
+winresource = "0.1"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true
+
+[target.'cfg(windows)'.dependencies]
+raw-window-handle = "0.6"
+
+# `cargo packager --release`: .deb and AppImage on Linux, the NSIS installer on
+# Windows, the .dmg on macOS. The build has to be there already (see the
+# desktop workflow).
+[package.metadata.packager]
+productName = "YTDL"
+identifier = "dev.rafitolmg.ytdl"
+publisher = "RafitolMG"
+homepage = "https://ytdl.rafitolmg.dev"
+description = "Your music library, playlists and downloads"
+longDescription = "YTDL as a native program: your library, playlists, mixes and downloads from your own YTDL server, using very little memory."
+authors = ["RafitolMG"]
+category = "Music"
+icons = ["assets/icons/32x32.png", "assets/icons/128x128.png", "assets/icons/icon.png", "assets/icons/icon.icns", "assets/icons/icon.ico"]
+binaries = [{ path = "ytdl", main = true }]
+
+[package.metadata.packager.deb]
+desktopTemplate = "packaging/ytdl.desktop"
+section = "sound"
+# loaded at run time, so the linker doesn't list them
+depends = ["libasound2", "libfontconfig1", "libxkbcommon0", "libegl1"]
+
+[package.metadata.packager.macos]
+# ad hoc: Apple Silicon refuses to run unsigned code at all
+signingIdentity = "-"
+minimumSystemVersion = "11.0"
+
+[package.metadata.packager.nsis]
+languages = ["English", "Spanish"]
+
+# `cargo generate-rpm`, after the release build
+[package.metadata.generate-rpm]
+name = "ytdl"
+summary = "Your music library, playlists and downloads"
+url = "https://ytdl.rafitolmg.dev"
+assets = [
+    { source = "target/release/ytdl", dest = "/usr/bin/ytdl", mode = "755" },
+    { source = "packaging/ytdl.desktop", dest = "/usr/share/applications/ytdl.desktop", mode = "644" },
+    { source = "assets/icons/32x32.png", dest = "/usr/share/icons/hicolor/32x32/apps/ytdl.png", mode = "644" },
+    { source = "assets/icons/128x128.png", dest = "/usr/share/icons/hicolor/128x128/apps/ytdl.png", mode = "644" },
+    { source = "assets/icons/128x128@2x.png", dest = "/usr/share/icons/hicolor/256x256/apps/ytdl.png", mode = "644" },
+    { source = "assets/icons/icon.png", dest = "/usr/share/icons/hicolor/512x512/apps/ytdl.png", mode = "644" },
+]
+
+# loaded at run time; the rest comes from the binary itself
+[package.metadata.generate-rpm.requires]
+"libxkbcommon.so.0()(64bit)" = "*"
+"libEGL.so.1()(64bit)" = "*"

@@ -1,0 +1,8 @@
+{
+ "es": {
+  "player.noOutput": "No hay salida de audio en este equipo"
+ },
+ "en": {
+  "player.noOutput": "There's no audio output on this computer"
+ }
+}

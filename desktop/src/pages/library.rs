@@ -1,0 +1,536 @@
+//! The library: your playlists (and the public ones), albums and artists
+//! grouped from your songs, and the whole catalog.
+
+use crate::app::{App, Route};
+use crate::lists::Target;
+use crate::menu::split_artists;
+use crate::model::{PlaylistSummary, PlaylistsResponse, Track};
+use crate::pages::collection::fold;
+use crate::*;
+use serde::Deserialize;
+use serde_json::json;
+use slint::{ComponentHandle, ModelRc, SharedString};
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::time::Duration;
+
+const CARDS: &str = "lib.cards";
+const OTHERS: &str = "lib.others";
+const CATALOG: &str = "lib.catalog";
+const PAGE: usize = 200;
+const CAT_SORTS: [&str; 4] = ["newest", "popular", "title", "artist"];
+
+#[derive(Default)]
+pub struct LibState {
+    pub gen: u64,
+    pub tab: String,
+    pub filter: String,
+    pub mine: Option<PlaylistsResponse>,
+    pub all: Option<Vec<PlaylistSummary>>,
+    pub catalog: Vec<Track>,
+    pub cat_sort: usize,
+    debounce: Option<slint::Timer>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct Catalog {
+    items: Vec<Track>,
+}
+
+struct Group {
+    title: String,
+    artist: String,
+    cover: String,
+    latest: String,
+    tracks: Vec<Track>,
+}
+
+fn album_groups(items: &[Track]) -> Vec<Group> {
+    let mut order: Vec<String> = vec![];
+    let mut by: HashMap<String, Group> = HashMap::new();
+    for it in items {
+        let album = it.album.trim();
+        if album.is_empty() {
+            continue;
+        }
+        let key = album.to_lowercase();
+        let g = by.entry(key.clone()).or_insert_with(|| {
+            order.push(key.clone());
+            Group {
+                title: album.to_string(),
+                artist: if it.album_artist.is_empty() { it.artist.clone() } else { it.album_artist.clone() },
+                cover: it.thumbnail_url.clone(),
+                latest: it.added_at.clone(),
+                tracks: vec![],
+            }
+        });
+        if g.cover.is_empty() && !it.thumbnail_url.is_empty() {
+            g.cover = it.thumbnail_url.clone();
+        }
+        if it.added_at > g.latest {
+            g.latest = it.added_at.clone();
+        }
+        g.tracks.push(it.clone());
+    }
+    let mut out: Vec<Group> = order.into_iter().filter_map(|k| by.remove(&k)).collect();
+    out.sort_by(|a, b| b.tracks.len().cmp(&a.tracks.len()));
+    out
+}
+
+/// (name, count, latest)
+fn artist_groups(items: &[Track]) -> Vec<(String, usize, String)> {
+    let mut order: Vec<String> = vec![];
+    let mut by: HashMap<String, (String, usize, String)> = HashMap::new();
+    for it in items {
+        for name in split_artists(&it.artist) {
+            let k = name.to_lowercase();
+            match by.get_mut(&k) {
+                Some(g) => {
+                    g.1 += 1;
+                    if it.added_at > g.2 {
+                        g.2 = it.added_at.clone();
+                    }
+                }
+                None => {
+                    order.push(k.clone());
+                    by.insert(k, (name, 1, it.added_at.clone()));
+                }
+            }
+        }
+    }
+    let mut out: Vec<_> = order.into_iter().filter_map(|k| by.remove(&k)).collect();
+    out.sort_by(|a, b| b.1.cmp(&a.1));
+    out
+}
+
+impl App {
+    pub fn wire_library(self: &Rc<Self>, ui: &AppWindow) {
+        let g = ui.global::<Lib>();
+        macro_rules! on {
+            ($set:ident, |$app:ident $(, $arg:ident)*| $body:expr) => {{
+                let weak = Rc::downgrade(self);
+                g.$set(move |$($arg),*| {
+                    if let Some($app) = weak.upgrade() {
+                        $body;
+                    }
+                });
+            }};
+        }
+        on!(on_pick_tab, |app, tab| app.replace_route(Route { page: "library".into(), arg: tab.to_string() }));
+        on!(on_filtered, |app, text| app.lib_filter(text.to_string()));
+        on!(on_sort_menu, |app, x, y| app.lib_sort_menu(x, y));
+        on!(on_cat_sorted, |app, i| {
+            app.lib.borrow_mut().cat_sort = i as usize;
+            app.ui().global::<Lib>().set_cat_sort(i);
+            app.lib_catalog(false);
+        });
+        on!(on_more, |app| app.lib_catalog(true));
+        on!(on_import, |app| app.lib_import());
+        on!(on_new_playlist, |app| app.open_edit(None));
+    }
+
+    fn lib_tab(&self) -> String {
+        let t = self.lib.borrow().tab.clone();
+        if t.is_empty() { "playlists".into() } else { t }
+    }
+
+    pub fn load_library(self: &Rc<Self>, route: &Route) {
+        let tab = if ["playlists", "albums", "artists", "catalog"].contains(&route.arg.as_str()) { route.arg.clone() } else { "playlists".into() };
+        let gen = {
+            let mut l = self.lib.borrow_mut();
+            l.gen += 1;
+            l.tab = tab.clone();
+            l.filter.clear();
+            l.gen
+        };
+        let ui = self.ui();
+        let g = ui.global::<Lib>();
+        g.set_tab(tab.clone().into());
+        g.set_filter(SharedString::default());
+        g.set_error(SharedString::default());
+        g.set_notice(SharedString::default());
+        g.set_cards(ModelRc::default());
+        g.set_others(ModelRc::default());
+        g.set_new_tile(false);
+        g.set_cards_list(CARDS.into());
+        g.set_others_list(OTHERS.into());
+        g.set_has_more(false);
+        self.lib_sort_text();
+        match tab.as_str() {
+            "playlists" => {
+                g.set_loading(self.lib.borrow().mine.is_none());
+                if self.lib.borrow().mine.is_some() {
+                    self.lib_render();
+                }
+                let api = self.api();
+                self.fetch(
+                    async move {
+                        let mine = api.my_playlists().await?;
+                        let all = api.get::<PlaylistsResponse>("/api/playlists").await.map(|r| r.items).unwrap_or_default();
+                        Ok((mine, all))
+                    },
+                    move |app, r| {
+                        if app.lib.borrow().gen != gen {
+                            return;
+                        }
+                        match r {
+                            Ok((mine, all)) => {
+                                {
+                                    let mut l = app.lib.borrow_mut();
+                                    l.mine = Some(mine);
+                                    l.all = Some(all);
+                                }
+                                app.lib_render();
+                            }
+                            Err(e) => {
+                                let ui = app.ui();
+                                let g = ui.global::<Lib>();
+                                g.set_loading(false);
+                                g.set_error(app.t("common.loadError").into());
+                                app.api_error(&e);
+                            }
+                        }
+                    },
+                );
+            }
+            "catalog" => self.lib_catalog(false),
+            _ => {
+                if self.library.borrow().is_some() {
+                    self.lib_render();
+                } else {
+                    g.set_loading(true);
+                    let api = self.api();
+                    self.fetch(async move { api.library().await }, move |app, r| {
+                        if let Ok(lib) = r {
+                            *app.liked.borrow_mut() = lib.items.iter().map(crate::lists::key).collect();
+                            *app.library.borrow_mut() = Some(lib.items);
+                        }
+                        if app.lib.borrow().gen == gen {
+                            app.lib_render();
+                        }
+                    });
+                }
+            }
+        }
+    }
+
+    fn lib_sort(&self) -> usize {
+        let tab = self.lib_tab();
+        let s = self.settings.borrow().library_sort.min(2);
+        if tab == "playlists" && s == 2 { 0 } else { s }
+    }
+
+    fn lib_sort_text(&self) {
+        let key = ["library.sort.recent", "library.sort.name", "library.sort.count"][self.lib_sort()];
+        self.ui().global::<Lib>().set_sort_text(self.t(key).into());
+    }
+
+    fn lib_sort_menu(self: &Rc<Self>, x: f32, y: f32) {
+        let current = self.lib_sort();
+        let mut keys = vec!["library.sort.recent", "library.sort.name"];
+        if self.lib_tab() != "playlists" {
+            keys.push("library.sort.count");
+        }
+        let entries = keys
+            .iter()
+            .enumerate()
+            .map(|(i, k)| MenuEntry {
+                id: format!("lib-sort-{i}").into(),
+                icon: if i == current { "check" } else { "" }.into(),
+                text: self.t(k).into(),
+                enabled: true,
+                ..Default::default()
+            })
+            .collect();
+        self.open_menu_entries(entries, x, y);
+    }
+
+    pub fn library_action(self: &Rc<Self>, id: &str) {
+        if let Some(i) = id.strip_prefix("lib-sort-").and_then(|i| i.parse::<usize>().ok()) {
+            {
+                let mut s = self.settings.borrow_mut();
+                s.library_sort = i;
+                s.save();
+            }
+            self.lib_sort_text();
+            self.lib_render();
+        }
+    }
+
+    fn lib_filter(self: &Rc<Self>, text: String) {
+        self.lib.borrow_mut().filter = text;
+        if self.lib_tab() != "catalog" {
+            return self.lib_render();
+        }
+        // The catalog filters on the server: wait for a pause in typing.
+        let timer = slint::Timer::default();
+        let weak = Rc::downgrade(self);
+        timer.start(slint::TimerMode::SingleShot, Duration::from_millis(250), move || {
+            if let Some(app) = weak.upgrade() {
+                app.lib_catalog(false);
+            }
+        });
+        self.lib.borrow_mut().debounce = Some(timer);
+    }
+
+    fn lib_card(&self, p: &PlaylistSummary) -> (CardItem, Target) {
+        (
+            CardItem {
+                kind: "playlist".into(),
+                id: p.id.clone().into(),
+                title: p.name.clone().into(),
+                sub: self.tp("common.tracks", &[("n", &p.track_count.to_string())]).into(),
+                cover: p.cover_url.clone().into(),
+                covers: crate::lists::strings(&p.cover_urls),
+                private: p.visibility == "private" && p.is_owner,
+                ..Default::default()
+            },
+            Target::Playlist(p.id.clone()),
+        )
+    }
+
+    /// Cards for the tab on screen, filtered and sorted.
+    fn lib_render(self: &Rc<Self>) {
+        let tab = self.lib_tab();
+        let f = fold(self.lib.borrow().filter.trim());
+        let q = self.lib.borrow().filter.trim().to_string();
+        let sort = self.lib_sort();
+        let ui = self.ui();
+        let g = ui.global::<Lib>();
+        g.set_loading(false);
+        g.set_notice(SharedString::default());
+        g.set_notice_hint(SharedString::default());
+        g.set_new_tile(false);
+        g.set_others(ModelRc::default());
+        let from = Some(Route { page: "library".into(), arg: tab.clone() });
+        let no_results = || self.tp("search.noResults", &[("q", &q)]);
+        match tab.as_str() {
+            "playlists" => {
+                let (mine, all) = {
+                    let l = self.lib.borrow();
+                    (l.mine.clone(), l.all.clone().unwrap_or_default())
+                };
+                let Some(mine) = mine else { return };
+                let order = |list: Vec<PlaylistSummary>| -> Vec<PlaylistSummary> {
+                    let mut list: Vec<_> = list.into_iter().filter(|p| f.is_empty() || fold(&p.name).contains(&f) || fold(&p.description).contains(&f)).collect();
+                    if sort == 1 {
+                        list.sort_by_key(|p| fold(&p.name));
+                    } else {
+                        list.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+                    }
+                    list
+                };
+                let own = order(mine.items.iter().filter(|p| p.is_owner).cloned().collect());
+                let others = order(all.into_iter().filter(|p| !p.is_owner && p.visibility == "public").collect());
+                let show_liked = f.is_empty() || fold(&self.t("playlist.liked")).contains(&f);
+                if !f.is_empty() && !show_liked && own.is_empty() && others.is_empty() {
+                    g.set_cards(ModelRc::default());
+                    g.set_notice(no_results().into());
+                    return;
+                }
+                let mut cards = vec![];
+                if show_liked {
+                    let n = mine.liked_count.unwrap_or(0);
+                    cards.push((
+                        CardItem {
+                            kind: "liked".into(),
+                            title: self.t("playlist.liked").into(),
+                            sub: self.t("library.likedSub").into(),
+                            label: self.tp("common.tracks", &[("n", &n.to_string())]).into(),
+                            ..Default::default()
+                        },
+                        Target::Liked,
+                    ));
+                }
+                cards.extend(own.iter().map(|p| self.lib_card(p)));
+                g.set_cards(self.set_cards(CARDS, vec![], cards, String::new(), from.clone()));
+                g.set_new_tile(f.is_empty() && own.is_empty());
+                if !others.is_empty() {
+                    let cards = others.iter().map(|p| self.lib_card(p)).collect();
+                    g.set_others(self.set_cards(OTHERS, vec![], cards, String::new(), from));
+                }
+            }
+            "albums" => {
+                let lib = self.library.borrow().clone().unwrap_or_default();
+                let all = album_groups(&lib);
+                if all.is_empty() {
+                    g.set_cards(ModelRc::default());
+                    g.set_notice(self.t("library.emptyAlbums").into());
+                    g.set_notice_hint(self.t("library.emptyAlbumsHint").into());
+                    return;
+                }
+                let mut shown: Vec<Group> = all.into_iter().filter(|a| f.is_empty() || fold(&a.title).contains(&f) || fold(&a.artist).contains(&f)).collect();
+                match sort {
+                    1 => shown.sort_by_key(|a| fold(&a.title)),
+                    0 => shown.sort_by(|a, b| b.latest.cmp(&a.latest)),
+                    _ => {}
+                }
+                if shown.is_empty() {
+                    g.set_cards(ModelRc::default());
+                    g.set_notice(no_results().into());
+                    return;
+                }
+                let mut tracks = vec![];
+                let cards = shown
+                    .iter()
+                    .map(|a| {
+                        let n = self.tp("common.tracks", &[("n", &a.tracks.len().to_string())]);
+                        let first = tracks.len();
+                        tracks.extend(a.tracks.iter().cloned());
+                        (
+                            CardItem {
+                                kind: "album".into(),
+                                id: format!("find\n{}\n{}", a.title, a.artist).into(),
+                                title: a.title.clone().into(),
+                                sub: if a.artist.is_empty() { n } else { format!("{} · {n}", a.artist) }.into(),
+                                cover: a.cover.clone().into(),
+                                playable: true,
+                                ..Default::default()
+                            },
+                            Target::LocalAlbum { title: a.title.clone(), artist: a.artist.clone(), first, len: a.tracks.len() },
+                        )
+                    })
+                    .collect();
+                g.set_cards(self.set_cards(CARDS, tracks, cards, String::new(), from));
+            }
+            "artists" => {
+                let lib = self.library.borrow().clone().unwrap_or_default();
+                let all = artist_groups(&lib);
+                if all.is_empty() {
+                    g.set_cards(ModelRc::default());
+                    g.set_notice(self.t("library.emptyArtists").into());
+                    return;
+                }
+                let mut shown: Vec<_> = all.into_iter().filter(|a| f.is_empty() || fold(&a.0).contains(&f)).collect();
+                match sort {
+                    1 => shown.sort_by_key(|a| fold(&a.0)),
+                    0 => shown.sort_by(|a, b| b.2.cmp(&a.2)),
+                    _ => {}
+                }
+                if shown.is_empty() {
+                    g.set_cards(ModelRc::default());
+                    g.set_notice(no_results().into());
+                    return;
+                }
+                let names: Vec<String> = shown.iter().map(|a| a.0.clone()).collect();
+                let cards = shown
+                    .iter()
+                    .map(|(name, n, _)| (self.artist_card(name, self.tp("common.tracks", &[("n", &n.to_string())])), Target::Artist(name.clone())))
+                    .collect();
+                g.set_cards(self.set_cards(CARDS, vec![], cards, String::new(), from));
+                self.want_artist_photos(names);
+            }
+            _ => {}
+        }
+    }
+
+    fn lib_catalog(self: &Rc<Self>, more: bool) {
+        let (gen, sort, q, offset) = {
+            let l = self.lib.borrow();
+            (l.gen, l.cat_sort, l.filter.trim().to_string(), if more { l.catalog.len() } else { 0 })
+        };
+        let ui = self.ui();
+        let g = ui.global::<Lib>();
+        if more {
+            g.set_more_busy(true);
+        } else {
+            g.set_loading(true);
+        }
+        g.set_cat_sort(sort as i32);
+        let mut path = format!("/api/catalog/tracks?sort={}&limit={PAGE}&offset={offset}", CAT_SORTS[sort.min(3)]);
+        if !q.is_empty() {
+            path.push_str(&format!("&q={}", api::enc(&q)));
+        }
+        let api = self.api();
+        self.fetch(async move { api.get::<Catalog>(&path).await }, move |app, r| {
+            if app.lib.borrow().gen != gen || app.lib_tab() != "catalog" {
+                return;
+            }
+            let ui = app.ui();
+            let g = ui.global::<Lib>();
+            g.set_loading(false);
+            g.set_more_busy(false);
+            let items = match r {
+                Ok(c) => c.items,
+                Err(e) => {
+                    g.set_error(app.t("common.loadError").into());
+                    return app.api_error(&e);
+                }
+            };
+            let has_more = items.len() >= PAGE;
+            let all = {
+                let mut l = app.lib.borrow_mut();
+                if !more {
+                    l.catalog.clear();
+                }
+                l.catalog.extend(items);
+                l.catalog.clone()
+            };
+            g.set_has_more(has_more);
+            g.set_notice(if all.is_empty() { app.tp("search.noResults", &[("q", &q)]) } else { String::new() }.into());
+            let rows = app.coll_items(&all, true);
+            let count = rows.len();
+            let from = Some(Route { page: "library".into(), arg: "catalog".into() });
+            let model = app.set_long_rows(CATALOG, all, rows, app.t("library.catalog"), from, Default::default());
+            g.set_list(CATALOG.into());
+            g.set_rows(model);
+            g.set_count(count as i32);
+        });
+    }
+
+    /// Recreate a playlist from an exported JSON file; songs already on the
+    /// server are linked, the rest are reported as skipped.
+    fn lib_import(self: &Rc<Self>) {
+        self.ui().global::<Lib>().set_importing(true);
+        let api = self.api();
+        let title = self.t("library.importJson");
+        self.fetch(
+            async move {
+                let Some(file) = rfd::AsyncFileDialog::new().set_title(&title).add_filter("JSON", &["json"]).pick_file().await else { return Ok(None) };
+                let fallback = file.file_name().trim_end_matches(".json").to_string();
+                let bytes = file.read().await;
+                let bad = || api::ApiError { status: 0, message: String::new() };
+                let data: serde_json::Value = serde_json::from_slice(&bytes).map_err(|_| bad())?;
+                let mut name = data.get("name").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).map(str::to_string).unwrap_or(fallback);
+                if name.is_empty() {
+                    name = "Playlist".into();
+                }
+                let name: String = name.chars().take(100).collect();
+                let tracks = data.get("tracks").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+                let keys: Vec<serde_json::Value> = tracks
+                    .iter()
+                    .filter_map(|x| {
+                        let s = |k: &str| x.get(k).and_then(|v| v.as_str()).filter(|v| !v.is_empty()).map(str::to_string);
+                        Some(json!({ "video_id": s("video_id")?, "codec": s("codec")?, "bitrate": s("bitrate")? }))
+                    })
+                    .collect();
+                let description = data.get("description").and_then(|v| v.as_str()).map(str::to_string);
+                let r = api.call(reqwest::Method::POST, "/api/playlists", Some(json!({ "name": name, "description": description, "visibility": "private" }))).await?;
+                let id = r.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                let mut added = 0;
+                for chunk in keys.chunks(500) {
+                    let r = api.call(reqwest::Method::POST, &format!("/api/playlists/{}/tracks/bulk", api::enc(&id)), Some(json!({ "tracks": chunk }))).await?;
+                    added += r.get("added").and_then(|v| v.as_i64()).unwrap_or(0) as usize;
+                }
+                Ok(Some((id, name, added, tracks.len().saturating_sub(added))))
+            },
+            |app, r| {
+                app.ui().global::<Lib>().set_importing(false);
+                match r {
+                    Ok(Some((id, name, added, missing))) => {
+                        app.refresh_lists();
+                        app.lib.borrow_mut().mine = None;
+                        if app.current().page == "library" {
+                            app.reload_page();
+                        }
+                        let text = app.tp("library.imported", &[("name", &name), ("n", &added.to_string()), ("missing", &missing.to_string())]);
+                        app.toast_action(&text, &app.t("common.open"), move |app| app.go("playlist", &id));
+                    }
+                    Ok(None) => {}
+                    Err(_) => app.toast_error(&app.t("library.importFailed")),
+                }
+            },
+        );
+    }
+}

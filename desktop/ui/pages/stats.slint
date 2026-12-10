@@ -1,0 +1,291 @@
+import { Theme } from "../theme.slint";
+import { T } from "../i18n.slint";
+import { Icons } from "../icons.slint";
+import { Nav, CardItem, TrackItem } from "../state.slint";
+import { Button, Variant, IconButton, Chip } from "../widgets/base.slint";
+import { Page, PageTitle } from "../widgets/page.slint";
+import { Section, Shelf, Notice, RowSkeletons } from "../widgets/cards.slint";
+import { RowList } from "../widgets/collection.slint";
+
+export struct BarItem {
+    // 0..1 of the tallest
+    height: float,
+    label: string,
+    reading: string,
+    tick: string,
+}
+
+export struct GenreItem {
+    title: string,
+    share: float,
+    pct: string,
+}
+
+export struct Reading {
+    value: string,
+    label: string,
+}
+
+export global St {
+    in property <string> period: "month";
+    in property <bool> loading: true;
+    in property <bool> error;
+    in property <bool> empty;
+    in property <bool> empty-period;
+    in property <string> title;
+    in property <bool> can-prev;
+    in property <bool> can-next;
+    in property <string> minutes;
+    // the comparison with the period before: "+12 %" and its words, or a plain line
+    in property <string> delta;
+    in property <bool> delta-up;
+    in property <string> delta-text;
+    in property <string> delta-none;
+    in property <[Reading]> readings;
+    in property <string> estimated;
+    in property <[BarItem]> timeline;
+    in property <[CardItem]> artists;
+    in property <[TrackItem]> top;
+    in property <[CardItem]> albums;
+    in property <[GenreItem]> genres;
+    in property <string> disc-note;
+    in property <[CardItem]> disc-artists;
+    in property <[TrackItem]> disc;
+    in property <[BarItem]> hours;
+    in property <[BarItem]> weekdays;
+    callback pick-period(string);
+    callback step(int);
+    callback open-genre(int);
+}
+
+// .settings-card
+component Panel inherits Rectangle {
+    border-radius: 6px;
+    background: #24124099;
+    border-width: 1px;
+    border-color: #b537f226;
+}
+
+// text-sm on its 20px line
+component Small inherits Text {
+    height: 20px;
+    font-size: 14px;
+    color: Theme.ink-mid;
+    vertical-alignment: center;
+}
+
+// A big pixel figure on a line as tall as the font (leading-none) and its label under it.
+component Figure inherits VerticalLayout {
+    in property <string> value;
+    in property <string> label;
+    in property <length> size: 36px;
+    in property <color> ink: Theme.ink-hi;
+    Text { height: root.size; vertical-alignment: center; text: root.value; font-family: Theme.pixel; font-size: root.size; color: root.ink; }
+    Rectangle { height: 4px; }
+    Small { text: root.label; }
+}
+
+// One series of bars in the cyan of the deck readouts; hovering one shows
+// its label and reading.
+component Bars inherits Panel {
+    in property <[BarItem]> bars;
+    in property <length> bars-h: 132px;
+    property <int> hover: -1;
+    property <length> col-w: (self.width - 32px - (bars.length - 1) * 2px) / max(1, bars.length);
+    height: 16px + bars-h + 6px + 1px + 6px + 14px + 12px;
+    for b[i] in root.bars: Rectangle {
+        x: 16px + i * (root.col-w + 2px);
+        y: 16px;
+        width: root.col-w;
+        height: root.bars-h;
+        if b.height > 0: Rectangle {
+            y: parent.height - self.height;
+            height: parent.height * b.height;
+            border-top-left-radius: min(4px, self.height / 2);
+            border-top-right-radius: min(4px, self.height / 2);
+            background: Theme.cool;
+            opacity: root.hover == i ? 1 : 0.75;
+            drop-shadow-blur: root.hover == i ? 12px : 0px;
+            drop-shadow-color: #00f0ff59;
+        }
+        TouchArea {
+            changed has-hover => {
+                if self.has-hover { root.hover = i; } else if root.hover == i { root.hover = -1; }
+            }
+        }
+        Text {
+            y: root.bars-h + 6px + 1px + 6px;
+            width: parent.width;
+            height: 14px;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+            text: b.tick;
+            font-family: Theme.pixel; font-size: 14px; color: Theme.ink-lo;
+        }
+    }
+    Rectangle { x: 16px; y: 16px + root.bars-h + 6px; width: parent.width - 32px; height: 1px; background: #b537f22d; }
+    // the reading of the bar under the pointer
+    if root.hover >= 0: Rectangle {
+        property <BarItem> b: root.bars[root.hover];
+        property <length> bx: 16px + root.hover * (root.col-w + 2px);
+        width: tip.preferred-width + 12.8px + 2px;
+        height: 24px + 3.2px + 2px;
+        x: root.hover < 2 ? self.bx : root.hover > root.bars.length - 3 ? self.bx + root.col-w - self.width : self.bx + (root.col-w - self.width) / 2;
+        y: 16px + root.bars-h * (1 - self.b.height) - 6px - self.height;
+        border-radius: 2px;
+        border-width: 1px;
+        border-color: #00f0ff80;
+        background: #0d0420f2;
+        tip := HorizontalLayout {
+            padding-left: 7.4px; padding-right: 7.4px;
+            spacing: 4px;
+            Text { text: b.label; font-family: Theme.pixel; font-size: 16px; color: Theme.ink-mid; vertical-alignment: center; }
+            Text { text: b.reading; font-family: Theme.pixel; font-size: 16px; color: Theme.ink-hi; vertical-alignment: center; }
+        }
+    }
+}
+
+component Genres inherits Panel {
+    in property <[GenreItem]> genres;
+    height: col.preferred-height;
+    col := VerticalLayout {
+        padding-left: 16px; padding-right: 16px; padding-top: 16px; padding-bottom: 16px;
+        spacing: 12px;
+        for g[i] in root.genres: Rectangle {
+            height: 28px;
+            HorizontalLayout {
+                spacing: 12px;
+                Text {
+                    width: Theme.sm ? 192px : 144px;
+                    vertical-alignment: center;
+                    text: g.title; font-size: 14px; font-weight: 600;
+                    color: touch.has-hover ? Theme.cool : Theme.ink-hi;
+                    overflow: elide;
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                    Rectangle {
+                        x: 0;
+                        y: (parent.height - 10px) / 2;
+                        height: 10px;
+                        width: parent.width * max(0.01, g.share);
+                        border-top-right-radius: 4px;
+                        border-bottom-right-radius: 4px;
+                        background: Theme.cool;
+                        opacity: 0.75;
+                    }
+                }
+                Text { width: 48px; vertical-alignment: center; horizontal-alignment: right; text: g.pct; font-family: Theme.pixel; font-size: 18px; color: Theme.ink-mid; }
+            }
+            touch := TouchArea { mouse-cursor: pointer; clicked => { St.open-genre(i); } }
+        }
+    }
+}
+
+export component StatsPage inherits Page {
+    HorizontalLayout {
+        spacing: 12px;
+        PageTitle { text: T.tr("nav.stats"); }
+        VerticalLayout {
+            alignment: center;
+            HorizontalLayout {
+                spacing: 8px;
+                Chip { text: T.tr("stats.week"); on: St.period == "week"; clicked => { St.pick-period("week"); } }
+                Chip { text: T.tr("stats.month"); on: St.period == "month"; clicked => { St.pick-period("month"); } }
+                Chip { text: T.tr("stats.year"); on: St.period == "year"; clicked => { St.pick-period("year"); } }
+                Chip { text: T.tr("stats.all"); on: St.period == "all"; clicked => { St.pick-period("all"); } }
+            }
+        }
+    }
+    Rectangle { height: 16px; }
+    if St.loading: RowSkeletons { count: 8; }
+    if !St.loading && St.error: Notice { error: true; title: T.tr("common.loadError"); }
+    if !St.loading && !St.error && St.empty: Notice {
+        icon: Icons.chart-column; title: T.tr("stats.empty"); hint: T.tr("stats.emptyHint");
+        Button { variant: Variant.primary; icon: Icons.search; text: T.tr("nav.search"); clicked => { Nav.go("search", ""); } }
+    }
+    if !St.loading && !St.error && !St.empty: VerticalLayout {
+        // the period and the arrows to the ones around it
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            if St.period != "all": IconButton { icon: Icons.chevron-left; label: T.tr("stats.prev"); enabled: St.can-prev; clicked => { St.step(1); } }
+            Text { vertical-alignment: center; text: St.title; font-size: 20px; font-weight: 700; color: Theme.ink-hi; overflow: elide; }
+            if St.period != "all": IconButton { icon: Icons.chevron-right; label: T.tr("stats.next"); enabled: St.can-next; clicked => { St.step(-1); } }
+        }
+        Rectangle { height: 16px; }
+        Panel {
+            height: readout.preferred-height;
+            readout := VerticalLayout {
+                padding: 20px;
+                Figure { value: St.minutes; label: T.tr("stats.minutesListened"); size: Theme.sm ? 72px : 60px; ink: Theme.cool; }
+                if St.delta-none != "": VerticalLayout {
+                    padding-top: 8px;
+                    Small { text: St.delta-none; color: Theme.ink-lo; }
+                }
+                if St.delta != "": HorizontalLayout {
+                    padding-top: 8px;
+                    height: 28px + 8px;
+                    spacing: 4px;
+                    alignment: start;
+                    Text { vertical-alignment: center; text: St.delta; font-family: Theme.pixel; font-size: 18px; color: St.delta-up ? Theme.cool : Theme.sun; }
+                    Text { vertical-alignment: center; text: St.delta-text; font-size: 14px; color: Theme.ink-mid; }
+                }
+                Rectangle { height: 20px; }
+                if Theme.sm: HorizontalLayout {
+                    spacing: 24px;
+                    for r in St.readings: Figure { width: (parent.width - 3 * 24px) / 4; value: r.value; label: r.label; }
+                }
+                if !Theme.sm: VerticalLayout {
+                    spacing: 16px;
+                    HorizontalLayout {
+                        spacing: 24px;
+                        Figure { horizontal-stretch: 1; value: St.readings[0].value; label: St.readings[0].label; }
+                        Figure { horizontal-stretch: 1; value: St.readings[1].value; label: St.readings[1].label; }
+                    }
+                    HorizontalLayout {
+                        spacing: 24px;
+                        Figure { horizontal-stretch: 1; value: St.readings[2].value; label: St.readings[2].label; }
+                        Figure { horizontal-stretch: 1; value: St.readings[3].value; label: St.readings[3].label; }
+                    }
+                }
+                if St.estimated != "": VerticalLayout {
+                    padding-top: 16px;
+                    Text { text: St.estimated; font-size: 14px; color: Theme.ink-lo; wrap: word-wrap; line-height-factor: 20 / (1.21 * 14); }
+                }
+            }
+        }
+        Rectangle { height: 36px; }
+        if St.empty-period: Notice { icon: Icons.chart-column; title: T.tr("stats.emptyPeriod"); }
+        if !St.empty-period: VerticalLayout {
+            Section { title: T.tr("stats.timeline"); Bars { bars: St.timeline; } }
+            if St.artists.length > 0: Section { title: T.tr("stats.topArtists"); Shelf { cards: St.artists; list: "stats.artists"; } }
+            if St.top.length > 0: Section { title: T.tr("stats.topSongs"); RowList { rows: St.top; list: "stats.top"; number-from: 0; } }
+            if St.albums.length > 0: Section { title: T.tr("stats.topAlbums"); Shelf { cards: St.albums; list: "stats.albums"; } }
+            if St.genres.length > 0: Section { title: T.tr("stats.genres"); Genres { genres: St.genres; } }
+            if St.disc-note != "": Section {
+                title: T.tr("stats.discoveries");
+                note: St.disc-note;
+                if St.disc-artists.length > 0: VerticalLayout {
+                    padding-bottom: 4px;
+                    Shelf { cards: St.disc-artists; list: "stats.disc-artists"; }
+                }
+                if St.disc.length > 0: RowList { rows: St.disc; list: "stats.disc"; }
+            }
+            Section {
+                title: T.tr("stats.when");
+                if Theme.lg: HorizontalLayout {
+                    spacing: 16px;
+                    // 3fr 2fr
+                    VerticalLayout { width: (parent.width - 16px) * 3 / 5; spacing: 8px; Small { text: T.tr("stats.byHour"); } Bars { bars: St.hours; } }
+                    VerticalLayout { width: (parent.width - 16px) * 2 / 5; spacing: 8px; Small { text: T.tr("stats.byWeekday"); } Bars { bars: St.weekdays; } }
+                }
+                if !Theme.lg: VerticalLayout {
+                    spacing: 16px;
+                    VerticalLayout { spacing: 8px; Small { text: T.tr("stats.byHour"); } Bars { bars: St.hours; } }
+                    VerticalLayout { spacing: 8px; Small { text: T.tr("stats.byWeekday"); } Bars { bars: St.weekdays; } }
+                }
+            }
+        }
+    }
+}

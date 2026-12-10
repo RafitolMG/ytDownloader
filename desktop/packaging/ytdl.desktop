@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=YTDL
+Comment=Your music library, playlists and downloads
+Comment[es]=Tu biblioteca de música, playlists y descargas
+Exec=ytdl
+Icon=ytdl
+Terminal=false
+Categories=AudioVideo;Audio;Player;
+StartupWMClass=ytdl

@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { ChartColumn, Download, FileUp, Keyboard, LogOut, Settings, Shield } from 'lucide-react'
+import { Capacitor } from '@capacitor/core'
+import { ChartColumn, Download, FileUp, Keyboard, LogOut, MonitorDown, Settings, Shield } from 'lucide-react'
 import { useAuth } from '@/features/auth/AuthProvider'
 import { useT } from '@/shared/i18n'
 import { Button } from '@/shared/ui/Button'
@@ -117,6 +118,10 @@ function ProfileMenu({ anchor, onClose }: { anchor: DOMRect; onClose: () => void
         )}
         <MenuLink icon={<ChartColumn className={icon} />} label={t('nav.stats')} to="/stats" onGo={go('/stats')} />
         <MenuLink icon={<FileUp className={icon} />} label={t('nav.import')} to="/import" onGo={go('/import')} />
+        {/* Not inside the Android app: it's already installed. */}
+        {!Capacitor.isNativePlatform() && (
+          <MenuLink icon={<MonitorDown className={icon} />} label={t('nav.desktopApp')} to="/app" onGo={go('/app')} />
+        )}
         <MenuLink icon={<Settings className={icon} />} label={t('nav.settings')} to="/settings" onGo={go('/settings')} />
         {user?.role === 'ADMIN' && <MenuLink icon={<Shield className={icon} />} label={t('nav.admin')} to="/admin" onGo={go('/admin')} />}
         {desktop && (

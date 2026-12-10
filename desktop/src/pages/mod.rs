@@ -1,0 +1,15 @@
+pub mod home;
+pub mod collection;
+pub mod playlist;
+pub mod album;
+pub mod artist;
+pub mod feeds;
+pub mod library;
+pub mod search;
+pub mod explore;
+pub mod capture;
+pub mod jobs;
+pub mod import;
+pub mod prefs;
+pub mod stats;
+pub mod admin;

@@ -1,0 +1,421 @@
+//! The API's JSON shapes (frontend/src/shared/api/types.ts). Every track-like
+//! row (library, catalog, playlist, activity, YouTube Music) reads into
+//! `Track`: the fields one kind lacks stay empty.
+
+use serde::{Deserialize, Deserializer, Serialize};
+
+fn null_default<'de, D: Deserializer<'de>, T: Default + Deserialize<'de>>(d: D) -> Result<T, D::Error> {
+    Ok(Option::<T>::deserialize(d)?.unwrap_or_default())
+}
+
+/// SQLite hands back 0/1 for booleans in some rows.
+fn loose_bool<'de, D: Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+    Ok(match Option::<serde_json::Value>::deserialize(d)? {
+        Some(serde_json::Value::Bool(b)) => b,
+        Some(serde_json::Value::Number(n)) => n.as_i64().unwrap_or(0) != 0,
+        _ => false,
+    })
+}
+
+#[derive(Deserialize, Clone, Debug, Default)]
+pub struct WhoAmI {
+    pub username: String,
+    pub role: String,
+}
+
+#[derive(Deserialize, Clone, Debug, Default)]
+pub struct AuthConfig {
+    #[serde(default)]
+    pub register_url: Option<String>,
+}
+
+#[derive(Deserialize, Serialize, Clone, Debug, Default)]
+#[serde(default)]
+pub struct Track {
+    #[serde(alias = "id")]
+    pub video_id: String,
+    #[serde(deserialize_with = "null_default")]
+    pub codec: String,
+    #[serde(deserialize_with = "null_default")]
+    pub bitrate: String,
+    #[serde(deserialize_with = "null_default")]
+    pub title: String,
+    #[serde(deserialize_with = "null_default")]
+    pub artist: String,
+    #[serde(deserialize_with = "null_default")]
+    pub album: String,
+    #[serde(deserialize_with = "null_default")]
+    pub album_artist: String,
+    pub release_year: Option<i64>,
+    pub duration_sec: Option<f64>,
+    #[serde(alias = "thumbnail", deserialize_with = "null_default")]
+    pub thumbnail_url: String,
+    #[serde(alias = "url", deserialize_with = "null_default")]
+    pub source_url: String,
+    pub file_size: Option<i64>,
+    #[serde(deserialize_with = "null_default")]
+    pub added_at: String,
+    #[serde(deserialize_with = "null_default")]
+    pub downloaded_at: String,
+    pub owner_count: Option<i64>,
+    #[serde(deserialize_with = "loose_bool")]
+    pub is_owned: bool,
+    pub position: Option<i64>,
+    #[serde(deserialize_with = "null_default")]
+    pub username: String,
+    #[serde(deserialize_with = "null_default")]
+    pub reason: String,
+    #[serde(deserialize_with = "null_default")]
+    pub source_playlist_title: String,
+    pub minutes: Option<f64>,
+    pub listens: Option<i64>,
+    /// YouTube Music rows carry the catalog row when the song is already here.
+    pub catalog: Option<Box<Track>>,
+}
+
+impl Track {
+    /// In the catalog, so it plays from the server's file.
+    pub fn playable(&self) -> bool {
+        !self.codec.is_empty()
+    }
+}
+
+#[derive(Deserialize, Clone, Debug, Default)]
+#[serde(default)]
+pub struct Items<T> {
+    pub items: Vec<T>,
+}
+
+#[derive(Deserialize, Clone, Debug, Default)]
+#[serde(default)]
+pub struct PlaylistSummary {
+    pub id: String,
+    pub owner_id: String,
+    pub name: String,
+    #[serde(deserialize_with = "null_default")]
+    pub description: String,
+    pub visibility: String,
+    #[serde(deserialize_with = "null_default")]
+    pub cover_url: String,
+    pub cover_urls: Vec<String>,
+    #[serde(deserialize_with = "null_default")]
+    pub source_url: String,
+    pub created_at: String,
+    pub updated_at: String,
+    pub track_count: i64,
+    pub is_owner: bool,
+}
+
+#[derive(Deserialize, Clone, Debug, Default)]
+#[serde(default)]
+pub struct PlaylistsResponse {
+    pub items: Vec<PlaylistSummary>,
+    pub liked_count: Option<i64>,
+}
+
+#[derive(Deserialize, Clone, Debug, Default)]
+#[serde(default)]
+pub struct PlaylistDetail {
+    pub id: String,
+    pub owner_id: String,
+    pub name: String,
+    #[serde(deserialize_with = "null_default")]
+    pub description: String,
+    pub visibility: String,
+    #[serde(deserialize_with = "null_default")]
+    pub cover_url: String,
+    #[serde(deserialize_with = "null_default")]
+    pub source_url: String,
+    pub created_at: String,
+    pub updated_at: String,
+    pub is_owner: bool,
+    pub tracks: Vec<Track>,
+}
+
+#[derive(Deserialize, Clone, Debug, Default)]
+#[serde(default)]
+pub struct Job {
+    pub id: String,
+    pub url: String,
+    #[serde(deserialize_with = "null_default")]
+    pub title: String,
+    #[serde(deserialize_with = "null_default")]
+    pub uploader: String,
+    #[serde(deserialize_with = "null_default")]
+    pub thumbnail_url: String,
+    pub duration_sec: Option<f64>,
+    pub format_code: String,
+    #[serde(deserialize_with = "null_default")]
+    pub resolution: String,
+    #[serde(deserialize_with = "null_default")]
+    pub ext: String,
+    pub size_bytes: Option<i64>,
+    pub status: String,
+    pub progress_pct: f64,
+    #[serde(deserialize_with = "null_default")]
+    pub error_message: String,
+    #[serde(deserialize_with = "loose_bool")]
+    pub is_playlist: bool,
+    #[serde(deserialize_with = "null_default")]
+    pub playlist_title: String,
+    pub playlist_count: Option<i64>,
+    pub created_at: String,
+    #[serde(deserialize_with = "null_default")]
+    pub started_at: String,
+    #[serde(deserialize_with = "null_default")]
+    pub completed_at: String,
+    #[serde(deserialize_with = "null_default")]
+    pub owner_id: String,
+}
+
+impl Job {
+    pub fn active(&self) -> bool {
+        matches!(self.status.as_str(), "queued" | "downloading" | "merging" | "transcoding")
+    }
+}
+
+#[derive(Deserialize, Clone, Debug, Default)]
+#[serde(default)]
+pub struct DailyMix {
+    pub id: String,
+    pub kind: String,
+    pub title: String,
+    pub subtitle: String,
+    pub accent: String,
+    pub tracks: Vec<Track>,
+    pub external: Vec<Track>,
+    pub cover_urls: Vec<String>,
+}
+
+#[derive(Deserialize, Clone, Debug, Default)]
+#[serde(default)]
+pub struct DailyMixes {
+    pub mixes: Vec<DailyMix>,
+    pub personalized: bool,
+}
+
+#[derive(Deserialize, Clone, Debug, Default)]
+#[serde(default)]
+pub struct Discover {
+    pub db: Vec<Track>,
+    pub external: Vec<Track>,
+}
+
+#[derive(Deserialize, Clone, Debug, Default)]
+#[serde(default)]
+pub struct QueueNext {
+    pub items: Vec<Track>,
+    pub external: Vec<Track>,
+}
+
+#[derive(Deserialize, Clone, Debug, Default)]
+#[serde(default)]
+pub struct AlbumCard {
+    #[serde(alias = "id")]
+    pub album_id: String,
+    #[serde(deserialize_with = "null_default")]
+    pub title: String,
+    #[serde(deserialize_with = "null_default")]
+    pub artist: String,
+    #[serde(alias = "thumbnail_url", deserialize_with = "null_default")]
+    pub thumbnail: String,
+    pub track_count: i64,
+    #[serde(deserialize_with = "null_default")]
+    pub url: String,
+}
+
+#[derive(Deserialize, Clone, Debug, Default)]
+#[serde(default)]
+pub struct AlbumDetail {
+    pub album: AlbumCard,
+    pub tracks: Vec<Track>,
+    pub db: Vec<Track>,
+}
+
+#[derive(Deserialize, Clone, Debug, Default)]
+#[serde(default)]
+pub struct SearchResult {
+    pub id: String,
+    pub title: String,
+    #[serde(deserialize_with = "null_default")]
+    pub channel: String,
+    #[serde(deserialize_with = "null_default")]
+    pub thumbnail: String,
+    pub duration_seconds: Option<f64>,
+    pub view_count: Option<i64>,
+    pub url: String,
+}
+
+#[derive(Deserialize, Clone, Debug, Default)]
+#[serde(default)]
+pub struct ExploreCard {
+    pub slug: String,
+    pub kind: String,
+    pub title: String,
+    pub title_en: String,
+    pub mine: i64,
+    pub affinity: f64,
+    pub artists: Vec<String>,
+    pub covers: Vec<String>,
+}
+
+#[derive(Deserialize, Clone, Debug, Default)]
+#[serde(default)]
+pub struct ExploreOverview {
+    pub genres: Vec<ExploreCard>,
+    pub moods: Vec<ExploreCard>,
+    pub yours: Vec<String>,
+    pub pending: i64,
+}
+
+#[derive(Deserialize, Clone, Debug, Default)]
+#[serde(default)]
+pub struct YtmPlaylistCard {
+    pub id: String,
+    pub title: String,
+    #[serde(deserialize_with = "null_default")]
+    pub subtitle: String,
+    #[serde(deserialize_with = "null_default")]
+    pub thumbnail_url: String,
+}
+
+#[derive(Deserialize, Clone, Debug, Default)]
+#[serde(default)]
+pub struct Shelf {
+    pub title: String,
+    pub playlists: Vec<YtmPlaylistCard>,
+}
+
+#[derive(Deserialize, Clone, Debug, Default)]
+#[serde(default)]
+pub struct ExploreDetail {
+    pub category: ExploreCard,
+    pub library: Vec<Track>,
+    pub library_total: i64,
+    pub songs: Vec<Track>,
+    pub shelves: Vec<Shelf>,
+    pub albums: Vec<AlbumCard>,
+}
+
+#[derive(Deserialize, Clone, Debug, Default)]
+#[serde(default)]
+pub struct YtmPlaylistInfo {
+    pub id: String,
+    pub title: String,
+    #[serde(deserialize_with = "null_default")]
+    pub author: String,
+    #[serde(deserialize_with = "null_default")]
+    pub description: String,
+    #[serde(deserialize_with = "null_default")]
+    pub thumbnail_url: String,
+    pub url: String,
+}
+
+#[derive(Deserialize, Clone, Debug, Default)]
+#[serde(default)]
+pub struct YtmPlaylistDetail {
+    pub playlist: YtmPlaylistInfo,
+    pub tracks: Vec<Track>,
+}
+
+#[derive(Deserialize, Clone, Debug, Default)]
+#[serde(default)]
+pub struct Totals {
+    pub minutes: f64,
+    pub listens: i64,
+    pub tracks: i64,
+    pub artists: i64,
+    pub days: i64,
+}
+
+#[derive(Deserialize, Clone, Debug, Default)]
+#[serde(default)]
+pub struct Previous {
+    pub minutes: f64,
+    pub listens: i64,
+    pub partial: bool,
+}
+
+#[derive(Deserialize, Clone, Debug, Default)]
+#[serde(default)]
+pub struct Bucket {
+    pub bucket: String,
+    pub minutes: f64,
+}
+
+#[derive(Deserialize, Clone, Debug, Default)]
+#[serde(default)]
+pub struct Clock {
+    pub hours: Vec<f64>,
+    pub weekdays: Vec<f64>,
+}
+
+#[derive(Deserialize, Clone, Debug, Default)]
+#[serde(default)]
+pub struct TopArtist {
+    pub artist: String,
+    pub minutes: f64,
+    pub listens: i64,
+}
+
+#[derive(Deserialize, Clone, Debug, Default)]
+#[serde(default)]
+pub struct TopAlbum {
+    pub album: String,
+    #[serde(deserialize_with = "null_default")]
+    pub artist: String,
+    pub minutes: f64,
+    pub tracks: i64,
+    #[serde(deserialize_with = "null_default")]
+    pub thumbnail_url: String,
+}
+
+#[derive(Deserialize, Clone, Debug, Default)]
+#[serde(default)]
+pub struct TopGenre {
+    pub slug: String,
+    pub title: String,
+    pub title_en: String,
+    pub minutes: f64,
+    pub share: f64,
+}
+
+#[derive(Deserialize, Clone, Debug, Default)]
+#[serde(default)]
+pub struct Discoveries {
+    pub artists: Vec<TopArtist>,
+    pub artist_count: i64,
+    pub tracks: Vec<Track>,
+    pub track_count: i64,
+}
+
+#[derive(Deserialize, Clone, Debug, Default)]
+#[serde(default)]
+pub struct Stats {
+    pub period: String,
+    pub offset: i64,
+    pub start: String,
+    pub end: String,
+    pub has_listens: bool,
+    pub has_previous: bool,
+    pub has_next: bool,
+    #[serde(deserialize_with = "null_default")]
+    pub estimated_until: String,
+    pub totals: Totals,
+    pub previous: Option<Previous>,
+    pub unit: String,
+    pub timeline: Vec<Bucket>,
+    pub clock: Clock,
+    pub top_tracks: Vec<Track>,
+    pub top_artists: Vec<TopArtist>,
+    pub top_albums: Vec<TopAlbum>,
+    pub top_genres: Vec<TopGenre>,
+    pub discoveries: Option<Discoveries>,
+}
+
+#[derive(Deserialize, Clone, Debug, Default)]
+#[serde(default)]
+pub struct ArtistImages {
+    pub images: std::collections::HashMap<String, Option<String>>,
+    pub pending: Vec<String>,
+}

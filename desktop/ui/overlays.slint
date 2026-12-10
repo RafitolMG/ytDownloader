@@ -1,0 +1,193 @@
+import { Theme } from "theme.slint";
+import { T } from "i18n.slint";
+import { Icons } from "icons.slint";
+import { Icon, Button, Spinner } from "widgets/base.slint";
+import { MenuFrame, MenuItem, MenuDivider } from "widgets/menu.slint";
+import { PlaylistArt, PlaylistCard } from "shell.slint";
+
+export struct MenuEntry {
+    id: string,
+    icon: string,
+    text: string,
+    hint: string,
+    danger: bool,
+    divider: bool,
+    enabled: bool,
+}
+
+// The one context menu (track menus and the like), built by the Rust side.
+export global Menu {
+    in property <bool> open;
+    in property <length> x;
+    in property <length> y;
+    in property <[MenuEntry]> items;
+    callback pick(string);
+    callback close();
+}
+
+global MenuIcons {
+    public pure function get(name: string) -> image {
+    name == "list-start" ? Icons.list-start
+    : name == "list-end" ? Icons.list-end
+    : name == "heart" ? Icons.heart
+    : name == "heart-off" ? Icons.heart-off
+    : name == "list-plus" ? Icons.list-plus
+    : name == "mic-vocal" ? Icons.mic-vocal
+    : name == "disc-3" ? Icons.disc-3
+    : name == "radio" ? Icons.radio
+    : name == "link-2" ? Icons.link-2
+    : name == "trash-2" ? Icons.trash-2
+    : name == "play" ? Icons.play
+    : name == "cloud-download" ? Icons.cloud-download
+    : name == "pencil" ? Icons.pencil
+    : name == "download" ? Icons.download
+    : name == "shuffle" ? Icons.shuffle
+    : name == "list-music" ? Icons.list-music
+    : name == "arrow-up-down" ? Icons.arrow-up-down
+    : name == "check" ? Icons.check
+    : name == "file-down" ? Icons.file-down
+    : name == "share-2" ? Icons.share-2
+    : @image-url("")
+    }
+}
+
+export component MenuHost inherits Rectangle {
+    TouchArea {
+        clicked => { Menu.close(); }
+        pointer-event(e) => { if e.kind == PointerEventKind.down && e.button == PointerEventButton.right { Menu.close(); } }
+        scroll-event(e) => { Menu.close(); accept }
+    }
+    // clicks inside the menu don't close it
+    TouchArea { x: frame.x; y: frame.y; width: frame.width; height: frame.height; }
+    frame := MenuFrame {
+        width: 264px;
+        height: self.preferred-height;
+        x: clamp(Menu.x, 8px, root.width - self.width - 8px);
+        y: Menu.y + self.preferred-height > root.height - 8px ? max(8px, Menu.y - self.preferred-height) : Menu.y;
+        for e in Menu.items: VerticalLayout {
+            if e.divider: MenuDivider { }
+            if !e.divider: MenuItem {
+                icon: MenuIcons.get(e.icon);
+                text: e.text;
+                hint: e.hint;
+                danger: e.danger;
+                enabled: e.enabled;
+                clicked => { Menu.pick(e.id); }
+            }
+        }
+    }
+}
+
+// A centred dialog over a dimmed page (the web's Sheet on desktop).
+export component Sheet inherits Rectangle {
+    in property <string> title;
+    in property <length> panel-width: 448px;
+    callback close();
+    background: #0d0420bf;
+    TouchArea { clicked => { root.close(); } scroll-event(e) => { accept } }
+    panel := Rectangle {
+        width: min(root.panel-width, root.width - 32px);
+        height: min(body.preferred-height, root.height * 0.88);
+        background: Theme.page-mid;
+        border-width: 1px;
+        border-color: Theme.violet.with-alpha(0.4);
+        border-radius: 6px;
+        drop-shadow-blur: 40px; drop-shadow-color: Theme.violet.with-alpha(0.35);
+        TouchArea { }
+        body := VerticalLayout {
+            HorizontalLayout {
+                padding-left: 16px; padding-right: 16px; padding-top: 16px; padding-bottom: 12px;
+                spacing: 12px;
+                Text { text: root.title; font-size: 16px; font-weight: 600; color: Theme.ink-hi; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                Rectangle {
+                    width: 32px; height: 32px; border-radius: 2px;
+                    background: cl.has-hover ? Theme.violet.with-alpha(0.1) : transparent;
+                    Icon { source: Icons.x; size: 16px; tint: cl.has-hover ? Theme.ink-hi : Theme.ink-lo; }
+                    cl := TouchArea { mouse-cursor: pointer; clicked => { root.close(); } }
+                }
+            }
+            Rectangle { height: 1px; background: Theme.border.with-alpha(0.6); }
+            @children
+        }
+    }
+}
+
+// "Add to playlist": pick one of yours or make a new one.
+export global AddTo {
+    in property <bool> open;
+    in property <bool> loading;
+    in property <bool> busy;
+    in property <[PlaylistCard]> lists;
+    in-out property <bool> creating;
+    in-out property <string> name;
+    callback pick(string);
+    callback create(string);
+    callback close();
+}
+
+component PickRow inherits Rectangle {
+    callback clicked();
+    height: 64px;
+    border-radius: 2px;
+    background: touch.has-hover ? Theme.violet.with-alpha(0.15) : transparent;
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    HorizontalLayout { padding: 8px; spacing: 12px; @children }
+}
+
+export component AddToSheet inherits Sheet {
+    title: T.tr("track.addToPlaylist");
+    close => { AddTo.close(); }
+    VerticalLayout {
+        padding: 8px;
+        if !AddTo.creating: PickRow {
+            clicked => { AddTo.creating = true; }
+            Rectangle {
+                width: 48px; height: 48px; border-radius: 2px;
+                border-width: 1px; border-color: Theme.cool.with-alpha(0.6);
+                Icon { source: Icons.plus; size: 20px; tint: Theme.cool; }
+            }
+            Text { text: T.tr("track.newPlaylistFromTrack"); font-size: 16px; font-weight: 600; color: Theme.ink-hi; vertical-alignment: center; horizontal-stretch: 1; }
+        }
+        if AddTo.creating: HorizontalLayout {
+            padding: 8px; spacing: 8px;
+            Rectangle {
+                horizontal-stretch: 1; height: 44px;
+                border-radius: 2px; border-width: 1px;
+                border-color: nm.has-focus ? Theme.cool : Theme.border;
+                background: #0d042099;
+                clip: true;
+                nm := TextInput {
+                    x: 14px; width: parent.width - 28px;
+                    text <=> AddTo.name;
+                    font-size: 16px; color: Theme.ink-hi; vertical-alignment: center; single-line: true;
+                    init => { self.focus(); }
+                    accepted => { if AddTo.name != "" { AddTo.create(AddTo.name); } }
+                }
+                if AddTo.name == "": Text { x: 14px; text: T.tr("track.playlistName"); font-size: 16px; color: Theme.ink-lo; vertical-alignment: center; }
+            }
+            Button {
+                variant: primary; text: T.tr("common.save"); busy: AddTo.busy; enabled: AddTo.name != "";
+                clicked => { AddTo.create(AddTo.name); }
+            }
+        }
+        if AddTo.loading || AddTo.lists.length == 0: HorizontalLayout {
+            padding-left: 16px; padding-right: 16px;
+            Text { text: AddTo.loading ? T.tr("common.loading") : T.tr("track.noPlaylists"); font-size: 14px; color: Theme.ink-lo; height: 48px; vertical-alignment: center; }
+        }
+        Flickable {
+            height: min(self.content-height, 420px);
+            content-height: picks.preferred-height;
+            picks := VerticalLayout {
+                for p in AddTo.lists: PickRow {
+                    clicked => { AddTo.pick(p.id); }
+                    PlaylistArt { list: p; px: 48; width: 48px; height: 48px; }
+                    VerticalLayout {
+                        alignment: center; horizontal-stretch: 1;
+                        Text { text: p.name; font-size: 16px; font-weight: 600; color: Theme.ink-hi; overflow: elide; }
+                        Text { text: T.n("common.tracks", p.tracks) + " · " + T.tr(p.public ? "common.public" : "common.private"); font-size: 14px; color: Theme.ink-lo; overflow: elide; }
+                    }
+                }
+            }
+        }
+    }
+}

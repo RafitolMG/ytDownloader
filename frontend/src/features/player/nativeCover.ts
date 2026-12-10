@@ -30,7 +30,10 @@ export async function nativeCoverDataUrl(
   remoteUrl: string | null,
 ): Promise<string | null> {
   if (!Capacitor.isNativePlatform()) return null
-  const cached = cache.get(videoId)
+  // The same song can come with a better cover later (the album art once the
+  // server answers), so the URL is part of the key.
+  const key = `${videoId}|${remoteUrl ?? ''}`
+  const cached = cache.get(key)
   if (cached) return cached
 
   let out: string | null = null
@@ -48,7 +51,7 @@ export async function nativeCoverDataUrl(
     }
   }
   if (out) {
-    cache.set(videoId, out)
+    cache.set(key, out)
     if (cache.size > CACHE_SIZE) cache.delete(cache.keys().next().value!)
   }
   return out

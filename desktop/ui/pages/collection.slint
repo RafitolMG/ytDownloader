@@ -1,0 +1,269 @@
+import { Theme } from "../theme.slint";
+import { T } from "../i18n.slint";
+import { Icons } from "../icons.slint";
+import { Player, TrackItem, CardItem, Nav } from "../state.slint";
+import { Button, Variant, IconButton, PlayFab, Chip, Icon } from "../widgets/base.slint";
+import { Page } from "../widgets/page.slint";
+import { Section, Notice, RowSkeletons, Shelf, CardSkeletons } from "../widgets/cards.slint";
+import { TrackRow } from "../widgets/tracks.slint";
+import { EntityHeader, FilterField, TrackRows, RowList } from "../widgets/collection.slint";
+
+export struct ShelfData {
+    title: string,
+    list: string,
+    cards: [CardItem],
+}
+
+// One collection on screen: liked songs, a playlist, an album, a mix, a radio.
+export global Coll {
+    in property <string> kind;
+    in property <bool> loading;
+    in property <string> error;
+    in property <CardItem> art;
+    in property <string> accent: "violet";
+    in property <string> kicker;
+    in property <string> title;
+    in property <string> description;
+    in property <[string]> meta;
+    in property <[string]> artists;
+    in property <string> meta-cool;
+    in property <string> meta-lead;
+    in property <string> badge;
+    // one more key in the header (a YouTube Music playlist: import it)
+    in property <string> extra-text;
+    in property <bool> extra-busy;
+    in property <bool> extra-done;
+    callback extra();
+    // roll again (a radio)
+    in property <bool> can-reroll;
+    in property <bool> rerolling;
+    callback reroll();
+    callback artist(string);
+    // a heads-up above the list (album: another edition), with a retry
+    in property <string> warn;
+    callback retry();
+    // a quiet line above the list (album: still looking it up)
+    in property <string> note;
+    // the downloaded songs (a window of them: see TrackRows)
+    in property <string> list;
+    in property <[TrackItem]> rows;
+    in property <int> count;
+    in property <int> total;
+    in property <bool> numbered: true;
+    in property <bool> playing;
+    in property <bool> preview; // nothing downloaded: play previews
+    in property <bool> can-play;
+    in property <string> radio-seed;
+    // filter and sort, for the long ones
+    in property <bool> filterable;
+    in-out property <string> filter;
+    in property <[string]> sorts;
+    in property <int> sort;
+    // songs still on YouTube Music
+    in property <string> remote-list;
+    in property <[TrackItem]> remote-rows;
+    in property <string> remote-title;
+    in property <string> remote-note;
+    in property <bool> remote-numbered: true;
+    in property <int> rest;
+    in property <bool> rest-busy;
+    in property <bool> rest-done;
+    in property <string> rest-text;
+    in property <string> empty-title;
+    in property <string> empty-hint;
+    in property <bool> empty-liked;
+    in property <bool> empty-artist;
+    // a title over the rows, and a key to show them all (an artist)
+    in property <string> rows-title;
+    in property <string> rows-more;
+    // the key goes next to the title instead of under the rows (explore)
+    in property <bool> rows-more-top;
+    callback expand();
+    // the YouTube Music rows: numbered from here (-1: after the rows),
+    // and folded like the rows
+    in property <int> remote-from: -1;
+    in property <string> remote-more;
+    callback expand-remote();
+    // more shelves at the end (explore: its playlists and albums)
+    in property <[ShelfData]> shelves;
+    // the empty notice without icon or search key
+    in property <bool> empty-plain;
+    // a shelf of cards after the rows (an artist's albums)
+    in property <string> cards-title;
+    in property <string> cards-list;
+    in property <[CardItem]> cards;
+    in property <bool> cards-loading;
+    in property <bool> remote-loading;
+    // the owner's own playlist
+    in property <bool> owner;
+    in property <bool> reordering;
+    callback move(int, int);
+    callback done-reorder();
+    callback play();
+    callback shuffle();
+    callback radio();
+    callback filtered(string);
+    callback sorted(int);
+    callback download-rest();
+    callback more(length, length);
+}
+
+export component CollectionPage inherits Page {
+    EntityHeader {
+        bleed: Theme.page-pad;
+        art: Coll.art;
+        accent: Coll.accent;
+        kicker: Coll.kicker;
+        title: Coll.title;
+        description: Coll.description;
+        meta: Coll.meta;
+        links: Coll.artists;
+        meta-cool: Coll.meta-cool;
+        meta-lead: Coll.meta-lead;
+        badge: Coll.badge;
+        link(name) => { Coll.artist(name); }
+        if Coll.reordering: Button {
+            variant: Variant.primary; icon: Icons.check; text: T.tr("common.done");
+            clicked => { Coll.done-reorder(); }
+        }
+        if Coll.can-play && !Coll.reordering: PlayFab {
+            size: "xl";
+            playing: Coll.playing;
+            clicked => { if Coll.playing { Player.toggle(); } else { Coll.play(); } }
+        }
+        if Coll.can-play && !Coll.reordering: IconButton {
+            size: "lg"; icon: Icons.shuffle; icon-size: 24px; label: T.tr("common.shuffle");
+            enabled: Coll.count + Coll.remote-rows.length >= 2;
+            clicked => { Coll.shuffle(); }
+        }
+        if Coll.radio-seed != "": Button {
+            variant: Variant.ghost; icon: Icons.radio; text: Theme.sm ? T.tr("entity.radio") : "";
+            clicked => { Coll.radio(); }
+        }
+        if Coll.can-reroll: IconButton {
+            size: "lg"; icon: Icons.refresh-cw; icon-size: 20px; label: T.tr("home.reroll");
+            enabled: !Coll.rerolling;
+            clicked => { Coll.reroll(); }
+        }
+        if Coll.extra-text != "": Button {
+            variant: Variant.cool; icon: Coll.extra-done ? Icons.check : Icons.list-plus; busy: Coll.extra-busy;
+            enabled: !Coll.extra-done && !Coll.extra-busy;
+            text: Coll.extra-text;
+            clicked => { Coll.extra(); }
+        }
+        if Coll.rest > 0: Button {
+            variant: Variant.cool; icon: Coll.rest-done ? Icons.check : Icons.cloud-download; busy: Coll.rest-busy;
+            enabled: !Coll.rest-done && !Coll.rest-busy;
+            text: Coll.rest-text;
+            clicked => { Coll.download-rest(); }
+        }
+        if Coll.owner && !Coll.reordering: IconButton {
+            icon: Icons.ellipsis; label: T.tr("common.more");
+            clicked => { Coll.more(self.absolute-position.x, self.absolute-position.y + self.height + 6px); }
+        }
+    }
+
+    if Coll.note != "": Text { text: Coll.note; font-size: 14px; color: Theme.ink-lo; height: 32px; vertical-alignment: top; }
+    if Coll.warn != "": Rectangle {
+        height: warn-row.preferred-height + 16px;
+        border-radius: 6px;
+        border-width: 1px;
+        border-color: Theme.sun.with-alpha(0.3);
+        background: Theme.sun.with-alpha(0.05);
+        warn-row := HorizontalLayout {
+            padding: 10px; padding-left: 12px; padding-right: 12px;
+            spacing: 12px;
+            Icon { y: (parent.height - 20px) / 2; source: Icons.triangle-alert; size: 20px; tint: Theme.sun; }
+            Text { text: Coll.warn; font-size: 14px; color: Theme.ink-mid; wrap: word-wrap; vertical-alignment: center; horizontal-stretch: 1; }
+            Button { size: "sm"; icon: Icons.rotate-ccw; text: T.tr("common.retry"); clicked => { Coll.retry(); } }
+        }
+    }
+    if Coll.warn != "": Rectangle { height: 16px; }
+    if Coll.loading: RowSkeletons { count: 8; }
+    if !Coll.loading && Coll.error != "": Notice { error: true; icon: Icons.triangle-alert; title: Coll.error; }
+
+    if !Coll.loading && Coll.filterable && Coll.total > 0 && !Coll.reordering: HorizontalLayout {
+        padding-bottom: 16px;
+        spacing: 12px;
+        alignment: start;
+        FilterField {
+            placeholder: T.tr("playlist.filter");
+            text <=> Coll.filter;
+            edited(v) => { Coll.filtered(v); }
+        }
+        if Coll.sorts.length > 0: HorizontalLayout {
+            spacing: 8px;
+            for s[i] in Coll.sorts: Chip { text: s; on: i == Coll.sort; clicked => { Coll.sorted(i); } }
+        }
+    }
+
+    if !Coll.loading && Coll.count > 0 && Coll.rows-title != "": Section {
+        title: Coll.rows-title; padding-bottom: 12px;
+        text-action: Coll.rows-more-top ? Coll.rows-more : "";
+        text-act => { Coll.expand(); }
+    }
+    if !Coll.loading && Coll.count > 0: TrackRows {
+        list: Coll.list;
+        rows: Coll.rows;
+        count: Coll.count;
+        numbered: Coll.numbered;
+        reorder: Coll.reordering;
+        move(a, b) => { Coll.move(a, b); }
+        scroll-top: -root.scroll-y - self.y;
+    }
+
+    if !Coll.loading && Coll.rows-more != "" && !Coll.rows-more-top: HorizontalLayout {
+        alignment: start;
+        padding-top: 8px;
+        Rectangle {
+            width: more-text.preferred-width + 16px;
+            height: 28px;
+            more-text := Text {
+                text: Coll.rows-more.to-uppercase(); font-family: Theme.pixel; font-size: 14px; letter-spacing: 1.4px;
+                color: more-touch.has-hover ? Theme.cool : Theme.ink-lo;
+            }
+            more-touch := TouchArea { mouse-cursor: pointer; clicked => { Coll.expand(); } }
+        }
+    }
+    if !Coll.loading && (Coll.cards-loading || Coll.cards.length > 0): Section {
+        title: Coll.cards-title;
+        padding-top: Coll.count > 0 ? (Coll.rows-title != "" ? 36px : 32px) : 0px;
+        padding-bottom: 0px;
+        if Coll.cards-loading: CardSkeletons { }
+        if !Coll.cards-loading: Shelf { cards: Coll.cards; list: Coll.cards-list; }
+    }
+
+    if !Coll.loading && Coll.total > 0 && Coll.count == 0: Notice {
+        title: T.p("search.noResults", "q", Coll.filter);
+    }
+
+    if !Coll.loading && Coll.remote-loading: Section {
+        title: Coll.remote-title;
+        note: Coll.remote-note;
+        padding-top: Coll.count > 0 || Coll.cards.length > 0 ? (Coll.rows-title != "" ? 36px : 32px) : 0px;
+        RowSkeletons { count: 4; }
+    }
+    if !Coll.loading && !Coll.remote-loading && Coll.remote-rows.length > 0: Section {
+        title: Coll.remote-title;
+        note: Coll.remote-note;
+        padding-top: Coll.count > 0 || Coll.cards.length > 0 ? (Coll.rows-title != "" ? 36px : 32px) : 0px;
+        text-action: Coll.remote-more;
+        text-act => { Coll.expand-remote(); }
+        RowList {
+            rows: Coll.remote-rows; list: Coll.remote-list;
+            number-from: Coll.remote-numbered ? (Coll.remote-from >= 0 ? Coll.remote-from : Coll.count) : -1;
+        }
+    }
+    if !Coll.loading: VerticalLayout {
+        padding-top: Coll.remote-rows.length == 0 && Coll.count > 0 && Coll.shelves.length > 0 ? 36px : 0px;
+        for sh in Coll.shelves: Section {
+            title: sh.title;
+            Shelf { cards: sh.cards; list: sh.list; }
+        }
+    }
+
+    if !Coll.loading && Coll.error == "" && Coll.total == 0 && Coll.remote-rows.length == 0 && Coll.cards.length == 0 && Coll.shelves.length == 0 && !Coll.remote-loading && !Coll.cards-loading && Coll.empty-title != "": Notice {
+        icon: Coll.empty-plain ? @image-url("") : Coll.empty-liked ? Icons.heart : Coll.empty-artist ? Icons.mic-vocal : Icons.list-music; title: Coll.empty-title; hint: Coll.empty-hint;
+        if !Coll.empty-artist && !Coll.empty-plain: Button { variant: Variant.primary; icon: Icons.search; text: T.tr("nav.search"); clicked => { Nav.go("search", ""); } }
+    }
+}

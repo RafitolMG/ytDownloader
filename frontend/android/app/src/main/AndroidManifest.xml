@@ -78,4 +78,8 @@
          service (FOREGROUND_SERVICE_MEDIA_PLAYBACK from Android 14). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- Playing from Android Auto with the app closed means starting it from
+         the background, which Android only allows with "display over other
+         apps". The user turns it on; the app never draws over anything. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 </manifest>

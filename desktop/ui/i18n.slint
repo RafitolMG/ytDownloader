@@ -1,0 +1,13 @@
+// Strings come from the web's own dictionaries (i18n/*.json, same keys).
+// Bindings re-run when `lang` changes: the Rust side reads it on every call.
+export global T {
+    in-out property <string> lang: "es";
+    // tr("nav.home")
+    pure callback tr(string) -> string;
+    // n("common.tracks", 3): plural form + {n}
+    pure callback n(string, int) -> string;
+    // p("toast.saved", "name", "x"): one named parameter
+    pure callback p(string, string, string) -> string;
+    // p2(key, name1, value1, name2, value2)
+    pure callback p2(string, string, string, string, string) -> string;
+}

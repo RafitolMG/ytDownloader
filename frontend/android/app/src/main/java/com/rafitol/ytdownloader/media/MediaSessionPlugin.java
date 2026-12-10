@@ -1,9 +1,15 @@
 package com.rafitol.ytdownloader.media;
 
+import android.content.ActivityNotFoundException;
+import android.content.Context;
+import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.net.Uri;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
 import android.support.v4.media.MediaDescriptionCompat;
 import android.support.v4.media.session.MediaSessionCompat;
 import android.support.v4.media.session.PlaybackStateCompat;
@@ -165,6 +171,48 @@ public class MediaSessionPlugin extends Plugin {
         JSONArray items = call.getArray("items", null);
         if (requestId != null) main.post(() -> PlaybackService.deliverBrowse(requestId, items));
         call.resolve();
+    }
+
+    /** Every list Android Auto can open, kept for when the app isn't running. */
+    @PluginMethod
+    public void cacheBrowse(PluginCall call) {
+        JSONObject lists = call.getObject("lists");
+        if (lists != null) main.post(() -> PlaybackService.cacheBrowse(getContext(), lists));
+        call.resolve();
+    }
+
+    /**
+     * Whether Android Auto can start the app to play: Android only lets an app
+     * in the background start itself with "display over other apps".
+     */
+    @PluginMethod
+    public void carCanLaunch(PluginCall call) {
+        JSObject out = new JSObject();
+        out.put("allowed", canLaunchFromBackground(getContext()));
+        call.resolve(out);
+    }
+
+    @PluginMethod
+    public void openCarLaunchSettings(PluginCall call) {
+        Uri app = Uri.parse("package:" + getContext().getPackageName());
+        try {
+            getContext().startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, app)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (ActivityNotFoundException e) {
+            // Some phones don't have that screen: the app's own settings page.
+            try {
+                getContext().startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            } catch (ActivityNotFoundException again) {
+                call.reject("no settings screen");
+                return;
+            }
+        }
+        call.resolve();
+    }
+
+    static boolean canLaunchFromBackground(Context context) {
+        return Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || Settings.canDrawOverlays(context);
     }
 
     /**

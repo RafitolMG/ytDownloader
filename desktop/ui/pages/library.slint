@@ -1,0 +1,135 @@
+import { Theme } from "../theme.slint";
+import { T } from "../i18n.slint";
+import { Icons } from "../icons.slint";
+import { CardItem, TrackItem } from "../state.slint";
+import { Button, IconButton, Chip, Icon } from "../widgets/base.slint";
+import { Page, PageTitle } from "../widgets/page.slint";
+import { Section, Notice, RowSkeletons, CardGrid } from "../widgets/cards.slint";
+import { FilterField, TrackRows } from "../widgets/collection.slint";
+
+// The library: your playlists, albums and artists, and the whole catalog.
+export global Lib {
+    in property <string> tab: "playlists";
+    in-out property <string> filter;
+    in property <string> sort-text;
+    in property <bool> loading;
+    in property <string> error;
+    in property <string> notice;
+    in property <string> notice-hint;
+    // cards (playlists, albums, artists) and the public playlists below
+    in property <[CardItem]> cards;
+    in property <string> cards-list;
+    in property <bool> new-tile;
+    in property <[CardItem]> others;
+    in property <string> others-list;
+    // the catalog
+    in property <string> list;
+    in property <[TrackItem]> rows;
+    in property <int> count;
+    in property <int> cat-sort;
+    in property <bool> has-more;
+    in property <bool> more-busy;
+    in property <bool> importing;
+    callback pick-tab(string);
+    callback filtered(string);
+    callback sort-menu(length, length);
+    callback cat-sorted(int);
+    callback more();
+    callback import();
+    callback new-playlist();
+}
+
+component TabChip inherits Chip {
+    in property <string> id;
+    on: Lib.tab == self.id;
+    clicked => { Lib.pick-tab(self.id); }
+}
+
+export component LibraryPage inherits Page {
+    HorizontalLayout {
+        padding-bottom: 16px;
+        spacing: 12px;
+        PageTitle { text: T.tr("library.title"); }
+        IconButton { variant: "outline"; icon: Icons.file-up; label: T.tr("library.importJson"); enabled: !Lib.importing; clicked => { Lib.import(); } }
+        IconButton { variant: "outline"; icon: Icons.plus; label: T.tr("nav.newPlaylist"); clicked => { Lib.new-playlist(); } }
+    }
+    HorizontalLayout {
+        padding-bottom: 20px;
+        spacing: 12px;
+        HorizontalLayout {
+            horizontal-stretch: 1;
+            spacing: 8px;
+            alignment: start;
+            TabChip { id: "playlists"; text: T.tr("library.playlists"); }
+            TabChip { id: "albums"; text: T.tr("library.albums"); }
+            TabChip { id: "artists"; text: T.tr("library.artists"); }
+            TabChip { id: "catalog"; text: T.tr("library.catalog"); }
+        }
+        FilterField {
+            placeholder: T.tr("library.filterPlaceholder");
+            text <=> Lib.filter;
+            edited(v) => { Lib.filtered(v); }
+        }
+        if Lib.tab != "catalog": Rectangle {
+            width: sort-row.preferred-width;
+            height: 36px;
+            border-radius: 2px;
+            border-width: 1px;
+            border-color: sort-touch.has-hover ? Theme.cool.with-alpha(0.6) : Theme.border;
+            background: #2d1b4e59;
+            sort-row := HorizontalLayout {
+                padding-left: 13px; padding-right: 10px; spacing: 8px;
+                Text { text: Lib.sort-text.to-uppercase(); font-family: Theme.pixel; font-size: 18px; letter-spacing: 1.8px; color: sort-touch.has-hover ? Theme.ink-hi : Theme.ink-mid; vertical-alignment: center; }
+                Icon { y: (parent.height - 14px) / 2; source: Icons.chevron-down; size: 14px; tint: #c9a4f0; }
+            }
+            sort-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { Lib.sort-menu(self.absolute-position.x, self.absolute-position.y + self.height + 6px); }
+            }
+        }
+    }
+
+    if Lib.tab == "catalog": HorizontalLayout {
+        padding-bottom: 16px;
+        spacing: 12px;
+        Text { horizontal-stretch: 1; text: T.tr("library.catalogNote"); font-size: 14px; color: Theme.ink-lo; vertical-alignment: center; wrap: word-wrap; }
+        HorizontalLayout {
+            spacing: 8px;
+            Chip { text: T.tr("library.sort.newest"); on: Lib.cat-sort == 0; clicked => { Lib.cat-sorted(0); } }
+            Chip { text: T.tr("library.sort.popular"); on: Lib.cat-sort == 1; clicked => { Lib.cat-sorted(1); } }
+            Chip { text: T.tr("library.sort.title"); on: Lib.cat-sort == 2; clicked => { Lib.cat-sorted(2); } }
+            Chip { text: T.tr("library.sort.artist"); on: Lib.cat-sort == 3; clicked => { Lib.cat-sorted(3); } }
+        }
+    }
+
+    if Lib.loading: RowSkeletons { count: 8; }
+    if !Lib.loading && Lib.error != "": Notice { error: true; icon: Icons.triangle-alert; title: Lib.error; }
+    if !Lib.loading && Lib.error == "" && Lib.notice != "": Notice { title: Lib.notice; hint: Lib.notice-hint; }
+
+    if !Lib.loading && Lib.tab != "catalog" && (Lib.cards.length > 0 || Lib.new-tile): CardGrid {
+        cards: Lib.cards;
+        list: Lib.cards-list;
+        new-tile: Lib.new-tile;
+        new-title: T.tr("library.emptyPlaylists");
+        new-hint: T.tr("library.emptyPlaylistsHint");
+        create => { Lib.new-playlist(); }
+    }
+    if !Lib.loading && Lib.others.length > 0: Section {
+        title: T.tr("library.publicPlaylists");
+        padding-top: 40px;
+        padding-bottom: 0px;
+        CardGrid { cards: Lib.others; list: Lib.others-list; }
+    }
+
+    if !Lib.loading && Lib.tab == "catalog" && Lib.count > 0: TrackRows {
+        list: Lib.list;
+        rows: Lib.rows;
+        count: Lib.count;
+        scroll-top: -root.scroll-y - self.y;
+    }
+    if !Lib.loading && Lib.tab == "catalog" && Lib.has-more: HorizontalLayout {
+        padding-top: 16px;
+        alignment: center;
+        Button { text: T.tr("common.more"); busy: Lib.more-busy; clicked => { Lib.more(); } }
+    }
+}

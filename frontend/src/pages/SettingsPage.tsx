@@ -1,8 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
-import { Keyboard, LogOut, RefreshCw } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Capacitor } from '@capacitor/core'
+import { Car, Keyboard, LogOut, RefreshCw } from 'lucide-react'
 import { useAuth } from '@/features/auth/AuthProvider'
 import { useOffline } from '@/features/offline/OfflineProvider'
+import { NativeMedia } from '@/features/player/mediaSession'
 import { API_BASE, api } from '@/shared/api/client'
 import type { YtmSync } from '@/shared/api/types'
 import { fmtNumber, fmtRelative, setLangPref, useLangPref, useT, type LangPref } from '@/shared/i18n'
@@ -65,6 +67,8 @@ export default function SettingsPage() {
           </Button>
         )}
       </section>
+
+      {Capacitor.getPlatform() === 'android' && <CarSection />}
 
       {user?.role === 'ADMIN' && <YtmSyncSection />}
 
@@ -162,6 +166,46 @@ function YtmSyncSection() {
           </Button>
         </>
       )}
+    </section>
+  )
+}
+
+/** Android Auto can only start the app to play with "display over other apps". */
+function CarSection() {
+  const t = useT()
+  const [allowed, setAllowed] = useState<boolean | null>(null)
+
+  useEffect(() => {
+    const check = () => {
+      NativeMedia.carCanLaunch().then(
+        (r) => setAllowed(r.allowed),
+        () => setAllowed(null),
+      )
+    }
+    check()
+    // Back from the system screen.
+    const onShow = () => {
+      if (document.visibilityState === 'visible') check()
+    }
+    document.addEventListener('visibilitychange', onShow)
+    return () => document.removeEventListener('visibilitychange', onShow)
+  }, [])
+
+  if (allowed === null) return null
+  return (
+    <section className="settings-card">
+      <h2 className="settings-heading">{t('settings.car')}</h2>
+      <p className="text-sm leading-relaxed text-ink-mid">{t('settings.carHint')}</p>
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+        <span className={allowed ? 'text-sm text-ink-hi' : 'text-sm text-ink-lo'}>
+          {t(allowed ? 'settings.carAllowed' : 'settings.carBlocked')}
+        </span>
+        {!allowed && (
+          <Button icon={<Car className="size-4" />} onClick={() => void NativeMedia.openCarLaunchSettings()}>
+            {t('settings.carAllow')}
+          </Button>
+        )}
+      </div>
     </section>
   )
 }
