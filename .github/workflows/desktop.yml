@@ -114,9 +114,9 @@ jobs:
               cp target/release/ytdl_*_amd64.deb $out/YTDL-linux-amd64.deb
               cp target/generate-rpm/ytdl-*.x86_64.rpm $out/YTDL-linux-x86_64.rpm ;;
             windows)
-              cp target/release/YTDL_*_x64-setup.exe $out/YTDL-windows-x64-setup.exe ;;
+              cp target/release/*_x64-setup.exe $out/YTDL-windows-x64-setup.exe ;;
             macos)
-              cp target/universal-apple-darwin/release/YTDL_*_universal.dmg $out/YTDL-macos-universal.dmg ;;
+              cp target/universal-apple-darwin/release/*_universal.dmg $out/YTDL-macos-universal.dmg ;;
           esac
           ls -la $out
 
