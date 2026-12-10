@@ -5,6 +5,8 @@ use crate::covers::Covers as CoverCache;
 use crate::settings::Settings;
 use crate::*;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel, Weak};
+use slint::winit_030::winit::event::{MouseButton, WindowEvent};
+use slint::winit_030::{EventResult, WinitWindowAccessor};
 use crate::lists::{List, Target};
 use crate::model::{DailyMix, ExploreOverview, PlaylistSummary, Track};
 use std::cell::{Cell, RefCell};
@@ -21,12 +23,75 @@ pub struct Route {
     pub arg: String,
 }
 
+fn home() -> Route {
+    Route { page: "home".into(), arg: String::new() }
+}
+
+/// The pages you went through, like a browser's history: `stack` ends with
+/// the one on screen, `ahead` holds what back left behind, for forward.
+struct History {
+    stack: Vec<Route>,
+    ahead: Vec<Route>,
+}
+
+impl History {
+    fn new() -> Self {
+        History { stack: vec![home()], ahead: Vec::new() }
+    }
+
+    fn current(&self) -> Route {
+        self.stack.last().cloned().unwrap_or_else(home)
+    }
+
+    /// A new page; what was ahead is gone. False if it's the one on screen.
+    fn push(&mut self, route: Route) -> bool {
+        if self.stack.last() == Some(&route) {
+            return false;
+        }
+        self.stack.push(route);
+        if self.stack.len() > 64 {
+            self.stack.remove(0);
+        }
+        self.ahead.clear();
+        true
+    }
+
+    fn replace(&mut self, route: Route) {
+        self.stack.pop();
+        if self.stack.last() != Some(&route) {
+            self.stack.push(route);
+        }
+    }
+
+    fn back(&mut self) {
+        let Some(left) = self.stack.pop() else { return };
+        if self.stack.is_empty() {
+            self.stack.push(home());
+        }
+        if self.stack.last() != Some(&left) {
+            self.ahead.push(left);
+        }
+    }
+
+    /// False when there's nothing to go forward to.
+    fn forward(&mut self) -> bool {
+        let Some(route) = self.ahead.pop() else { return false };
+        self.stack.push(route);
+        true
+    }
+
+    fn clear(&mut self) {
+        self.stack.clear();
+        self.ahead.clear();
+    }
+}
+
 pub struct App {
     pub ui: Weak<AppWindow>,
     pub api: RefCell<Api>,
     pub settings: RefCell<Settings>,
     pub covers: CoverCache,
-    stack: RefCell<Vec<Route>>,
+    history: RefCell<History>,
     pub toasts: Rc<VecModel<Toast>>,
     toast_id: Cell<i32>,
     lang: RefCell<String>,
@@ -75,7 +140,7 @@ impl App {
             covers: CoverCache::new(api.clone()),
             api: RefCell::new(api),
             settings: RefCell::new(settings),
-            stack: RefCell::new(vec![Route { page: "home".into(), arg: String::new() }]),
+            history: RefCell::new(History::new()),
             toasts: Rc::new(VecModel::default()),
             toast_id: Cell::new(0),
             lang: RefCell::new(lang.clone()),
@@ -276,7 +341,7 @@ impl App {
         }
         self.refresh_lists();
         self.refresh_library();
-        self.stack.borrow_mut().clear();
+        self.history.borrow_mut().clear();
         self.go("home", "");
     }
 
@@ -436,6 +501,39 @@ impl App {
                 app.back();
             }
         });
+        // The mouse's side buttons. Slint would hand them to whatever
+        // TouchArea is under the pointer (a row, a card) and it would eat
+        // them, so they're taken from winit before that, anywhere in the
+        // window. Both press and release are kept from Slint.
+        let app = Rc::downgrade(self);
+        ui.window().on_winit_window_event(move |_, ev| {
+            let WindowEvent::MouseInput { state, button, .. } = ev else { return EventResult::Propagate };
+            let forward = match button {
+                MouseButton::Back => false,
+                MouseButton::Forward => true,
+                _ => return EventResult::Propagate,
+            };
+            // on release, as Windows does
+            if !state.is_pressed() {
+                if let Some(app) = app.upgrade() {
+                    app.mouse_nav(forward);
+                }
+            }
+            EventResult::PreventDefault
+        });
+    }
+
+    /// Back where the top bar has its arrow (not on the root pages);
+    /// forward to where back came from.
+    pub fn mouse_nav(self: &Rc<Self>, forward: bool) {
+        if !self.ui().global::<Session>().get_signed_in() {
+            return;
+        }
+        if forward {
+            self.forward();
+        } else if !ROOTS.contains(&self.current().page.as_str()) {
+            self.back();
+        }
     }
 
     pub fn go(self: &Rc<Self>, page: &str, arg: &str) {
@@ -443,44 +541,30 @@ impl App {
         // artist") shows the page.
         self.ui().global::<Player>().set_now_open(false);
         let route = Route { page: page.into(), arg: arg.into() };
-        {
-            let mut stack = self.stack.borrow_mut();
-            if stack.last() == Some(&route) {
-                return;
-            }
-            stack.push(route);
-            if stack.len() > 64 {
-                stack.remove(0);
-            }
+        if self.history.borrow_mut().push(route) {
+            self.sync_nav();
         }
-        self.sync_nav();
     }
 
     /// Swap the page on screen for another (after deleting what it showed).
     pub fn replace_route(self: &Rc<Self>, route: Route) {
-        {
-            let mut stack = self.stack.borrow_mut();
-            stack.pop();
-            if stack.last() != Some(&route) {
-                stack.push(route);
-            }
-        }
+        self.history.borrow_mut().replace(route);
         self.sync_nav();
     }
 
     pub fn back(self: &Rc<Self>) {
-        {
-            let mut stack = self.stack.borrow_mut();
-            stack.pop();
-            if stack.is_empty() {
-                stack.push(Route { page: "home".into(), arg: String::new() });
-            }
-        }
+        self.history.borrow_mut().back();
         self.sync_nav();
     }
 
+    pub fn forward(self: &Rc<Self>) {
+        if self.history.borrow_mut().forward() {
+            self.sync_nav();
+        }
+    }
+
     pub fn current(&self) -> Route {
-        self.stack.borrow().last().cloned().unwrap_or(Route { page: "home".into(), arg: String::new() })
+        self.history.borrow().current()
     }
 
     fn sync_nav(self: &Rc<Self>) {
@@ -773,5 +857,81 @@ pub fn playlist_card(p: &model::PlaylistSummary) -> PlaylistCard {
         owner: p.is_owner,
         public: p.visibility == "public",
         description: p.description.clone().into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn r(page: &str) -> Route {
+        Route { page: page.into(), arg: String::new() }
+    }
+
+    #[test]
+    fn back_then_forward() {
+        let mut h = History::new();
+        h.push(r("playlist"));
+        h.push(r("artist"));
+        assert!(!h.forward());
+        h.back();
+        assert_eq!(h.current(), r("playlist"));
+        h.back();
+        assert_eq!(h.current(), r("home"));
+        assert!(h.forward());
+        assert_eq!(h.current(), r("playlist"));
+        assert!(h.forward());
+        assert_eq!(h.current(), r("artist"));
+        assert!(!h.forward());
+    }
+
+    #[test]
+    fn a_new_page_drops_forward() {
+        let mut h = History::new();
+        h.push(r("playlist"));
+        h.back();
+        // the page on screen again changes nothing
+        assert!(!h.push(r("home")));
+        assert!(h.push(r("album")));
+        assert!(!h.forward());
+        assert_eq!(h.current(), r("album"));
+    }
+
+    #[test]
+    fn back_at_the_start_stays_home() {
+        let mut h = History::new();
+        h.back();
+        assert_eq!(h.current(), r("home"));
+        assert!(!h.forward());
+        // the oldest page kept, when it isn't home
+        h.clear();
+        h.push(r("playlist"));
+        h.back();
+        assert_eq!(h.current(), r("home"));
+        assert!(h.forward());
+        assert_eq!(h.current(), r("playlist"));
+    }
+
+    #[test]
+    fn replace_keeps_forward() {
+        let mut h = History::new();
+        h.push(r("library"));
+        h.push(r("playlist"));
+        h.back();
+        h.replace(Route { page: "library".into(), arg: "albums".into() });
+        assert!(h.forward());
+        assert_eq!(h.current(), r("playlist"));
+        h.back();
+        assert_eq!(h.current().arg, "albums");
+    }
+
+    #[test]
+    fn keeps_64() {
+        let mut h = History::new();
+        for i in 0..100 {
+            h.push(Route { page: "playlist".into(), arg: i.to_string() });
+        }
+        assert_eq!(h.stack.len(), 64);
+        assert_eq!(h.current().arg, "99");
     }
 }

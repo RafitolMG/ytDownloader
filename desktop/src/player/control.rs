@@ -278,6 +278,20 @@ impl App {
             "capvideo" => self.ui().global::<Cap>().invoke_pick_video(arg.parse::<i32>().unwrap_or(0)),
             "capstart" => self.ui().global::<Cap>().invoke_start(),
             "go" => self.go(arg, ""),
+            // mouse:back|forward, a click of the side button through winit
+            "mouse" => {
+                use slint::winit_030::winit::event::{DeviceId, ElementState, MouseButton, WindowEvent};
+                use slint::winit_030::WinitWindowAccessor;
+                let button = if arg == "forward" { MouseButton::Forward } else { MouseButton::Back };
+                let w = self.ui.clone();
+                let _ = slint::winit_030::invoke_from_active_event_loop(move |el| {
+                    let Some(ui) = w.upgrade() else { return };
+                    for state in [ElementState::Pressed, ElementState::Released] {
+                        let ev = WindowEvent::MouseInput { device_id: DeviceId::dummy(), state, button };
+                        let _ = ui.window().dispatch_winit_window_event(el, &ev);
+                    }
+                });
+            }
             "admtab" => self.ui().global::<Adm>().invoke_pick_tab(arg.into()),
             "admrun" => self.ui().global::<Adm>().invoke_run(arg.parse::<i32>().unwrap_or(0)),
             "period" => self.ui().global::<St>().invoke_pick_period(arg.into()),
