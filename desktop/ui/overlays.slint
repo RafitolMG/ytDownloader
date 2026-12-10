@@ -59,20 +59,28 @@ export component MenuHost inherits Rectangle {
     }
     // clicks inside the menu don't close it
     TouchArea { x: frame.x; y: frame.y; width: frame.width; height: frame.height; }
+    // Taller than the window, it scrolls.
+    property <length> full-h: items.preferred-height + 2 * 6px + 2px;
+    property <length> menu-h: min(self.full-h, root.height - 16px);
     frame := MenuFrame {
         width: 264px;
-        height: self.preferred-height;
+        height: root.menu-h;
         x: clamp(Menu.x, 8px, root.width - self.width - 8px);
-        y: Menu.y + self.preferred-height > root.height - 8px ? max(8px, Menu.y - self.preferred-height) : Menu.y;
-        for e in Menu.items: VerticalLayout {
-            if e.divider: MenuDivider { }
-            if !e.divider: MenuItem {
-                icon: MenuIcons.get(e.icon);
-                text: e.text;
-                hint: e.hint;
-                danger: e.danger;
-                enabled: e.enabled;
-                clicked => { Menu.pick(e.id); }
+        y: Menu.y + root.menu-h > root.height - 8px ? max(8px, Menu.y - root.menu-h) : Menu.y;
+        Flickable {
+            content-height: items.preferred-height;
+            items := VerticalLayout {
+                for e in Menu.items: VerticalLayout {
+                    if e.divider: MenuDivider { }
+                    if !e.divider: MenuItem {
+                        icon: MenuIcons.get(e.icon);
+                        text: e.text;
+                        hint: e.hint;
+                        danger: e.danger;
+                        enabled: e.enabled;
+                        clicked => { Menu.pick(e.id); }
+                    }
+                }
             }
         }
     }
@@ -87,15 +95,16 @@ export component Sheet inherits Rectangle {
     TouchArea { clicked => { root.close(); } scroll-event(e) => { accept } }
     panel := Rectangle {
         width: min(root.panel-width, root.width - 32px);
-        height: min(body.preferred-height, root.height * 0.88);
+        // Past the window's height the body scrolls under the title.
+        height: min(head.preferred-height + 1px + content.preferred-height, root.height * 0.88);
         background: Theme.page-mid;
         border-width: 1px;
         border-color: Theme.violet.with-alpha(0.4);
         border-radius: 6px;
         drop-shadow-blur: 40px; drop-shadow-color: Theme.violet.with-alpha(0.35);
         TouchArea { }
-        body := VerticalLayout {
-            HorizontalLayout {
+        VerticalLayout {
+            head := HorizontalLayout {
                 padding-left: 16px; padding-right: 16px; padding-top: 16px; padding-bottom: 12px;
                 spacing: 12px;
                 Text { text: root.title; font-size: 16px; font-weight: 600; color: Theme.ink-hi; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
@@ -107,7 +116,13 @@ export component Sheet inherits Rectangle {
                 }
             }
             Rectangle { height: 1px; background: Theme.border.with-alpha(0.6); }
-            @children
+            Flickable {
+                vertical-stretch: 1;
+                content-height: content.preferred-height;
+                content := VerticalLayout {
+                    @children
+                }
+            }
         }
     }
 }
@@ -175,7 +190,8 @@ export component AddToSheet inherits Sheet {
             Text { text: AddTo.loading ? T.tr("common.loading") : T.tr("track.noPlaylists"); font-size: 14px; color: Theme.ink-lo; height: 48px; vertical-alignment: center; }
         }
         Flickable {
-            height: min(self.content-height, 420px);
+            // short windows: the list scrolls on its own, not the whole sheet
+            height: min(self.content-height, 420px, max(128px, Theme.height * 0.88 - 160px));
             content-height: picks.preferred-height;
             picks := VerticalLayout {
                 for p in AddTo.lists: PickRow {

@@ -5,10 +5,10 @@ import { Session, Nav, Toasts, Toast, Player, Act, Cards, CardItem, TrackItem, Q
 import { Backdrop, Sunset, Scanlines } from "widgets/backdrop.slint";
 import { Covers } from "widgets/cover.slint";
 import { Logo, Icon, Spinner } from "widgets/base.slint";
-import { Sidebar, TopBar, Lists, PlaylistCard } from "shell.slint";
+import { Sidebar, TopBar, MobileTopBar, BottomNav, Lists, PlaylistCard } from "shell.slint";
 import { LoginPage } from "pages/login.slint";
 import { HomePage, HomeState } from "pages/home.slint";
-import { PlayerBar } from "player.slint";
+import { PlayerBar, MiniPlayer } from "player.slint";
 import { QueuePanel } from "queue.slint";
 import { NowPlaying } from "nowplaying.slint";
 import { CollectionPage, Coll, ShelfData } from "pages/collection.slint";
@@ -51,8 +51,8 @@ export component AppWindow inherits Window {
     icon: @image-url("../assets/icons/128x128@2x.png");
     preferred-width: 1280px;
     preferred-height: 820px;
-    min-width: 800px;
-    min-height: 560px;
+    min-width: 360px;
+    min-height: 320px;
     background: Theme.page;
     default-font-family: Theme.sans;
     default-font-size: 16px;
@@ -109,20 +109,31 @@ export component AppWindow inherits Window {
 
     if !Session.checking && !Session.signed-in: LoginPage { }
 
-    if !Session.checking && Session.signed-in: Rectangle {
-        property <length> bar-h: Player.active ? (Theme.short ? 68px : 92px) : 0px;
+    if !Session.checking && Session.signed-in: main := Rectangle {
+        // Under the web's md (768px) the phone layout: top bar, tabs at the
+        // bottom and the mini player over them; the sidebar and the full
+        // player bar from md up.
+        property <bool> phone: !Theme.md;
+        property <length> bar-h: !Player.active || phone ? 0px : Theme.short ? 68px : 92px;
+        property <length> tabs-h: phone ? 56px : 0px;
+        // the mini player and the 6px between it and the tabs
+        property <length> mini-h: phone && Player.active ? 66px : 0px;
+        property <length> body-h: self.height - self.bar-h - self.tabs-h - self.mini-h;
         // Both kept in GPU layers: while music plays only the bar changes, and
         // the full-window player hides them (it's opaque; they'd still be drawn).
-        Sidebar { x: 0; y: 0; height: parent.height - parent.bar-h; cache-rendering-hint: true; visible: !Player.now-open; shortcuts => { Nav.shortcuts-open = true; } }
+        if !main.phone: Sidebar { x: 0; y: 0; height: parent.body-h; cache-rendering-hint: true; visible: !Player.now-open; shortcuts => { Nav.shortcuts-open = true; } }
         Rectangle {
             x: Theme.sidebar-w;
             y: 0;
             width: parent.width - Theme.sidebar-w;
-            height: parent.height - parent.bar-h;
+            height: parent.body-h;
+            // a page never draws over the bars around it
+            clip: true;
             cache-rendering-hint: true;
             visible: !Player.now-open;
             VerticalLayout {
-                if Nav.can-back: TopBar { }
+                if !main.phone && Nav.can-back: TopBar { }
+                if main.phone: MobileTopBar { shortcuts => { Nav.shortcuts-open = true; } }
                 Rectangle {
                     vertical-stretch: 1;
                     if Nav.page == "home": HomePage { }
@@ -138,12 +149,15 @@ export component AppWindow inherits Window {
                 }
             }
         }
-        if Player.active && Player.queue-open && !Player.now-open: QueuePanel {
+        // The phone layout opens the queue in the full player only.
+        if Player.active && Player.queue-open && !Player.now-open && !main.phone: QueuePanel {
             x: parent.width - self.width - 8px;
             y: 8px;
             height: parent.height - parent.bar-h - 16px;
         }
-        if Player.active && !Player.now-open: PlayerBar { y: parent.height - self.height; width: parent.width; }
+        if Player.active && !Player.now-open && !main.phone: PlayerBar { y: parent.height - self.height; width: parent.width; }
+        if Player.active && !Player.now-open && main.phone: MiniPlayer { x: 8px; y: parent.height - parent.tabs-h - 6px - self.height; width: parent.width - 16px; }
+        if main.phone && !Player.now-open: BottomNav { y: parent.height - self.height; width: parent.width; }
         if Player.active && Player.now-open: NowPlaying { }
         if AddTo.open: AddToSheet { }
         if PlEdit.open: PlaylistEditSheet { }
@@ -152,11 +166,21 @@ export component AppWindow inherits Window {
         if Nav.shortcuts-open: ShortcutsSheet { }
     }
 
+    // Toasts sit above the player and the tabs (the web's .toast-stack):
+    // bottom right from md up, across the bottom on the phone layout.
+    property <bool> shell: !Session.checking && Session.signed-in;
+    property <length> toast-bottom: !self.shell ? 20px
+        : !Theme.md ? 56px + (Player.active ? 76px : 12px)
+        : Player.active ? (Theme.short ? 68px : 92px) + 16px : 20px;
     VerticalLayout {
         alignment: end;
-        padding: 20px;
+        padding-left: Theme.md ? 20px : 12px; padding-right: self.padding-left;
+        padding-bottom: keys.toast-bottom;
         spacing: 8px;
-        for t in Toasts.items: HorizontalLayout { alignment: end; ToastView { toast: t; } }
+        for t in Toasts.items: HorizontalLayout {
+            alignment: Theme.md ? LayoutAlignment.end : LayoutAlignment.center;
+            ToastView { toast: t; width: Theme.md ? min(416px, self.preferred-width) : min(416px, Theme.width - 24px); }
+        }
     }
     }
 

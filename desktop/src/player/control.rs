@@ -315,6 +315,16 @@ impl App {
                     }
                 });
             }
+            // click:X,Y, a left click at logical X,Y (opens popups no step reaches)
+            "click" => {
+                let (x, y) = arg.split_once(',').unwrap_or(("0", "0"));
+                let at = slint::LogicalPosition::new(x.parse().unwrap_or(0.0), y.parse().unwrap_or(0.0));
+                let ui = self.ui();
+                let w = ui.window();
+                w.dispatch_event(slint::platform::WindowEvent::PointerMoved { position: at });
+                w.dispatch_event(slint::platform::WindowEvent::PointerPressed { position: at, button: slint::platform::PointerEventButton::Left });
+                w.dispatch_event(slint::platform::WindowEvent::PointerReleased { position: at, button: slint::platform::PointerEventButton::Left });
+            }
             "admtab" => self.ui().global::<Adm>().invoke_pick_tab(arg.into()),
             "admrun" => self.ui().global::<Adm>().invoke_run(arg.parse::<i32>().unwrap_or(0)),
             "period" => self.ui().global::<St>().invoke_pick_period(arg.into()),

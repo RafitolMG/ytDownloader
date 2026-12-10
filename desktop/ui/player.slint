@@ -27,27 +27,32 @@ export component TransportButton inherits Rectangle {
     touch := TouchArea { mouse-cursor: root.enabled ? pointer : not-allowed; clicked => { if root.enabled { root.clicked(); } } }
 }
 
+// "sm" is the mini player's: a bare glyph, no disc.
 export component PlayPause inherits Rectangle {
     in property <string> size: "md";
-    width: size == "lg" ? 72px : Theme.short ? 40px : 44px;
+    property <bool> bare: size == "sm";
+    width: size == "lg" ? 72px : size == "sm" || Theme.short ? 40px : 44px;
     height: self.width;
     border-radius: self.width / 2;
-    background: @linear-gradient(135deg, #ff5a94 0%, Theme.hot 45%, #c2189b 100%);
-    drop-shadow-blur: 18px; drop-shadow-offset-y: 6px; drop-shadow-color: Theme.hot.with-alpha(0.45);
+    background: bare ? transparent : @linear-gradient(135deg, #ff5a94 0%, Theme.hot 45%, #c2189b 100%);
+    drop-shadow-blur: bare ? 0px : 18px; drop-shadow-offset-y: 6px; drop-shadow-color: Theme.hot.with-alpha(0.45);
     property <length> glyph: size == "lg" ? 32px : 20px;
-    if Player.loading: Spinner { size: glyph; tint: Theme.page; }
+    property <color> ink: !bare ? Theme.page : touch.has-hover ? #ffffff : Theme.ink-hi;
+    if Player.loading: Spinner { size: glyph; tint: root.ink; }
     if !Player.loading: Icon {
         source: Player.playing ? Icons.pause-filled : Icons.play-filled;
-        tint: Theme.page; size: glyph;
+        tint: root.ink; size: glyph;
         x: (parent.width - self.width) / 2 + (Player.playing ? 0px : 1px);
     }
-    Rectangle { border-radius: parent.border-radius; background: touch.has-hover ? #ffffff1a : transparent; }
+    if !bare: Rectangle { border-radius: parent.border-radius; background: touch.has-hover ? #ffffff1a : transparent; }
     touch := TouchArea { mouse-cursor: pointer; clicked => { Player.toggle(); } }
 }
 
 export component Transport inherits HorizontalLayout {
     in property <bool> big;
-    spacing: big ? 28px : 12px;
+    // the web's gap-5 sm:gap-7 for the big one
+    in property <length> gap: big ? (Theme.sm ? 28px : 20px) : 12px;
+    spacing: gap;
     alignment: center;
     property <length> ic: big ? 28px : 20px;
     property <length> small: big ? 24px : 18px;
@@ -141,6 +146,8 @@ export component VolumeControl inherits HorizontalLayout {
     }
     slide := TouchArea {
         horizontal-stretch: 1;
+        // squeezed out: just the mute button
+        visible: self.width >= 24px;
         height: 16px;
         y: (parent.height - self.height) / 2;
         mouse-cursor: pointer;
@@ -172,14 +179,19 @@ export component PlayerBar inherits Rectangle {
     drop-shadow-blur: 40px; drop-shadow-offset-y: -10px; drop-shadow-color: #0000008c;
     Rectangle { y: 0; height: 1px; background: Theme.violet.with-alpha(0.3); }
     TouchArea { } // the bar swallows clicks meant for the page under it
-    // The web's 1fr 2fr 1fr grid.
+    // The web's 1fr 2fr 1fr grid. The volume slider gets what the right
+    // quarter has left after its buttons, down to just the mute button; the
+    // side columns only grow past a quarter when even that doesn't fit.
     property <length> quarter: (root.width - 32px - 48px) / 4;
+    property <length> buttons: 3 * 40px + 4 * 6px + count.width;
+    property <length> vol-w: root.quarter - root.buttons >= 88px ? min(144px, root.quarter - root.buttons) : 40px;
+    property <length> side: max(root.quarter, root.buttons + root.vol-w);
     HorizontalLayout {
         padding-left: 16px; padding-right: 16px;
         spacing: 24px;
         // left: what's playing
         HorizontalLayout {
-            width: root.quarter;
+            width: root.side;
             spacing: 12px;
             art := Rectangle {
                 width: Theme.short ? 44px : 56px; height: self.width; y: (parent.height - self.height) / 2;
@@ -214,21 +226,23 @@ export component PlayerBar inherits Rectangle {
         }
         // centre: transport and position
         VerticalLayout {
-            width: root.quarter * 2;
+            width: root.width - 32px - 48px - 2 * root.side;
             alignment: center;
             spacing: Theme.short ? 0px : 4px;
             Transport { }
             HorizontalLayout {
                 alignment: center;
-                Scrubber { width: min(root.quarter * 2, 672px); }
+                Scrubber { width: min(root.width - 32px - 48px - 2 * root.side, 672px); }
             }
         }
         // right: queue, volume, expand, close
         HorizontalLayout {
-            width: root.quarter;
+            width: root.side;
             alignment: end;
             spacing: 6px;
-            if Theme.xl && Player.counter != "": Text {
+            count := Text {
+                visible: Theme.xl && Player.counter != "";
+                width: self.visible ? self.preferred-width : 0px;
                 text: Player.counter; font-family: Theme.pixel; font-size: 16px; color: Theme.ink-lo; vertical-alignment: center;
             }
             TransportButton {
@@ -236,7 +250,7 @@ export component PlayerBar inherits Rectangle {
                 icon: Icons.list-music; on: Player.queue-open;
                 clicked => { Player.open-queue(!Player.queue-open); }
             }
-            VolumeControl { width: 144px; }
+            VolumeControl { width: root.vol-w; }
             TransportButton {
                 y: (parent.height - self.height) / 2;
                 icon: Icons.maximize-2; icon-size: 18px;
@@ -247,6 +261,62 @@ export component PlayerBar inherits Rectangle {
                 icon: Icons.x; icon-size: 18px;
                 clicked => { Player.stop(); }
             }
+        }
+    }
+}
+
+// The phone layout's player (`.player-mini`), floating over the tabs: the
+// song opens the full player; like, play/pause, and a thin progress line.
+export component MiniPlayer inherits Rectangle {
+    height: 60px;
+    border-radius: 6px;
+    background: @linear-gradient(90deg, #3d1654fa 0%, #260e40fa 100%);
+    border-width: 1px;
+    border-color: Theme.violet.with-alpha(0.35);
+    drop-shadow-blur: 28px; drop-shadow-offset-y: 8px; drop-shadow-color: #00000099;
+    TouchArea { } // the bar swallows clicks meant for the page under it
+    HorizontalLayout {
+        padding-left: 8px; padding-right: 6px;
+        spacing: 4px;
+        open := TouchArea {
+            horizontal-stretch: 1;
+            mouse-cursor: pointer;
+            clicked => { Player.open-now(true); }
+            HorizontalLayout {
+                spacing: 12px;
+                Rectangle {
+                    width: 40px; height: 40px; y: (parent.height - self.height) / 2;
+                    Cover { url: Player.cover; px: 40; }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 1;
+                    min-width: 0;
+                    Text { text: Player.title; font-size: 14px; font-weight: 600; color: Theme.ink-hi; overflow: elide; }
+                    Text { text: Player.artist != "" ? Player.artist : T.tr("common.unknownArtist"); font-size: 12px; color: Theme.ink-lo; overflow: elide; }
+                }
+            }
+        }
+        if !Player.remote: Rectangle {
+            width: 40px; height: 40px; y: (parent.height - self.height) / 2;
+            border-radius: 2px;
+            background: lt.has-hover ? Theme.violet.with-alpha(0.15) : transparent;
+            Icon { source: Player.liked ? Icons.heart-filled : Icons.heart; size: 20px; tint: Player.liked ? Theme.hot : lt.has-hover ? Theme.ink-hi : Theme.ink-lo; }
+            lt := TouchArea { mouse-cursor: pointer; clicked => { Player.like(); } }
+        }
+        PlayPause { size: "sm"; y: (parent.height - self.height) / 2; }
+    }
+    // `.scrubber.is-thin`: where the song is, not draggable
+    Rectangle {
+        x: 8px; y: parent.height - 2px;
+        width: parent.width - 16px; height: 2px;
+        border-radius: 1px;
+        background: #fdf4ff24;
+        clip: true;
+        Rectangle {
+            x: 0;
+            width: Player.duration > 0 ? parent.width * min(1, Player.position / Player.duration) : 0px;
+            background: @linear-gradient(90deg, Theme.violet 0%, Theme.hot 55%, Theme.cool 100%);
         }
     }
 }
