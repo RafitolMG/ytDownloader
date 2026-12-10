@@ -70,6 +70,8 @@ public class PlaybackService extends MediaBrowserServiceCompat {
     private static final int NOTIFICATION_ID = 1;
     private static final long BROWSE_TIMEOUT_MS = 12_000;
     private static final long IDLE_FOREGROUND_MS = 20_000;
+    /** How long a WebView started from the background gets to come up. */
+    private static final long LAUNCH_TIMEOUT_MS = 20_000;
     private static final int MAX_ITEMS = 300;
 
     /** Android Auto, Assistant and the system; anything else gets no browse tree. */
@@ -98,6 +100,8 @@ public class PlaybackService extends MediaBrowserServiceCompat {
     @Nullable private static JSObject pendingData;
     /** Something was asked for with no WebView to play it. */
     private static boolean needsApp;
+    /** The app is being started in the background to play it. */
+    private static boolean launching;
 
     private MediaSessionCompat session;
     private boolean foreground;
@@ -123,6 +127,7 @@ public class PlaybackService extends MediaBrowserServiceCompat {
     static void attach(MediaSessionPlugin p) {
         plugin = p;
         needsApp = false;
+        launching = false;
         if (pendingEvent != null) {
             p.fireEvent(pendingEvent, pendingData);
             pendingEvent = null;
@@ -275,11 +280,13 @@ public class PlaybackService extends MediaBrowserServiceCompat {
             state.setState(PlaybackStateCompat.STATE_ERROR, 0, 0f)
                     .setErrorMessage(PlaybackStateCompat.ERROR_CODE_APP_ERROR, getString(R.string.open_app_to_play))
                     .setExtras(extras);
+        } else if (launching) {
+            state.setState(PlaybackStateCompat.STATE_CONNECTING, 0, 0f);
         } else {
             state.setState(NowPlaying.state, NowPlaying.positionMs, NowPlaying.speed);
         }
         session.setPlaybackState(state.build());
-        session.setActive(NowPlaying.isActive() || needsApp);
+        session.setActive(NowPlaying.isActive() || needsApp || launching);
 
         if (foreground) {
             NotificationManager nm = getSystemService(NotificationManager.class);
@@ -419,9 +426,20 @@ public class PlaybackService extends MediaBrowserServiceCompat {
         }
         pendingEvent = name;
         pendingData = data;
-        needsApp = true;
+        if (MediaSessionPlugin.canLaunchFromBackground(this)) {
+            launching = true;
+            startAppInBackground();
+            main.postDelayed(() -> {
+                if (!launching) return;
+                launching = false;
+                needsApp = true;
+                refresh(false);
+            }, LAUNCH_TIMEOUT_MS);
+        } else {
+            // Android won't let it start itself: the user has to open it.
+            needsApp = true;
+        }
         refresh(false);
-        startAppInBackground(); // only allowed before Android 10
     }
 
     // ── Browsing ────────────────────────────────────────────────────────────

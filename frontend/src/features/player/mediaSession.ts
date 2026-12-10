@@ -50,6 +50,8 @@ type NativeMediaSession = {
   /** Answers a `browse` event; no `items` means "couldn't load, use the last answer". */
   browseResult(o: { requestId: string; items?: CarItem[] }): Promise<void>
   cacheBrowse(o: { lists: Record<string, CarItem[]> }): Promise<void>
+  carCanLaunch(): Promise<{ allowed: boolean }>
+  openCarLaunchSettings(): Promise<void>
   addListener(e: 'browse', cb: (d: { requestId: string; parentId: string }) => void): Promise<PluginListenerHandle>
   addListener(e: 'playFromId', cb: (d: { mediaId: string }) => void): Promise<PluginListenerHandle>
   addListener(e: 'playFromSearch', cb: (d: { query: string }) => void): Promise<PluginListenerHandle>

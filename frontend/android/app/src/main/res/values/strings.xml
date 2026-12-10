@@ -11,7 +11,7 @@
     <string name="media_next">Next</string>
     <string name="queue_title">Queue</string>
     <string name="open_app">Open</string>
-    <string name="open_app_to_play">Open ytDownloader on your phone to play</string>
+    <string name="open_app_to_play">Open ytDownloader on your phone to play. To skip this step: Settings → Android Auto in the app.</string>
     <string name="browse_playlists">Playlists</string>
     <string name="browse_recent">Recently played</string>
 </resources>
