@@ -284,11 +284,13 @@ export component LinkPanel inherits Rectangle {
                     }
                 }
             }
+            // w-full sm:w-auto
             HorizontalLayout {
-                alignment: start;
+                alignment: Theme.sm ? LayoutAlignment.start : LayoutAlignment.stretch;
                 Button {
                     variant: Variant.primary; size: "lg"; icon: Icons.cloud-download;
                     text: T.tr("capture.start");
+                    stretch: !Theme.sm;
                     enabled: Cap.can-start;
                     clicked => { Cap.start(); }
                 }
@@ -301,8 +303,8 @@ export component LinkPanel inherits Rectangle {
             HorizontalLayout {
                 spacing: 12px;
                 padding-bottom: 8px;
-                Text { text: Cap.status; font-size: 14px; font-weight: 600; color: Theme.ink-hi; vertical-alignment: bottom; }
-                if Cap.track != "": Text { text: Cap.track; font-size: 14px; color: Theme.ink-mid; vertical-alignment: bottom; }
+                Text { text: Cap.status; font-size: 14px; font-weight: 600; color: Theme.ink-hi; vertical-alignment: bottom; overflow: elide; }
+                if Cap.track != "": Text { text: Cap.track; font-size: 14px; color: Theme.ink-mid; vertical-alignment: bottom; overflow: elide; }
                 Rectangle { horizontal-stretch: 1; }
                 Text { text: round(Cap.progress) + "%"; font-family: Theme.pixel; font-size: 18px; color: Theme.cool; vertical-alignment: bottom; }
             }
@@ -326,19 +328,29 @@ export component LinkPanel inherits Rectangle {
             }
         }
 
-        if Cap.phase == "done": HorizontalLayout {
+        if Cap.phase == "done": VerticalLayout {
             padding-top: 20px;
             spacing: 12px;
-            VerticalLayout { alignment: center; Icon { source: Icons.check; size: 24px; tint: Theme.cool; } }
-            VerticalLayout {
-                horizontal-stretch: 1;
-                alignment: center;
-                Text { text: Cap.done-title; font-size: 16px; font-weight: 600; color: Theme.ink-hi; wrap: word-wrap; }
-                if Cap.summary != "": Text { text: Cap.summary; font-size: 14px; color: Theme.ink-mid; }
-            }
             HorizontalLayout {
+                spacing: 12px;
+                VerticalLayout { alignment: center; Icon { source: Icons.check; size: 24px; tint: Theme.cool; } }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    Text { text: Cap.done-title; font-size: 16px; font-weight: 600; color: Theme.ink-hi; wrap: word-wrap; }
+                    if Cap.summary != "": Text { text: Cap.summary; font-size: 14px; color: Theme.ink-mid; overflow: elide; }
+                }
+                if Theme.sm: HorizontalLayout {
+                    spacing: 8px;
+                    alignment: end;
+                    if Cap.can-play: Button { variant: Variant.primary; icon: Icons.play-filled; text: T.tr("capture.playNow"); clicked => { Cap.play-now(); } }
+                    if Cap.can-open-liked: Button { icon: Icons.list-music; text: T.tr("capture.openLiked"); clicked => { Cap.open-liked(); } }
+                    Button { variant: Variant.ghost; text: T.tr("common.done"); clicked => { Cap.close(); } }
+                }
+            }
+            // narrower, the keys go under the text and wrap (flex-wrap)
+            if !Theme.sm: FlexboxLayout {
                 spacing: 8px;
-                alignment: end;
                 if Cap.can-play: Button { variant: Variant.primary; icon: Icons.play-filled; text: T.tr("capture.playNow"); clicked => { Cap.play-now(); } }
                 if Cap.can-open-liked: Button { icon: Icons.list-music; text: T.tr("capture.openLiked"); clicked => { Cap.open-liked(); } }
                 Button { variant: Variant.ghost; text: T.tr("common.done"); clicked => { Cap.close(); } }

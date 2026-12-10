@@ -86,7 +86,7 @@ export component TrackRow inherits Rectangle {
                 }
                 if !root.current && root.hovered: Icon { source: Icons.play-filled; tint: Theme.ink-hi; size: 16px; x: parent.width - self.width; }
             }
-            Cover { url: root.item.cover; px: 48; width: 48px; height: 48px; y: (parent.height - self.height) / 2; opacity: root.item.remote ? 0.85 : 1; }
+            Cover { url: root.item.cover; px: 48; width: Theme.sm ? 48px : 44px; height: self.width; y: (parent.height - self.height) / 2; opacity: root.item.remote ? 0.85 : 1; }
             VerticalLayout {
                 alignment: center;
                 horizontal-stretch: 1;
@@ -145,7 +145,8 @@ export component TrackRow inherits Rectangle {
             if root.item.dl == 1 && root.item.pct == 0: Spinner { size: 18px; tint: Theme.cool; }
             if root.item.dl == 1 && root.item.pct > 0: Text { text: root.item.pct; font-family: Theme.pixel; font-size: 15px; color: Theme.cool; }
         }
-        if root.show-duration && root.item.duration != "": Text {
+        // like the web, only from md up: narrower, the title needs it more
+        if root.show-duration && root.item.duration != "" && Theme.md: Text {
             width: 48px;
             text: root.item.duration;
             font-family: Theme.pixel; font-size: 16px; color: Theme.ink-lo;

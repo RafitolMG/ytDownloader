@@ -7,8 +7,87 @@ import { Cover } from "cover.slint";
 import { CardArt } from "cards.slint";
 import { TrackRow } from "tracks.slint";
 
+// A collection's art, with "RADIO" over the seed's cover.
+component HeaderArt inherits Rectangle {
+    in property <CardItem> art;
+    in property <length> side;
+    in property <string> badge;
+    width: root.side;
+    height: root.side;
+    CardArt { card: root.art; side: root.side; drop-shadow-blur: 50px; drop-shadow-offset-y: 18px; drop-shadow-color: #0000008c; }
+    if root.badge != "": Rectangle {
+        x: 8px; y: parent.height - self.height - 8px;
+        width: badge-text.preferred-width + 16px; height: 22px;
+        border-radius: 2px; border-width: 1px; border-color: Theme.cool;
+        background: #0d0420bf;
+        badge-text := Text { text: root.badge.to-uppercase(); font-family: Theme.pixel; font-size: 16px; letter-spacing: 2.4px; color: Theme.cool; }
+    }
+}
+
+// Kicker, title, description and meta line; centred when the header stacks.
+component HeaderText inherits VerticalLayout {
+    in property <bool> centered;
+    in property <string> kicker;
+    in property <string> title;
+    in property <length> title-size;
+    in property <string> description;
+    in property <[string]> meta;
+    in property <[string]> links;
+    in property <string> meta-cool;
+    in property <string> meta-lead;
+    callback link(string);
+    property <TextHorizontalAlignment> align: root.centered ? TextHorizontalAlignment.center : TextHorizontalAlignment.left;
+    alignment: end;
+    spacing: 0;
+    // the web's lines are 20px tall for 14px text: center in them
+    Text { height: 20px; vertical-alignment: center; horizontal-alignment: root.align; text: root.kicker; font-size: 14px; font-weight: 600; color: Theme.ink-mid; }
+    Rectangle { height: 4px; }
+    Rectangle {
+        // line-height 1.05 like the web; Inter's own is ~1.21, so
+        // the box loses that much and the text is lifted half of it
+        // (between lines of a long title the gap stays Inter's)
+        property <length> spare: 0.163 * root.title-size;
+        height: main.preferred-height - self.spare;
+        Text { x: 2px; y: -parent.spare / 2; width: parent.width; height: parent.height + parent.spare; horizontal-alignment: root.align; text: root.title; font-size: root.title-size; font-weight: 800; letter-spacing: -0.02 * root.title-size; color: #ff29758c; wrap: word-wrap; overflow: elide; }
+        Text { x: -2px; y: -parent.spare / 2; width: parent.width; height: parent.height + parent.spare; horizontal-alignment: root.align; text: root.title; font-size: root.title-size; font-weight: 800; letter-spacing: -0.02 * root.title-size; color: #00f0ff73; wrap: word-wrap; overflow: elide; }
+        main := Text { y: -parent.spare / 2; width: parent.width; height: parent.height + parent.spare; horizontal-alignment: root.align; text: root.title; font-size: root.title-size; font-weight: 800; letter-spacing: -0.02 * root.title-size; color: Theme.ink-hi; wrap: word-wrap; overflow: elide; max-height: 3.3 * root.title-size; }
+    }
+    if root.description != "": VerticalLayout {
+        padding-top: 9.5px;
+        padding-bottom: 1.5px;
+        Text { text: root.description; horizontal-alignment: root.align; font-size: 14px; color: Theme.ink-mid; wrap: word-wrap; overflow: elide; max-height: 40px; }
+    }
+    // flex-wrap: what doesn't fit goes on to the next line
+    if root.meta.length > 0 || root.links.length > 0 || root.meta-cool != "": FlexboxLayout {
+        padding-top: 9.5px;
+        padding-bottom: 1.5px;
+        spacing-horizontal: 6px;
+        alignment: root.centered ? center : start;
+        if root.meta-lead != "": Text { text: root.meta-lead; font-size: 14px; font-weight: 600; color: Theme.ink-hi; }
+        for l[i] in root.links: HorizontalLayout {
+            if i > 0: Text { text: ","; font-size: 14px; color: Theme.ink-hi; }
+            Text {
+                text: l; font-size: 14px; font-weight: 600; color: Theme.ink-hi;
+                Rectangle { y: parent.height - 2px; height: 1px; background: link-touch.has-hover ? Theme.ink-hi : transparent; }
+                link-touch := TouchArea { mouse-cursor: pointer; clicked => { root.link(l); } }
+            }
+        }
+        for m[i] in root.meta: HorizontalLayout {
+            spacing: 6px;
+            if i > 0 || root.links.length > 0 || root.meta-lead != "": Text { text: "·"; font-size: 14px; color: Theme.ink-lo; }
+            Text { text: m; font-size: 14px; color: Theme.ink-mid; }
+        }
+        if root.meta-cool != "": HorizontalLayout {
+            spacing: 6px;
+            Text { text: "·"; font-size: 14px; color: Theme.ink-lo; }
+            Text { text: root.meta-cool; font-size: 14px; color: Theme.cool; }
+        }
+    }
+}
+
 // The header every collection page shares (EntityHeader): art, kicker, the
 // big chromatic title, a line of description, the meta line, then actions.
+// Below md it stacks like the web's: art on top, everything centred.
 export component EntityHeader inherits Rectangle {
     in property <CardItem> art;
     in property <string> kicker;
@@ -26,6 +105,7 @@ export component EntityHeader inherits Rectangle {
     in property <string> accent: "violet";
     // spills over the page padding, like the web's negative margins
     in property <length> bleed;
+    property <bool> stacked: !Theme.md;
     property <length> side: Theme.md ? 224px : Theme.sm ? 208px : 192px;
     property <length> title-size: Theme.lg ? 60px : Theme.sm ? 48px : 32px;
     height: col.preferred-height;
@@ -43,69 +123,30 @@ export component EntityHeader inherits Rectangle {
         // pb-5 plus the header's mb-6
         padding-bottom: 44px;
         spacing: 20px;
-        HorizontalLayout {
+        if !root.stacked: HorizontalLayout {
             spacing: 20px;
-            Rectangle {
-                width: root.side; height: root.side;
-                CardArt { card: root.art; side: root.side; drop-shadow-blur: 50px; drop-shadow-offset-y: 18px; drop-shadow-color: #0000008c; }
-                // "RADIO" over the seed's cover
-                if root.badge != "": Rectangle {
-                    x: 8px; y: parent.height - self.height - 8px;
-                    width: badge-text.preferred-width + 16px; height: 22px;
-                    border-radius: 2px; border-width: 1px; border-color: Theme.cool;
-                    background: #0d0420bf;
-                    badge-text := Text { text: root.badge.to-uppercase(); font-family: Theme.pixel; font-size: 16px; letter-spacing: 2.4px; color: Theme.cool; }
-                }
-            }
-            VerticalLayout {
-                alignment: end;
+            HeaderArt { art: root.art; side: root.side; badge: root.badge; }
+            HeaderText {
                 horizontal-stretch: 1;
-                spacing: 0;
-                // the web's lines are 20px tall for 14px text: center in them
-                Text { height: 20px; vertical-alignment: center; text: root.kicker; font-size: 14px; font-weight: 600; color: Theme.ink-mid; }
-                Rectangle { height: 4px; }
-                Rectangle {
-                    // line-height 1.05 like the web; Inter's own is ~1.21, so
-                    // the box loses that much and the text is lifted half of it
-                    // (between lines of a long title the gap stays Inter's)
-                    property <length> spare: 0.163 * root.title-size;
-                    height: main.preferred-height - self.spare;
-                    Text { x: 2px; y: -parent.spare / 2; width: parent.width; height: parent.height + parent.spare; text: root.title; font-size: root.title-size; font-weight: 800; letter-spacing: -0.02 * root.title-size; color: #ff29758c; wrap: word-wrap; overflow: elide; }
-                    Text { x: -2px; y: -parent.spare / 2; width: parent.width; height: parent.height + parent.spare; text: root.title; font-size: root.title-size; font-weight: 800; letter-spacing: -0.02 * root.title-size; color: #00f0ff73; wrap: word-wrap; overflow: elide; }
-                    main := Text { y: -parent.spare / 2; width: parent.width; height: parent.height + parent.spare; text: root.title; font-size: root.title-size; font-weight: 800; letter-spacing: -0.02 * root.title-size; color: Theme.ink-hi; wrap: word-wrap; overflow: elide; max-height: 3.3 * root.title-size; }
-                }
-                if root.description != "": VerticalLayout {
-                    padding-top: 9.5px;
-                    padding-bottom: 1.5px;
-                    Text { text: root.description; font-size: 14px; color: Theme.ink-mid; wrap: word-wrap; overflow: elide; max-height: 40px; }
-                }
-                if root.meta.length > 0 || root.links.length > 0 || root.meta-cool != "": HorizontalLayout {
-                    padding-top: 9.5px;
-                    padding-bottom: 1.5px;
-                    spacing: 6px;
-                    alignment: start;
-                    if root.meta-lead != "": Text { text: root.meta-lead; font-size: 14px; font-weight: 600; color: Theme.ink-hi; }
-                    for l[i] in root.links: HorizontalLayout {
-                        if i > 0: Text { text: ","; font-size: 14px; color: Theme.ink-hi; }
-                        Text {
-                            text: l; font-size: 14px; font-weight: 600; color: Theme.ink-hi;
-                            Rectangle { y: parent.height - 2px; height: 1px; background: link-touch.has-hover ? Theme.ink-hi : transparent; }
-                            link-touch := TouchArea { mouse-cursor: pointer; clicked => { root.link(l); } }
-                        }
-                    }
-                    for m[i] in root.meta: HorizontalLayout {
-                        spacing: 6px;
-                        if i > 0 || root.links.length > 0 || root.meta-lead != "": Text { text: "·"; font-size: 14px; color: Theme.ink-lo; }
-                        Text { text: m; font-size: 14px; color: Theme.ink-mid; }
-                    }
-                    if root.meta-cool != "": Text { text: "·"; font-size: 14px; color: Theme.ink-lo; }
-                    if root.meta-cool != "": Text { text: root.meta-cool; font-size: 14px; color: Theme.cool; }
-                }
+                kicker: root.kicker; title: root.title; title-size: root.title-size; description: root.description;
+                meta: root.meta; links: root.links; meta-cool: root.meta-cool; meta-lead: root.meta-lead;
+                link(name) => { root.link(name); }
             }
         }
-        HorizontalLayout {
+        if root.stacked: HorizontalLayout {
+            alignment: center;
+            HeaderArt { art: root.art; side: root.side; badge: root.badge; }
+        }
+        if root.stacked: HeaderText {
+            centered: true;
+            kicker: root.kicker; title: root.title; title-size: root.title-size; description: root.description;
+            meta: root.meta; links: root.links; meta-cool: root.meta-cool; meta-lead: root.meta-lead;
+            link(name) => { root.link(name); }
+        }
+        // the keys wrap too, centred when stacked
+        FlexboxLayout {
             spacing: 8px;
-            alignment: start;
+            alignment: root.stacked ? center : start;
             cross-axis-alignment: center;
             @children
         }
