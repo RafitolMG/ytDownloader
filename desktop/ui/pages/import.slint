@@ -185,7 +185,7 @@ export component ImportPage inherits Page {
                 Label { text: T.tr("import.nameLabel"); }
                 Input { text <=> Imp.name; placeholder: T.tr("import.namePlaceholder"); enabled: !root.running; }
                 Rectangle { height: 16px; }
-                HorizontalLayout {
+                FlexboxLayout {
                     alignment: end;
                     spacing: 8px;
                     Button { text: T.tr("import.uploadCsv"); icon: Icons.file-up; enabled: !root.running; clicked => { Imp.upload(); } }
@@ -236,9 +236,9 @@ export component ImportPage inherits Page {
                         Small { text: Imp.current; color: Theme.ink-mid; overflow: elide; }
                     }
                     Rectangle { height: 12px; }
-                    HorizontalLayout {
-                        spacing: 16px;
-                        alignment: start;
+                    FlexboxLayout {
+                        spacing-horizontal: 16px;
+                        spacing-vertical: 4px;
                         Small { text: Imp.new-text; color: Theme.cool; }
                         if Imp.reused-text != "": Small { text: Imp.reused-text; color: Theme.violet; }
                         if Imp.no-match-text != "": Small { text: Imp.no-match-text; color: Theme.sun; }
@@ -246,12 +246,12 @@ export component ImportPage inherits Page {
                     }
                     if Imp.phase == "done": VerticalLayout {
                         padding-top: 16px;
-                        HorizontalLayout {
+                        FlexboxLayout {
                             spacing: 12px;
+                            alignment: space-between;
+                            cross-axis-alignment: center;
                             HorizontalLayout {
-                                horizontal-stretch: 1;
                                 spacing: 6px;
-                                alignment: start;
                                 VerticalLayout { alignment: center; Icon { source: Icons.circle-check; size: 16px; tint: Theme.cool; } }
                                 Text { vertical-alignment: center; text: T.tr("import.complete"); font-size: 16px; color: Theme.cool; }
                             }

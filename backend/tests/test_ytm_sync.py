@@ -143,3 +143,86 @@ def test_sync_routes_are_admin_only():
         route = next(r for r in routes.app.routes if getattr(r, "path", None) == path and method in r.methods)
         deps = [d.call for d in route.dependant.dependencies]
         assert routes.require_admin in deps, path
+
+
+class _FakeClient:
+    def get_library_playlists(self, limit=25):
+        return [
+            {"playlistId": "LM", "title": "Liked Music", "thumbnails": [{"url": "s"}, {"url": "big"}]},
+            {"playlistId": "SE", "title": "Episodes for Later", "count": "1"},
+            {"playlistId": "PLgym", "title": "Gym", "count": "1,204", "thumbnails": []},
+            {"title": "no id"},
+        ]
+
+
+def test_library_playlists_leaves_out_podcasts(monkeypatch):
+    monkeypatch.setattr(ytm_sync, "_client", lambda: _FakeClient())
+    assert ytm_sync.library_playlists() == [
+        {"id": "LM", "title": "Liked Music", "count": None, "thumbnail": "big"},
+        {"id": "PLgym", "title": "Gym", "count": 1204, "thumbnail": None},
+    ]
+
+
+def test_account_playlists_need_cookies(monkeypatch):
+    monkeypatch.setattr(ytm_sync, "available", lambda: False)
+    with pytest.raises(HTTPException) as e:
+        routes.ytm_playlists(user=_admin())
+    assert e.value.status_code == 409
+
+
+def test_account_playlists_point_at_the_copy_already_imported(monkeypatch):
+    uid = "u-ytm-lists"
+    db.create_playlist(
+        playlist_id="pl-gym-copy", owner_id=uid, name="Gym",
+        source_url="https://www.youtube.com/playlist?list=PLgym",
+    )
+    db.create_playlist(
+        playlist_id="pl-someone-else", owner_id="u-other", name="Liked",
+        source_url="https://music.youtube.com/playlist?list=LM",
+    )
+    monkeypatch.setattr(ytm_sync, "available", lambda: True)
+    monkeypatch.setattr(ytm_sync, "_client", lambda: _FakeClient())
+    got = {p["id"]: p for p in routes.ytm_playlists(user=_admin(uid))}
+    assert got["PLgym"]["playlist_id"] == "pl-gym-copy"
+    assert got["PLgym"]["url"] == "https://music.youtube.com/playlist?list=PLgym"
+    assert got["LM"]["playlist_id"] is None
+
+
+@pytest.mark.parametrize("url", [
+    "https://music.youtube.com/playlist?list=LM",
+    "https://www.youtube.com/playlist?list=LL",
+    "https://www.youtube.com/playlist?list=WL",
+])
+def test_only_the_admin_reads_the_server_accounts_own_lists(url):
+    member = CurrentUser(session_id="s", user_id="u-member", username="m", role=db.ROLE_USER)
+    with pytest.raises(HTTPException) as e:
+        routes.start_playlist_download(routes.PlaylistDownloadRequest(url=url), user=member, _rl=member)
+    assert e.value.status_code == 400
+
+
+def test_importing_the_same_playlist_again_adds_to_the_first_copy(monkeypatch, tmp_path):
+    uid = "u-ytm-reimport"
+    user = _admin(uid)
+    audio = tmp_path / "a.mp3"
+    audio.write_bytes(b"x")
+    for vid in ("reimport001", "reimport002"):
+        db.register_track(
+            video_id=vid, codec="mp3", bitrate="320", title=vid, artist="a",
+            duration_sec=200, thumbnail_url=None, source_url="u", file_path=str(audio),
+            file_size=1, sha256=None,
+        )
+    listing = [["reimport001"], ["reimport001", "reimport002"]]
+
+    def tracks(url):
+        ids = listing.pop(0)
+        return {"title": "Gym", "count": len(ids), "tracks": [{"id": v, "title": v} for v in ids]}
+
+    monkeypatch.setattr(routes.ytDownloaderFunctions, "get_playlist_tracks", tracks)
+    monkeypatch.setattr(routes, "_submit_job", lambda target: target())
+    url = "https://music.youtube.com/playlist?list=PLreimport"
+    routes.start_playlist_download(routes.PlaylistDownloadRequest(url=url, name="Mi gym"), user=user, _rl=user)
+    routes.start_playlist_download(routes.PlaylistDownloadRequest(url=url), user=user, _rl=user)
+
+    mine = [p for p in db.list_playlists(uid, owner_id=uid) if p["source_url"] == url]
+    assert [p["name"] for p in mine] == ["Mi gym"]
+    assert [t["video_id"] for t in db.list_playlist_tracks(mine[0]["id"])] == ["reimport001", "reimport002"]

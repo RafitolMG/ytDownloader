@@ -125,7 +125,9 @@ component TextChip inherits Rectangle {
     in property <string> text;
     callback clicked();
     height: 34px;
-    width: row.preferred-width;
+    preferred-width: row.preferred-width;
+    max-width: row.preferred-width;
+    min-width: 80px;
     border-radius: 2px;
     border-width: 1px;
     border-color: touch.has-hover ? Theme.cool.with-alpha(0.6) : Theme.border;
@@ -133,7 +135,7 @@ component TextChip inherits Rectangle {
     row := HorizontalLayout {
         padding-left: 13px; padding-right: 13px; spacing: 8px;
         Icon { y: (parent.height - 14px) / 2; source: Icons.search; size: 14px; tint: Theme.ink-mid; }
-        Text { text: root.text; font-size: 14px; font-weight: 600; color: touch.has-hover ? Theme.ink-hi : Theme.ink-mid; vertical-alignment: center; }
+        Text { text: root.text; font-size: 14px; font-weight: 600; color: touch.has-hover ? Theme.ink-hi : Theme.ink-mid; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
     }
     touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
@@ -213,12 +215,12 @@ component VideoRow inherits Rectangle {
             Text { text: root.v.title; font-size: 15px; font-weight: 550; color: root.current ? Theme.hot-ink : Theme.ink-hi; wrap: word-wrap; overflow: elide; max-height: 40px; }
             Text { text: root.v.sub; font-size: 13px; color: Theme.ink-lo; overflow: elide; }
         }
-        HorizontalLayout {
-            width: 80px;
+        // side by side from sm up, one over the other below
+        Rectangle {
+            width: Theme.sm ? 80px : 40px;
             horizontal-stretch: 0;
-            spacing: 0px;
-            alignment: start;
             Rectangle {
+                x: 0; y: 0;
                 width: 40px; height: 40px;
                 if root.v.dl == 1: Text { text: root.v.pct + "%"; font-family: Theme.pixel; font-size: 15px; color: Theme.cool; horizontal-alignment: center; vertical-alignment: center; }
                 if root.v.dl != 1: IconButton {
@@ -230,6 +232,7 @@ component VideoRow inherits Rectangle {
                 }
             }
             IconButton {
+                x: Theme.sm ? 40px : 0px; y: Theme.sm ? 0px : 40px;
                 icon: Icons.sliders-horizontal; icon-size: 18px; label: T.tr("search.moreOptions");
                 clicked => { Srch.video-options(root.index); }
             }
@@ -288,7 +291,8 @@ export component SearchPage inherits Page {
         }
     }
 
-    if Srch.searching: HorizontalLayout {
+    // wraps onto a second line when the five don't fit
+    if Srch.searching: FlexboxLayout {
         padding-top: 16px;
         padding-bottom: 20px;
         spacing: 8px;

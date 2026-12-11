@@ -78,6 +78,31 @@ def fetch_history() -> list[dict]:
     return _client().get_history()
 
 
+def _count(value) -> int | None:
+    try:
+        return int(str(value).replace(",", "").replace(".", ""))
+    except (TypeError, ValueError):
+        return None
+
+
+def library_playlists() -> list[dict]:
+    """The account's playlists as its YouTube Music library lists them, liked
+    songs (LM) included. "Episodes for later" is left out: it holds podcasts."""
+    out = []
+    for p in _client().get_library_playlists(limit=None):
+        pid = p.get("playlistId")
+        if not pid or pid == "SE":
+            continue
+        thumbs = p.get("thumbnails") or []
+        out.append({
+            "id": pid,
+            "title": p.get("title") or pid,
+            "count": _count(p.get("count")),
+            "thumbnail": thumbs[-1].get("url") if thumbs else None,
+        })
+    return out
+
+
 @dataclass
 class Plan:
     download: list[str] = field(default_factory=list)

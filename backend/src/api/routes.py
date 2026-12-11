@@ -14,7 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import Annotated, Callable, Literal
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 import yt_dlp
 
@@ -512,6 +512,9 @@ class PlaylistDownloadRequest(BaseModel):
     # the route body.
     quality: str = Field(default='mp3-320', max_length=64)
     as_file: bool = False
+    # Name for the in-app copy, when the client knows a better one than the
+    # playlist's own (YouTube Music's liked songs come back as "Liked Music").
+    name: str | None = Field(default=None, max_length=200)
 
 
 # ── Routes ────────────────────────────────────────────────────────────────────
@@ -534,6 +537,31 @@ def _validate_youtube_url(url: str) -> None:
     )
     if not ok:
         raise HTTPException(status_code=400, detail="only youtube urls are allowed")
+
+
+# Lists YouTube builds from whoever is signed in. Read with the server's cookies
+# they are the admin's account, not the caller's.
+_ACCOUNT_LISTS = frozenset({"LM", "LL", "WL"})
+
+
+def _list_id(url: str | None) -> str | None:
+    if not url:
+        return None
+    try:
+        values = parse_qs(urlparse(url).query).get("list")
+    except ValueError:
+        return None
+    return values[0] if values else None
+
+
+def _mirrors_by_list(owner_id: str) -> dict[str, str]:
+    """The user's playlists copied from a YouTube playlist, by its list id."""
+    out: dict[str, str] = {}
+    for p in db.list_playlists(owner_id, owner_id=owner_id, limit=10_000):
+        lid = _list_id(p.get("source_url"))
+        if lid and lid not in out:
+            out[lid] = p["id"]
+    return out
 
 
 def _cap_import_tracks(tracks: list) -> tuple[list, bool]:
@@ -954,6 +982,11 @@ def start_playlist_download(
     Returns a job_id to track progress via WebSocket.
     """
     _validate_youtube_url(body.url)
+    if _list_id(body.url) in _ACCOUNT_LISTS and not user.is_admin:
+        raise HTTPException(
+            status_code=400,
+            detail="that list belongs to the account signed in on the server; share a playlist link instead",
+        )
     # The in-app catalog standardises on mp3-320; ignore whatever the client
     # sent. Only the zip-to-device flow honours `body.quality`.
     effective_quality = body.quality if body.as_file else 'mp3-320'
@@ -982,6 +1015,8 @@ def start_playlist_download(
         try:
             try:
                 info = ytDownloaderFunctions.get_playlist_tracks(body.url)
+                if (body.name or "").strip():
+                    info['title'] = body.name.strip()
                 db.set_metadata(
                     job_id,
                     playlist_title=info.get('title'),
@@ -1015,8 +1050,10 @@ def start_playlist_download(
             # gets a curated, reorderable copy out of the box. Private by
             # default — they can flip it public from the UI. Lazily created
             # only after we have something to add (avoids empty playlists if
-            # the import fails before the first track).
-            mirrored_playlist_id: str | None = None
+            # the import fails before the first track). Importing the same
+            # playlist again adds what's new to that copy instead of making
+            # another one.
+            mirrored_playlist_id: str | None = _mirrors_by_list(user.user_id).get(_list_id(body.url) or "")
 
             def ensure_mirrored_playlist() -> str:
                 nonlocal mirrored_playlist_id
@@ -3126,6 +3163,28 @@ def run_ytm_sync(user: CurrentUser = Depends(require_admin)):
         raise HTTPException(status_code=409, detail="the sync is off")
     ytm_sync.run(_enqueue_ytm_play)
     return _ytm_sync_view(user)
+
+
+@app.get("/api/ytm/playlists")
+def ytm_playlists(user: CurrentUser = Depends(require_admin)):
+    """The playlists of the account behind the server's cookies, ready to
+    import. Admin-only like the sync: private ones are listed too.
+    `playlist_id` is the in-app copy when there is one already."""
+    if not ytm_sync.available():
+        raise HTTPException(status_code=409, detail="no YouTube cookies configured on the server")
+    try:
+        playlists = ytm_sync.library_playlists()
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=safe_error(e))
+    mirrors = _mirrors_by_list(user.user_id)
+    return [
+        {
+            **p,
+            "url": f"https://music.youtube.com/playlist?list={p['id']}",
+            "playlist_id": mirrors.get(p["id"]),
+        }
+        for p in playlists
+    ]
 
 
 @app.get("/api/health")

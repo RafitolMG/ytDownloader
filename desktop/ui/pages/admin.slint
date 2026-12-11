@@ -5,7 +5,7 @@ import { Button, Variant, IconButton, Chip, Icon } from "../widgets/base.slint";
 import { Page, PageTitle } from "../widgets/page.slint";
 import { Notice, RowSkeletons } from "../widgets/cards.slint";
 import { Avatar } from "../shell.slint";
-import { JobRow, JobItem } from "downloads.slint";
+import { JobRow, JobItem, ChipStrip } from "downloads.slint";
 
 export struct AdmStat {
     value: string,
@@ -227,9 +227,9 @@ component Overview inherits VerticalLayout {
         }
         if !Theme.sm: VerticalLayout {
             spacing: 20px;
-            HorizontalLayout { spacing: 24px; Stat { stat: Adm.stats[0]; } Stat { stat: Adm.stats[1]; } }
-            HorizontalLayout { spacing: 24px; Stat { stat: Adm.stats[2]; } Stat { stat: Adm.stats[3]; } }
-            HorizontalLayout { spacing: 24px; Stat { stat: Adm.stats[4]; } Stat { stat: Adm.stats[5]; } }
+            HorizontalLayout { spacing: 24px; Stat { width: (parent.width - 24px) / 2; stat: Adm.stats[0]; } Stat { width: (parent.width - 24px) / 2; stat: Adm.stats[1]; } }
+            HorizontalLayout { spacing: 24px; Stat { width: (parent.width - 24px) / 2; stat: Adm.stats[2]; } Stat { width: (parent.width - 24px) / 2; stat: Adm.stats[3]; } }
+            HorizontalLayout { spacing: 24px; Stat { width: (parent.width - 24px) / 2; stat: Adm.stats[4]; } Stat { width: (parent.width - 24px) / 2; stat: Adm.stats[5]; } }
         }
     }
     Panel {
@@ -247,7 +247,8 @@ component Maintenance inherits Panel {
             VerticalLayout {
                 horizontal-stretch: 1;
                 alignment: start;
-                Text { height: 24px; vertical-alignment: center; text: m.title; font-size: 16px; font-weight: 600; color: Theme.ink-hi; }
+                // wraps on a narrow card, like the hint under it
+                Text { min-height: 24px; vertical-alignment: center; text: m.title; font-size: 16px; font-weight: 600; color: Theme.ink-hi; wrap: word-wrap; }
                 Small { text: m.hint; color: Theme.ink-lo; }
                 if m.result != "": HorizontalLayout {
                     padding-top: 4px;
@@ -292,9 +293,7 @@ export component AdminPage inherits Page {
             width: min(1024px, parent.width);
             PageTitle { text: T.tr("nav.admin"); }
             Rectangle { height: 20px; }
-            HorizontalLayout {
-                spacing: 8px;
-                alignment: start;
+            ChipStrip {
                 Chip { text: T.tr("admin.tab.overview"); on: Adm.tab == "overview"; clicked => { Adm.pick-tab("overview"); } }
                 Chip { text: T.tr("admin.tab.users"); on: Adm.tab == "users"; clicked => { Adm.pick-tab("users"); } }
                 Chip { text: T.tr("admin.tab.jobs"); on: Adm.tab == "jobs"; clicked => { Adm.pick-tab("jobs"); } }
@@ -307,9 +306,7 @@ export component AdminPage inherits Page {
             if Adm.tab == "storage": VerticalLayout {
                 Maintenance { }
                 Rectangle { height: 24px; }
-                HorizontalLayout {
-                    spacing: 8px;
-                    alignment: start;
+                ChipStrip {
                     Chip { text: T.tr("admin.sort.largest"); on: Adm.sort == "largest"; clicked => { Adm.pick-sort("largest"); } }
                     Chip { text: T.tr("admin.sort.smallest"); on: Adm.sort == "smallest"; clicked => { Adm.pick-sort("smallest"); } }
                     Chip { text: T.tr("admin.sort.newest"); on: Adm.sort == "newest"; clicked => { Adm.pick-sort("newest"); } }

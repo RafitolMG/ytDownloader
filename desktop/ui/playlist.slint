@@ -4,6 +4,7 @@ import { Icons } from "icons.slint";
 import { CardItem } from "state.slint";
 import { Button, Variant, Icon } from "widgets/base.slint";
 import { CardArt } from "widgets/cards.slint";
+import { ScrollBar } from "widgets/page.slint";
 import { Sheet } from "overlays.slint";
 
 // New playlist, or editing one: name, description, who sees it, its cover.
@@ -83,54 +84,70 @@ component Choice inherits Rectangle {
 export component PlaylistEditSheet inherits Sheet {
     title: PlEdit.creating ? T.tr("nav.newPlaylist") : T.tr("playlist.edit");
     close => { PlEdit.close(); }
-    VerticalLayout {
-        padding: 16px;
-        spacing: 16px;
-        if !PlEdit.creating: HorizontalLayout {
-            spacing: 16px;
-            Rectangle {
-                width: 112px; height: 112px;
-                if !PlEdit.has-draft: CardArt { card: PlEdit.art; side: 112px; }
-                if PlEdit.has-draft: Rectangle {
-                    border-radius: 4px; clip: true;
-                    Image { source: PlEdit.draft; image-fit: cover; width: parent.width; height: parent.height; }
+    // the form scrolls when the window is too short for all of it
+    Rectangle {
+        preferred-height: form.preferred-height;
+        min-height: 0px;
+        flick := Flickable {
+            content-height: form.preferred-height;
+            form := VerticalLayout {
+                width: flick.width;
+                padding: 16px;
+                spacing: 16px;
+                if !PlEdit.creating: HorizontalLayout {
+                    spacing: 16px;
+                    Rectangle {
+                        width: 112px; height: 112px;
+                        if !PlEdit.has-draft: CardArt { card: PlEdit.art; side: 112px; }
+                        if PlEdit.has-draft: Rectangle {
+                            border-radius: 4px; clip: true;
+                            Image { source: PlEdit.draft; image-fit: cover; width: parent.width; height: parent.height; }
+                        }
+                    }
+                    VerticalLayout {
+                        spacing: 8px;
+                        alignment: center;
+                        HorizontalLayout {
+                            spacing: 8px; alignment: start;
+                            Button { size: "sm"; icon: Icons.image-plus; text: T.tr("playlist.coverChange"); busy: PlEdit.picking; clicked => { PlEdit.pick-cover(); } }
+                            if PlEdit.has-draft || PlEdit.art.cover != "": Button { size: "sm"; variant: Variant.ghost; icon: Icons.image-off; text: T.tr("playlist.coverRemove"); clicked => { PlEdit.drop-cover(); } }
+                        }
+                        Text { text: T.tr("playlist.coverHint"); font-size: 13px; color: Theme.ink-lo; wrap: word-wrap; }
+                    }
                 }
-            }
-            VerticalLayout {
-                spacing: 8px;
-                alignment: center;
+                VerticalLayout {
+                    spacing: 6px;
+                    FieldLabel { text: T.tr("playlist.name"); }
+                    Field { text <=> PlEdit.name; autofocus: true; }
+                }
+                VerticalLayout {
+                    spacing: 6px;
+                    FieldLabel { text: T.tr("playlist.description"); }
+                    Field { text <=> PlEdit.description; multi: true; }
+                }
+                VerticalLayout {
+                    spacing: 6px;
+                    FieldLabel { text: T.tr("playlist.visibility"); }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Choice { horizontal-stretch: 1; on: !PlEdit.public; title: T.tr("common.private"); hint: T.tr("playlist.privateHint"); clicked => { PlEdit.public = false; } }
+                        Choice { horizontal-stretch: 1; on: PlEdit.public; title: T.tr("common.public"); hint: T.tr("playlist.publicHint"); clicked => { PlEdit.public = true; } }
+                    }
+                }
                 HorizontalLayout {
-                    spacing: 8px; alignment: start;
-                    Button { size: "sm"; icon: Icons.image-plus; text: T.tr("playlist.coverChange"); busy: PlEdit.picking; clicked => { PlEdit.pick-cover(); } }
-                    if PlEdit.has-draft || PlEdit.art.cover != "": Button { size: "sm"; variant: Variant.ghost; icon: Icons.image-off; text: T.tr("playlist.coverRemove"); clicked => { PlEdit.drop-cover(); } }
+                    alignment: end;
+                    spacing: 8px;
+                    Button { text: T.tr("common.cancel"); clicked => { PlEdit.close(); } }
+                    Button { variant: Variant.primary; text: T.tr("common.save"); busy: PlEdit.busy; enabled: PlEdit.name != ""; clicked => { PlEdit.save(); } }
                 }
-                Text { text: T.tr("playlist.coverHint"); font-size: 13px; color: Theme.ink-lo; wrap: word-wrap; }
             }
         }
-        VerticalLayout {
-            spacing: 6px;
-            FieldLabel { text: T.tr("playlist.name"); }
-            Field { text <=> PlEdit.name; autofocus: true; }
-        }
-        VerticalLayout {
-            spacing: 6px;
-            FieldLabel { text: T.tr("playlist.description"); }
-            Field { text <=> PlEdit.description; multi: true; }
-        }
-        VerticalLayout {
-            spacing: 6px;
-            FieldLabel { text: T.tr("playlist.visibility"); }
-            HorizontalLayout {
-                spacing: 8px;
-                Choice { horizontal-stretch: 1; on: !PlEdit.public; title: T.tr("common.private"); hint: T.tr("playlist.privateHint"); clicked => { PlEdit.public = false; } }
-                Choice { horizontal-stretch: 1; on: PlEdit.public; title: T.tr("common.public"); hint: T.tr("playlist.publicHint"); clicked => { PlEdit.public = true; } }
-            }
-        }
-        HorizontalLayout {
-            alignment: end;
-            spacing: 8px;
-            Button { text: T.tr("common.cancel"); clicked => { PlEdit.close(); } }
-            Button { variant: Variant.primary; text: T.tr("common.save"); busy: PlEdit.busy; enabled: PlEdit.name != ""; clicked => { PlEdit.save(); } }
+        ScrollBar {
+            x: parent.width - self.width;
+            height: parent.height;
+            content-y <=> flick.content-y;
+            content-height: flick.content-height;
+            visible-height: flick.height;
         }
     }
 }

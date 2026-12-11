@@ -36,8 +36,23 @@ type Action =
 export type MediaActionDetails = { seekTime?: number | null; seekOffset?: number | null }
 
 /** An entry of Android Auto's browse tree or queue. `art` is one cover, or four
- *  for a collage. */
-export type CarItem = { id: string; title: string; subtitle?: string; art?: string[]; playable?: boolean }
+ *  for a collage; `icon` a built-in icon instead (tabs, library rows). `group`
+ *  puts consecutive items under a header, `style` is how the item itself is
+ *  drawn and `children` how its children are. */
+export type CarItem = {
+  id: string
+  title: string
+  subtitle?: string
+  art?: string[]
+  playable?: boolean
+  group?: string
+  style?: 'list' | 'grid' | 'category'
+  children?: 'list' | 'grid'
+  icon?: CarIcon
+}
+export type CarIcon =
+  | 'home' | 'explore' | 'library' | 'recent' | 'playlists' | 'albums'
+  | 'songs' | 'artists' | 'downloads' | 'liked' | 'mix' | 'search'
 export type CarQueueItem = { id: number; title: string; subtitle?: string; art?: string[] }
 
 type NativeMediaSession = {
@@ -53,6 +68,8 @@ type NativeMediaSession = {
   carCanLaunch(): Promise<{ allowed: boolean }>
   openCarLaunchSettings(): Promise<void>
   addListener(e: 'browse', cb: (d: { requestId: string; parentId: string }) => void): Promise<PluginListenerHandle>
+  /** The car's search box; answered with browseResult too. */
+  addListener(e: 'search', cb: (d: { requestId: string; query: string }) => void): Promise<PluginListenerHandle>
   addListener(e: 'playFromId', cb: (d: { mediaId: string }) => void): Promise<PluginListenerHandle>
   addListener(e: 'playFromSearch', cb: (d: { query: string }) => void): Promise<PluginListenerHandle>
   addListener(e: 'skipToQueueItem', cb: (d: { id: number }) => void): Promise<PluginListenerHandle>

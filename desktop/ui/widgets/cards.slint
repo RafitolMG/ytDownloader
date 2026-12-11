@@ -5,8 +5,10 @@ import { Player, Cards, CardItem } from "../state.slint";
 import { Icon, IconButton, Spinner } from "base.slint";
 import { Cover, Collage, CoverPlaceholder } from "cover.slint";
 
+// The web's .media-card-w, and the shelf's gap-3 sm:gap-4.
 export global CardSize {
-    out property <length> shelf: Theme.xl ? 192px : 176px;
+    out property <length> shelf: Theme.xl ? 192px : Theme.sm ? 176px : 152px;
+    out property <length> gap: Theme.sm ? 16px : 12px;
 }
 
 export component CardArt inherits Rectangle {
@@ -156,8 +158,8 @@ export component Shelf inherits Rectangle {
     // as tall as the web's; the list runs a little past it so a card's
     // hover glow isn't cut
     height: CardSize.shelf + 53.5px;
-    property <length> step: CardSize.shelf + 16px;
-    property <length> content: cards.length * step - 16px;
+    property <length> step: CardSize.shelf + CardSize.gap;
+    property <length> content: cards.length * step - CardSize.gap;
     // Watches the pointer for the arrows; events still reach the cards.
     hover := TouchArea {
     // 4px of room above the cards for their hover glow, outside the shelf
@@ -169,7 +171,7 @@ export component Shelf inherits Rectangle {
         content-x: 0px;
         animate content-x { duration: 300ms; easing: ease-out; }
         HorizontalLayout {
-            spacing: 16px;
+            spacing: CardSize.gap;
             alignment: start;
             padding-top: 4px;
             for c[i] in root.cards: MediaCard { card: c; list: root.list; index: i; }
@@ -275,7 +277,7 @@ export component Notice inherits Rectangle {
             alignment: center;
             Text { text: root.hint; font-size: 14px; color: Theme.ink-mid; horizontal-alignment: center; wrap: word-wrap; max-width: 448px; }
         }
-        HorizontalLayout { alignment: center; spacing: 8px; padding-top: 8px; @children }
+        FlexboxLayout { alignment: center; spacing: 8px; padding-top: 8px; @children }
     }
 }
 
@@ -301,7 +303,7 @@ export component RowSkeletons inherits VerticalLayout {
 
 export component CardSkeletons inherits HorizontalLayout {
     in property <int> count: 6;
-    spacing: 16px;
+    spacing: CardSize.gap;
     alignment: start;
     for i in root.count: VerticalLayout {
         spacing: 8px;
@@ -329,21 +331,22 @@ export component QuickTile inherits Rectangle {
             spacing: 12px;
             padding-right: 8px;
             if root.card.kind == "liked": Rectangle {
-                width: 56px;
+                width: root.height;
                 background: @linear-gradient(135deg, #5b2bd4 0%, Theme.hot 60%, Theme.sun 130%);
                 Icon { source: Icons.heart-filled; tint: Theme.ink-hi; size: 20px; }
             }
-            if root.card.kind != "liked" && root.card.cover != "": Cover { url: root.card.cover; px: 56; width: 56px; radius: 0px; }
-            if root.card.kind != "liked" && root.card.cover == "" && root.card.covers.length > 0: Collage { urls: root.card.covers; px: 56; width: 56px; radius: 0px; }
+            if root.card.kind != "liked" && root.card.cover != "": Cover { url: root.card.cover; px: 56; width: root.height; radius: 0px; }
+            if root.card.kind != "liked" && root.card.cover == "" && root.card.covers.length > 0: Collage { urls: root.card.covers; px: 56; width: root.height; radius: 0px; }
             if root.card.kind != "liked" && root.card.cover == "" && root.card.covers.length == 0: CoverPlaceholder {
-                width: 56px;
+                width: root.height;
                 Icon { source: Icons.list-music; tint: Theme.ink-hi.with-alpha(0.8); size: 20px; }
             }
             Text {
-                text: root.card.title; font-size: 14px; font-weight: 700; color: Theme.ink-hi;
+                text: root.card.title; font-size: Theme.sm ? 14px : 13px; font-weight: 700; color: Theme.ink-hi;
                 vertical-alignment: center; wrap: word-wrap; overflow: elide; horizontal-stretch: 1;
             }
-            if root.card.kind == "mix": Rectangle {
+            // the web hides it below md, where the text needs the room
+            if root.card.kind == "mix" && Theme.md: Rectangle {
                 width: 36px; height: 36px; y: (parent.height - self.height) / 2;
                 border-radius: 18px;
                 opacity: touch.has-hover ? 1 : 0;

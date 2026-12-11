@@ -814,24 +814,47 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
       show(known)
       return
     }
-    // The title can't wait for the cover.
-    msSetMetadata({ ...base, artworkUrl: null })
-    void trackArt(current).then((art) => {
-      if (!cancelled) show(art)
-    })
+    // A cover kept on disk takes a moment to read; past that the title goes up
+    // alone, it can't wait for the network. A smaller copy may come first.
+    let shown = false
+    const alone = window.setTimeout(() => {
+      if (!shown) msSetMetadata({ ...base, artworkUrl: null })
+    }, 150)
+    const showArt = (art: TrackArt) => {
+      if (cancelled) return
+      shown = true
+      show(art)
+    }
+    void trackArt(current, showArt).then(showArt)
     return () => {
       cancelled = true
+      window.clearTimeout(alone)
     }
   }, [current && trackKey(current)])
 
-  // The next song's cover, while this one plays. Not right away, so it doesn't
-  // compete with the song that just started.
-  const nextUp = pos >= 0 && pos + 1 < order.length ? queue[order[pos + 1]] : undefined
+  // The covers around this song (the next two and the previous one) once its
+  // own is up, so skipping either way finds them ready. Not right away, so they
+  // don't compete with the song that just started.
+  const near = [pos + 1, pos + 2, pos - 1]
+    .filter((i) => pos >= 0 && i >= 0 && i < order.length)
+    .map((i) => queue[order[i]])
+  const nearKey = near.map((t) => t.video_id).join()
   useEffect(() => {
-    if (!nextUp) return
-    const id = window.setTimeout(() => void trackArt(nextUp), 4000)
-    return () => window.clearTimeout(id)
-  }, [nextUp?.video_id])
+    if (!current || near.length === 0) return
+    let stop = false
+    void (async () => {
+      await trackArt(current)
+      await new Promise((r) => window.setTimeout(r, 1000))
+      for (const t of near) {
+        if (stop) return
+        await trackArt(t)
+      }
+    })()
+    return () => {
+      stop = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [current?.video_id, nearKey])
 
   useEffect(() => {
     // 'playing' is what starts the native foreground service.

@@ -4,7 +4,7 @@ import { Icons } from "../icons.slint";
 import { Nav, CardItem, TrackItem } from "../state.slint";
 import { Button, Variant } from "../widgets/base.slint";
 import { Page, PageTitle } from "../widgets/page.slint";
-import { Section, Shelf, QuickTile, Notice, CardSkeletons } from "../widgets/cards.slint";
+import { Section, Shelf, TileGrid, Notice, CardSkeletons } from "../widgets/cards.slint";
 import { TrackRow } from "../widgets/tracks.slint";
 import { RowList } from "../widgets/collection.slint";
 
@@ -37,20 +37,10 @@ export component HomePage inherits Page {
     }
     Rectangle { height: 20px; }
     if HomeState.some-failed: Text { text: T.tr("home.someFailed"); color: Theme.crit; font-size: 14px; }
-    // Quick tiles: 2 columns, 3 at lg, 4 at xl.
+    // Quick tiles: 2 columns, 3 at lg, 4 at xl; smaller and closer below sm.
     VerticalLayout {
         padding-bottom: 36px;
-        spacing: 12px;
-        property <int> cols: Theme.xl ? 4 : Theme.lg ? 3 : 2;
-        for r in ceil(HomeState.quick.length / cols): HorizontalLayout {
-            spacing: 12px;
-            for c in cols: Rectangle {
-                horizontal-stretch: 1;
-                height: 56px;
-                property <int> i: r * cols + c;
-                if i < HomeState.quick.length: QuickTile { card: HomeState.quick[i]; list: "home.quick"; index: i; }
-            }
-        }
+        TileGrid { cards: HomeState.quick; list: "home.quick"; }
     }
     if HomeState.is-new: VerticalLayout {
         padding-bottom: 36px;

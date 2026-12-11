@@ -278,6 +278,29 @@ impl App {
             "capvideo" => self.ui().global::<Cap>().invoke_pick_video(arg.parse::<i32>().unwrap_or(0)),
             "capstart" => self.ui().global::<Cap>().invoke_start(),
             "go" => self.go(arg, ""),
+            // shot:/path.png, the window as it renders now (works with the
+            // monitors off, unlike grim)
+            "shot" => match self.ui().window().take_snapshot() {
+                Ok(px) => {
+                    let saved = image::save_buffer(
+                        arg,
+                        px.as_bytes(),
+                        px.width(),
+                        px.height(),
+                        image::ExtendedColorType::Rgba8,
+                    );
+                    eprintln!("shot {arg}: {saved:?}");
+                }
+                Err(e) => eprintln!("shot {arg}: {e}"),
+            },
+            // size:WxH in logical pixels (the compositor may say no to a tiled window)
+            "size" => {
+                let (w, h) = arg.split_once('x').unwrap_or(("800", "600"));
+                self.ui().window().set_size(slint::LogicalSize::new(
+                    w.parse().unwrap_or(800.0),
+                    h.parse().unwrap_or(600.0),
+                ));
+            }
             // mouse:back|forward, a click of the side button through winit
             "mouse" => {
                 use slint::winit_030::winit::event::{DeviceId, ElementState, MouseButton, WindowEvent};
@@ -292,6 +315,16 @@ impl App {
                     }
                 });
             }
+            // click:X,Y, a left click at logical X,Y (opens popups no step reaches)
+            "click" => {
+                let (x, y) = arg.split_once(',').unwrap_or(("0", "0"));
+                let at = slint::LogicalPosition::new(x.parse().unwrap_or(0.0), y.parse().unwrap_or(0.0));
+                let ui = self.ui();
+                let w = ui.window();
+                w.dispatch_event(slint::platform::WindowEvent::PointerMoved { position: at });
+                w.dispatch_event(slint::platform::WindowEvent::PointerPressed { position: at, button: slint::platform::PointerEventButton::Left });
+                w.dispatch_event(slint::platform::WindowEvent::PointerReleased { position: at, button: slint::platform::PointerEventButton::Left });
+            }
             "admtab" => self.ui().global::<Adm>().invoke_pick_tab(arg.into()),
             "admrun" => self.ui().global::<Adm>().invoke_run(arg.parse::<i32>().unwrap_or(0)),
             "period" => self.ui().global::<St>().invoke_pick_period(arg.into()),
@@ -300,6 +333,22 @@ impl App {
             "impsrc" => self.ui().global::<Imp>().set_source(arg.replace('|', "\n").into()),
             "impstart" => self.ui().global::<Imp>().invoke_start(),
             "dlcancel" => self.ui().global::<Dls>().invoke_cancel(arg.parse::<i32>().unwrap_or(0)),
+            // type:text into the focused field; key:tab|enter presses that key
+            "type" | "key" => {
+                use slint::platform::{Key, WindowEvent};
+                let keys: Vec<SharedString> = match (cmd, arg) {
+                    ("key", "tab") => vec![Key::Tab.into()],
+                    ("key", "enter") => vec![Key::Return.into()],
+                    ("key", _) => vec![],
+                    _ => arg.chars().map(|c| SharedString::from(c.to_string())).collect(),
+                };
+                let ui = self.ui();
+                let w = ui.window();
+                for text in keys {
+                    w.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+                    w.dispatch_event(WindowEvent::KeyReleased { text });
+                }
+            }
             _ => {}
         }
     }

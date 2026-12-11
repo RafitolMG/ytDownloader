@@ -1,23 +1,31 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
-import { CircleCheck, Download, FileUp, ListMusic, TriangleAlert } from 'lucide-react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { CircleCheck, Download, FileUp, ListMusic, RefreshCw, TriangleAlert } from 'lucide-react'
+import { useAuth } from '@/features/auth/AuthProvider'
 import { ApiError, api, wsUrl } from '@/shared/api/client'
+import type { YtmPlaylist } from '@/shared/api/types'
 import { useT } from '@/shared/i18n'
 import { Button, ButtonLink } from '@/shared/ui/Button'
 import { Notice, Section } from '@/shared/ui/Section'
+import { Thumb } from '@/shared/ui/Thumb'
 
 type Phase = 'idle' | 'running' | 'done' | 'error'
 
 type Skipped = { title: string; message: string }
 
+const YTM_PLAYLISTS_KEY = ['ytm-playlists']
+
 /**
- * Bulk-import a wishlist into the library: paste a public Spotify playlist link
- * (read via the embed, ~100-track cap) or a list — Exportify CSV / "Artist -
- * Title" lines (unlimited). Each track is re-found on YouTube Music and
- * downloaded; tracks with no confident match are reported, not guessed.
+ * Bulk-import into the library. A YouTube / YouTube Music playlist link is
+ * downloaded as is. A public Spotify playlist link (read via the embed,
+ * ~100-track cap) or a list — Exportify CSV / "Artist - Title" lines — is
+ * re-found track by track on YouTube Music; tracks with no confident match are
+ * reported, not guessed. Admins also get the playlists of the YouTube Music
+ * account the server signs in with, one tap each.
  */
 export default function ImportPage() {
   const t = useT()
+  const { user } = useAuth()
 
   const [source, setSource] = useState('')
   const [name, setName] = useState('')
@@ -33,12 +41,15 @@ export default function ImportPage() {
   const [skips, setSkips] = useState<Skipped[]>([])
 
   const wsRef = useRef<WebSocket | null>(null)
+  const progressRef = useRef<HTMLDivElement | null>(null)
   const qc = useQueryClient()
 
   // The imported songs are now in the library; Liked Songs caches it forever.
   useEffect(() => {
     if (phase !== 'done') return
-    for (const key of ['library', 'catalog', 'jobs', 'activity']) void qc.invalidateQueries({ queryKey: [key] })
+    for (const key of ['library', 'catalog', 'jobs', 'activity', 'playlists', YTM_PLAYLISTS_KEY[0]]) {
+      void qc.invalidateQueries({ queryKey: [key] })
+    }
   }, [phase, qc])
 
   useEffect(() => () => wsRef.current?.close(), [])
@@ -146,13 +157,35 @@ export default function ImportPage() {
     reset()
     setPhase('running')
     try {
-      const { job_id } = await api.importTracklist(source.trim(), name.trim())
+      const ytUrl = youtubePlaylistUrl(source)
+      const { job_id } = ytUrl
+        ? await api.downloadPlaylist(ytUrl, { name: name.trim() })
+        : await api.importTracklist(source.trim(), name.trim())
       subscribe(job_id)
     } catch (e) {
       setErrorMsg(e instanceof ApiError ? e.message : String(e))
       setPhase('error')
     }
   }, [source, name, phase, subscribe])
+
+  const importYtm = useCallback(
+    async (p: YtmPlaylist) => {
+      if (phase === 'running') return
+      const title = p.id === 'LM' ? t('import.ytmLiked') : p.title
+      reset()
+      setPlaylistName(title)
+      setPhase('running')
+      requestAnimationFrame(() => progressRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }))
+      try {
+        const { job_id } = await api.downloadPlaylist(p.url, { name: title })
+        subscribe(job_id)
+      } catch (e) {
+        setErrorMsg(e instanceof ApiError ? e.message : String(e))
+        setPhase('error')
+      }
+    },
+    [phase, subscribe, t],
+  )
 
   const onFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
@@ -170,6 +203,8 @@ export default function ImportPage() {
     <div className="max-w-3xl">
       <h1 className="page-title mb-2 text-3xl sm:text-4xl">{t('nav.import')}</h1>
       <p className="mb-6 text-ink-mid">{t('import.intro')}</p>
+
+      {user?.role === 'ADMIN' && <YtmAccountPlaylists busy={running} onImport={importYtm} />}
 
       <div className="settings-card mb-6">
         <label htmlFor="import-source" className="field-label">
@@ -219,7 +254,7 @@ export default function ImportPage() {
       {phase === 'error' && <Notice tone="error" icon={<TriangleAlert className="size-6" />} title={t('import.failed')} hint={errorMsg ?? undefined} />}
 
       {(running || phase === 'done') && (
-        <div className="settings-card mb-6" aria-live="polite">
+        <div ref={progressRef} className="settings-card mb-6 scroll-mt-4" aria-live="polite">
           <div className="mb-3 flex items-baseline justify-between gap-3">
             <div className="min-w-0 truncate font-semibold text-ink-hi">
               {playlistName ?? t('import.importing')}
@@ -271,6 +306,73 @@ export default function ImportPage() {
       )}
     </div>
   )
+}
+
+/** The YouTube Music account's playlists, liked songs first, as its library
+ *  lists them. Hidden when the server has no cookies. */
+function YtmAccountPlaylists({ busy, onImport }: { busy: boolean; onImport: (p: YtmPlaylist) => void }) {
+  const t = useT()
+  const q = useQuery({ queryKey: YTM_PLAYLISTS_KEY, queryFn: api.ytmPlaylists, retry: false, staleTime: 5 * 60_000 })
+  if (q.error) {
+    // 409: the server has no cookies. 404: a server from before this list.
+    if (q.error instanceof ApiError && (q.error.status === 409 || q.error.status === 404)) return null
+    return <Notice tone="error" icon={<TriangleAlert className="size-6" />} title={t('import.ytmFailed')} hint={q.error.message} />
+  }
+  if (!q.data?.length) return null
+  return (
+    <Section title={t('import.ytmTitle')} note={t('import.ytmHint')}>
+      <ul className="settings-card divide-y divide-border/60 !py-1">
+        {q.data.map((p) => {
+          const title = p.id === 'LM' ? t('import.ytmLiked') : p.title
+          const action = p.playlist_id ? t('import.ytmUpdate') : t('import.start')
+          return (
+            <li key={p.id} className="flex items-center gap-3 py-2">
+              <Thumb src={p.thumbnail} ratio="square" className="size-12 shrink-0" />
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-ink-hi">{title}</div>
+                {p.count != null && <div className="text-sm text-ink-lo">{t('common.tracks', { n: p.count })}</div>}
+              </div>
+              {p.playlist_id && (
+                <ButtonLink
+                  to={`/playlists/${p.playlist_id}`}
+                  size="sm"
+                  variant="ghost"
+                  aria-label={`${t('import.ytmOpen')} ${title}`}
+                >
+                  {t('import.ytmOpen')}
+                </ButtonLink>
+              )}
+              <Button
+                size="sm"
+                variant={p.playlist_id ? 'secondary' : 'cool'}
+                icon={p.playlist_id ? <RefreshCw className="size-4" /> : <Download className="size-4" />}
+                disabled={busy}
+                aria-label={`${action} ${title}`}
+                onClick={() => onImport(p)}
+              >
+                {action}
+              </Button>
+            </li>
+          )
+        })}
+      </ul>
+    </Section>
+  )
+}
+
+/** A YouTube or YouTube Music playlist link, which is downloaded as is rather
+ *  than searched for track by track. */
+function youtubePlaylistUrl(text: string): string | null {
+  const s = text.trim()
+  if (!s || /\s/.test(s)) return null
+  try {
+    const u = new URL(s)
+    const host = u.hostname.toLowerCase()
+    const youtube = host === 'youtu.be' || host === 'youtube.com' || host.endsWith('.youtube.com')
+    return youtube && u.searchParams.get('list') ? s : null
+  } catch {
+    return null
+  }
 }
 
 /** Exportify names its files after the playlist, lowercased and with `_` for

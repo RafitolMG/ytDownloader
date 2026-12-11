@@ -33,7 +33,7 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * The WebView player's side of PlaybackService: it reports what is playing and
  * gets the media commands back, as action callbacks (play, pause, next…) and as
- * events (browse, playFromId, playFromSearch, skipToQueueItem).
+ * events (browse, search, playFromId, playFromSearch, skipToQueueItem).
  */
 @CapacitorPlugin(name = "MediaSession")
 public class MediaSessionPlugin extends Plugin {
@@ -164,7 +164,7 @@ public class MediaSessionPlugin extends Plugin {
         call.resolve();
     }
 
-    /** JS's answer to a "browse" event; without items it couldn't load them. */
+    /** JS's answer to a "browse" or "search" event; without items it couldn't load them. */
     @PluginMethod
     public void browseResult(PluginCall call) {
         String requestId = call.getString("requestId");

@@ -54,6 +54,16 @@ export component SideLink inherits Rectangle {
     @children
 }
 
+// `.side-badge`: the count of active downloads on an icon's corner.
+component Badge inherits Rectangle {
+    in property <int> n;
+    width: max(17px, t.preferred-width + 8px); height: 17px;
+    border-radius: 8.5px;
+    background: Theme.cool;
+    drop-shadow-blur: 18px; drop-shadow-color: Theme.cool.with-alpha(0.4);
+    t := Text { text: root.n; font-family: Theme.pixel; font-size: 14px; color: Theme.page; horizontal-alignment: center; vertical-alignment: center; }
+}
+
 component SideNav inherits SideLink {
     in property <image> icon;
     in property <string> label;
@@ -67,14 +77,7 @@ component SideNav inherits SideLink {
         Rectangle {
             width: 22px;
             Icon { source: root.icon; tint: root.active ? Theme.hot : root.hovered ? Theme.ink-hi : Theme.ink-mid; size: 22px; }
-            if root.badge > 0: Rectangle {
-                x: 22px - 9px; y: (parent.height - 22px) / 2 - 6px;
-                width: max(17px, n.preferred-width + 8px); height: 17px;
-                border-radius: 8.5px;
-                background: Theme.cool;
-                drop-shadow-blur: 18px; drop-shadow-color: Theme.cool.with-alpha(0.4);
-                n := Text { text: root.badge; font-family: Theme.pixel; font-size: 14px; color: Theme.page; horizontal-alignment: center; vertical-alignment: center; }
-            }
+            if root.badge > 0: Badge { x: 22px - 9px; y: (parent.height - 22px) / 2 - 6px; n: root.badge; }
         }
         if root.full: Text {
             text: root.label; vertical-alignment: center; horizontal-stretch: 1;
@@ -105,10 +108,15 @@ component MenuLink inherits SideLink {
     in property <image> icon;
     in property <string> label;
     in property <string> keys;
+    in property <int> badge;
     full: true;
     HorizontalLayout {
         padding: 6px; padding-left: 12px; padding-right: 12px; spacing: 14px;
-        Icon { source: root.icon; tint: root.active ? Theme.hot : Theme.ink-mid; size: 22px; y: (parent.height - 22px) / 2; }
+        Rectangle {
+            width: 22px;
+            Icon { source: root.icon; tint: root.active ? Theme.hot : Theme.ink-mid; size: 22px; }
+            if root.badge > 0: Badge { x: 22px - 9px; y: (parent.height - 22px) / 2 - 6px; n: root.badge; }
+        }
         Text { text: root.label; vertical-alignment: center; horizontal-stretch: 1; font-size: 15px; font-weight: 600; color: root.active ? Theme.ink-hi : Theme.ink-mid; overflow: elide; }
         if root.keys != "": Rectangle {
             y: (parent.height - 26px) / 2; height: 26px; width: k.preferred-width + 16px;
@@ -120,7 +128,12 @@ component MenuLink inherits SideLink {
 
 export component ProfileMenu inherits PopupWindow {
     callback shortcuts();
+    // The phone layout has no sidebar: Downloads is reached from here.
+    in property <bool> downloads;
+    // Height the window leaves for it; past that it scrolls.
+    in property <length> room: Theme.height - 16px;
     width: 260px;
+    height: min(box.preferred-height, root.room);
     close-policy: close-on-click-outside;
     Rectangle {
         border-radius: 6px;
@@ -128,31 +141,57 @@ export component ProfileMenu inherits PopupWindow {
         border-width: 1px;
         border-color: Theme.border;
         drop-shadow-blur: 48px; drop-shadow-offset-y: 12px; drop-shadow-color: #00000099;
-        VerticalLayout {
-            HorizontalLayout {
-                padding: 16px; padding-bottom: 12px; spacing: 12px;
-                Avatar { name: Session.initial; size: 44px; }
+        Flickable {
+            content-height: box.preferred-height;
+            box := VerticalLayout {
+                HorizontalLayout {
+                    padding: 16px; padding-bottom: 12px; spacing: 12px;
+                    Avatar { name: Session.initial; size: 44px; }
+                    VerticalLayout {
+                        alignment: center;
+                        Text { text: Session.username; font-family: Theme.pixel; font-size: 24px; color: Theme.cool; overflow: elide; }
+                        if Session.admin: Text { text: T.tr("account.role.admin").to-uppercase(); font-family: Theme.pixel; font-size: 16px; letter-spacing: 1.6px; color: Theme.hot-ink; }
+                    }
+                }
+                Hairline { }
                 VerticalLayout {
-                    alignment: center;
-                    Text { text: Session.username; font-family: Theme.pixel; font-size: 24px; color: Theme.cool; overflow: elide; }
-                    if Session.admin: Text { text: T.tr("account.role.admin").to-uppercase(); font-family: Theme.pixel; font-size: 16px; letter-spacing: 1.6px; color: Theme.hot-ink; }
+                    padding: 8px; spacing: 2px;
+                    if root.downloads: MenuLink { icon: Icons.download; label: T.tr("nav.downloads"); badge: Lists.active-jobs; active: Nav.page == "downloads"; clicked => { Nav.go("downloads", ""); root.close(); } }
+                    MenuLink { icon: Icons.chart-column; label: T.tr("nav.stats"); active: Nav.page == "stats"; clicked => { Nav.go("stats", ""); root.close(); } }
+                    MenuLink { icon: Icons.file-up; label: T.tr("nav.import"); active: Nav.page == "import"; clicked => { Nav.go("import", ""); root.close(); } }
+                    MenuLink { icon: Icons.settings; label: T.tr("nav.settings"); active: Nav.page == "settings"; clicked => { Nav.go("settings", ""); root.close(); } }
+                    if Session.admin: MenuLink { icon: Icons.shield; label: T.tr("nav.admin"); active: Nav.page == "admin"; clicked => { Nav.go("admin", ""); root.close(); } }
+                    MenuLink { icon: Icons.keyboard; label: T.tr("keys.title"); keys: "?"; clicked => { root.close(); root.shortcuts(); } }
+                }
+                Hairline { }
+                VerticalLayout {
+                    padding: 12px;
+                    Button { text: T.tr("nav.logout"); icon: Icons.log-out; variant: Variant.danger; clicked => { root.close(); Session.logout(); } }
                 }
             }
-            Hairline { }
-            VerticalLayout {
-                padding: 8px; spacing: 2px;
-                MenuLink { icon: Icons.chart-column; label: T.tr("nav.stats"); active: Nav.page == "stats"; clicked => { Nav.go("stats", ""); root.close(); } }
-                MenuLink { icon: Icons.file-up; label: T.tr("nav.import"); active: Nav.page == "import"; clicked => { Nav.go("import", ""); root.close(); } }
-                MenuLink { icon: Icons.settings; label: T.tr("nav.settings"); active: Nav.page == "settings"; clicked => { Nav.go("settings", ""); root.close(); } }
-                if Session.admin: MenuLink { icon: Icons.shield; label: T.tr("nav.admin"); active: Nav.page == "admin"; clicked => { Nav.go("admin", ""); root.close(); } }
-                MenuLink { icon: Icons.keyboard; label: T.tr("keys.title"); keys: "?"; clicked => { root.close(); root.shortcuts(); } }
-            }
-            Hairline { }
-            VerticalLayout {
-                padding: 12px;
-                Button { text: T.tr("nav.logout"); icon: Icons.log-out; variant: Variant.danger; clicked => { root.close(); Session.logout(); } }
-            }
         }
+    }
+}
+
+// The logo and the main links, top of the sidebar.
+component SideTop inherits VerticalLayout {
+    in property <bool> full;
+    vertical-stretch: 0;
+    HorizontalLayout {
+        padding-left: root.full ? 20px : 12px; padding-right: self.padding-left;
+        padding-top: Theme.short ? 16px : 24px; padding-bottom: Theme.short ? 12px : 20px;
+        alignment: root.full ? start : center;
+        Logo {
+            compact: !root.full;
+            TouchArea { mouse-cursor: pointer; clicked => { Nav.go("home", ""); } }
+        }
+    }
+    VerticalLayout {
+        padding-left: root.full ? 12px : 8px; padding-right: self.padding-left; spacing: 2px;
+        SideNav { full: root.full; icon: Icons.house; label: T.tr("nav.home"); active: Nav.page == "home"; clicked => { Nav.go("home", ""); } }
+        SideNav { full: root.full; icon: Icons.search; label: T.tr("nav.search"); active: Nav.page == "search"; clicked => { Nav.go("search", ""); } }
+        SideNav { full: root.full; icon: Icons.library; label: T.tr("nav.library"); active: Nav.page == "library"; clicked => { Nav.go("library", ""); } }
+        SideNav { full: root.full; icon: Icons.download; label: T.tr("nav.downloads"); badge: Lists.active-jobs; active: Nav.page == "downloads"; clicked => { Nav.go("downloads", ""); } }
     }
 }
 
@@ -163,21 +202,13 @@ export component Sidebar inherits Rectangle {
     background: @linear-gradient(180deg, #0d0420eb 0%, #140826eb 100%);
     Rectangle { x: parent.width - 1px; width: 1px; background: Theme.violet.with-alpha(0.22); }
     VerticalLayout {
-        HorizontalLayout {
-            padding-left: root.full ? 20px : 12px; padding-right: self.padding-left;
-            padding-top: Theme.short ? 16px : 24px; padding-bottom: Theme.short ? 12px : 20px;
-            alignment: root.full ? start : center;
-            Logo {
-                compact: !root.full;
-                TouchArea { mouse-cursor: pointer; clicked => { Nav.go("home", ""); } }
-            }
-        }
-        VerticalLayout {
-            padding-left: root.full ? 12px : 8px; padding-right: self.padding-left; spacing: 2px;
-            SideNav { icon: Icons.house; label: T.tr("nav.home"); active: Nav.page == "home"; clicked => { Nav.go("home", ""); } }
-            SideNav { icon: Icons.search; label: T.tr("nav.search"); active: Nav.page == "search"; clicked => { Nav.go("search", ""); } }
-            SideNav { icon: Icons.library; label: T.tr("nav.library"); active: Nav.page == "library"; clicked => { Nav.go("library", ""); } }
-            SideNav { icon: Icons.download; label: T.tr("nav.downloads"); badge: Lists.active-jobs; active: Nav.page == "downloads"; clicked => { Nav.go("downloads", ""); } }
+        if !Theme.short: SideTop { full: root.full; }
+        // Sideways-phone heights: the playlists are gone and the links scroll
+        // if they must, so the profile stays above the player.
+        if Theme.short: Flickable {
+            vertical-stretch: 1;
+            content-height: top.preferred-height;
+            top := SideTop { full: root.full; }
         }
         if !Theme.short: VerticalLayout {
             padding-top: 20px;
@@ -198,9 +229,8 @@ export component Sidebar inherits Rectangle {
             padding-left: 8px; padding-right: 8px; padding-top: 12px;
             SideNav { icon: Icons.plus; label: T.tr("nav.newPlaylist"); full: false; clicked => { Lists.new-playlist(); } }
         }
-        Flickable {
+        if !Theme.short: Flickable {
             vertical-stretch: 1;
-            visible: !Theme.short;
             content-height: lists.preferred-height;
             lists := VerticalLayout {
                 alignment: start;
@@ -240,7 +270,6 @@ export component Sidebar inherits Rectangle {
                 }
             }
         }
-        if Theme.short: Rectangle { vertical-stretch: 1; }
         Hairline { }
         VerticalLayout {
             padding: root.full ? 12px : 8px;
@@ -267,7 +296,7 @@ export component Sidebar inherits Rectangle {
     }
     menu := ProfileMenu {
         x: root.full ? 12px : 8px;
-        y: root.height - 380px;
+        y: root.height - self.height - 48px;
         shortcuts => { root.shortcuts(); }
     }
 }
@@ -284,5 +313,111 @@ export component TopBar inherits Rectangle {
             Icon { source: Icons.arrow-left; tint: Theme.ink-hi; size: 24px; }
             btouch := TouchArea { mouse-cursor: pointer; clicked => { Nav.back(); } }
         }
+    }
+}
+
+// A 40px square icon button of the phone bars.
+component BarButton inherits Rectangle {
+    callback clicked();
+    width: 40px; height: 40px; border-radius: 2px;
+    background: touch.has-hover ? Theme.violet.with-alpha(0.15) : transparent;
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    @children
+}
+
+// The phone layout's top bar (`.mobile-top`): the logo on the tab pages,
+// back elsewhere; downloads in progress and the profile on the right.
+export component MobileTopBar inherits Rectangle {
+    callback shortcuts();
+    property <bool> tab-page: Nav.page == "home" || Nav.page == "search" || Nav.page == "library";
+    height: 56px;
+    HorizontalLayout {
+        padding-left: root.tab-page ? 16px : 8px; padding-right: 16px;
+        spacing: 4px;
+        if root.tab-page: VerticalLayout {
+            alignment: center;
+            Logo { TouchArea { mouse-cursor: pointer; clicked => { Nav.go("home", ""); } } }
+        }
+        if !root.tab-page: VerticalLayout {
+            alignment: center;
+            BarButton {
+                clicked => { Nav.back(); }
+                Icon { source: Icons.arrow-left; tint: Theme.ink-hi; size: 24px; }
+            }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        if Lists.offline: HorizontalLayout {
+            padding-left: 8px; padding-right: 8px; spacing: 4px;
+            Icon { y: (parent.height - self.height) / 2; source: Icons.wifi-off; tint: Theme.sun; size: 16px; }
+            Text { text: T.tr("shell.offline"); color: Theme.sun; font-size: 12px; vertical-alignment: center; }
+        }
+        if Lists.active-jobs > 0: VerticalLayout {
+            alignment: center;
+            BarButton {
+                clicked => { Nav.go("downloads", ""); }
+                Icon { source: Icons.download; tint: Theme.cool; size: 20px; }
+                Badge { x: 20px; y: 2px; n: Lists.active-jobs; }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 36px; height: 36px; border-radius: 18px;
+                background: ptouch.has-hover ? Theme.violet.with-alpha(0.1) : transparent;
+                Avatar { name: Session.initial; size: 32px; }
+                if Lists.active-jobs > 0: Rectangle {
+                    x: 24px; y: 0px; width: 10px; height: 10px; border-radius: 5px;
+                    background: Theme.cool;
+                    drop-shadow-blur: 12px; drop-shadow-color: Theme.cool.with-alpha(0.5);
+                }
+                ptouch := TouchArea { mouse-cursor: pointer; clicked => { menu.show(); } }
+            }
+        }
+    }
+    menu := ProfileMenu {
+        downloads: true;
+        x: root.width - self.width - 8px;
+        y: root.height - 4px;
+        room: Theme.height - root.height - 4px;
+        shortcuts => { root.shortcuts(); }
+    }
+}
+
+component BottomTab inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in property <bool> active;
+    callback clicked();
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    VerticalLayout {
+        alignment: center;
+        spacing: 3px;
+        HorizontalLayout {
+            alignment: center;
+            Icon { source: root.icon; size: 24px; tint: root.active ? Theme.hot : touch.has-hover ? Theme.ink-hi : Theme.ink-lo; }
+        }
+        Text {
+            text: root.label; horizontal-alignment: center;
+            font-size: 11px; font-weight: 600; letter-spacing: 0.22px;
+            color: root.active || touch.has-hover ? Theme.ink-hi : Theme.ink-lo;
+        }
+    }
+}
+
+// The phone layout's tabs (`.bottom-nav`). A page opened from a tab keeps
+// that tab lit: an album belongs to the library, an artist to search.
+export component BottomNav inherits Rectangle {
+    property <string> owner:
+        Nav.page == "liked" || Nav.page == "playlist" || Nav.page == "album" || Nav.page == "downloads" ? "library"
+        : Nav.page == "artist" || Nav.page == "explore" || Nav.page == "explore-playlist" ? "search"
+        : Nav.page;
+    height: 56px;
+    background: @linear-gradient(180deg, #0d0420e0 0%, #0d0420fa 40%);
+    TouchArea { } // the bar swallows clicks meant for the page under it
+    Rectangle { y: 0; height: 1px; background: Theme.violet.with-alpha(0.22); }
+    HorizontalLayout {
+        BottomTab { width: root.width / 3; icon: Icons.house; label: T.tr("nav.home"); active: root.owner == "home"; clicked => { Nav.go("home", ""); } }
+        BottomTab { width: root.width / 3; icon: Icons.search; label: T.tr("nav.search"); active: root.owner == "search"; clicked => { Nav.go("search", ""); } }
+        BottomTab { width: root.width / 3; icon: Icons.library; label: T.tr("nav.library"); active: root.owner == "library"; clicked => { Nav.go("library", ""); } }
     }
 }

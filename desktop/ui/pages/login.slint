@@ -1,8 +1,9 @@
 import { Theme } from "../theme.slint";
 import { T } from "../i18n.slint";
 import { Icons } from "../icons.slint";
-import { Session } from "../state.slint";
+import { Session, Nav } from "../state.slint";
 import { Logo, Button, Variant, Icon, Chip } from "../widgets/base.slint";
+import { ScrollBar } from "../widgets/page.slint";
 
 // A field dressed like the search bar: the prompt, then what you type.
 component LoginField inherits VerticalLayout {
@@ -31,6 +32,7 @@ component LoginField inherits VerticalLayout {
             padding-left: 16px; padding-right: 16px; spacing: 12px;
             Text { text: ">"; font-family: Theme.pixel; font-size: 24px; color: Theme.hot; vertical-alignment: center; }
             input := TextInput {
+                horizontal-stretch: 1;
                 font-family: Theme.pixel;
                 font-size: 24px;
                 color: Theme.ink-hi;
@@ -45,77 +47,94 @@ component LoginField inherits VerticalLayout {
     }
 }
 
+// `.login-screen`: at least as tall as the window with the form centred in
+// it, and scrolling once the window is shorter than the form.
 export component LoginPage inherits Rectangle {
     property <bool> ready: user.text != "" && pass.text != "";
     function submit() {
         if ready && !Session.busy { Session.login(user.text, pass.text); }
     }
     init => { user.grab(); }
-    VerticalLayout {
-        alignment: center;
-        padding: 32px;
-        HorizontalLayout {
+    property <length> debug-scroll: Nav.debug-scroll;
+    changed debug-scroll => { flick.content-y = -min(self.debug-scroll, max(0px, flick.content-height - flick.height)); }
+    flick := Flickable {
+        content-height: max(self.height, body.preferred-height);
+        // a press and drag selects text in the fields; the wheel scrolls
+        mouse-drag-pan-enabled: false;
+        body := VerticalLayout {
             alignment: center;
-            VerticalLayout {
-                width: min(384px, root.width - 40px);
-                spacing: 0px;
-                HorizontalLayout { alignment: center; padding-bottom: 48px; Logo { hero: true; } }
-                user := LoginField {
-                    label: T.tr("login.user");
-                    accepted => { pass.grab(); }
-                }
-                Rectangle { height: 20px; }
-                pass := LoginField {
-                    label: T.tr("login.password");
-                    password: true;
-                    accepted => { root.submit(); }
-                }
-                Rectangle { height: 20px; }
-                if Session.error != "": VerticalLayout {
-                    padding-bottom: 16px;
-                    Rectangle {
-                        border-radius: 4px;
-                        border-width: 1px;
-                        border-color: Theme.crit.with-alpha(0.4);
-                        background: Theme.crit.with-alpha(0.1);
-                        HorizontalLayout {
-                            padding: 10px; padding-left: 12px; padding-right: 12px; spacing: 12px;
-                            Icon { source: Icons.alert-triangle; tint: Theme.crit; size: 20px; }
-                            Text { text: Session.error; color: Theme.ink-hi; font-size: 14px; wrap: word-wrap; vertical-alignment: center; horizontal-stretch: 1; }
+            padding-top: 32px; padding-bottom: 32px;
+            padding-left: 20px; padding-right: 20px;
+            HorizontalLayout {
+                alignment: center;
+                VerticalLayout {
+                    width: min(384px, root.width - 40px);
+                    spacing: 0px;
+                    HorizontalLayout { alignment: center; padding-bottom: 48px; Logo { hero: true; } }
+                    user := LoginField {
+                        label: T.tr("login.user");
+                        accepted => { pass.grab(); }
+                    }
+                    Rectangle { height: 20px; }
+                    pass := LoginField {
+                        label: T.tr("login.password");
+                        password: true;
+                        accepted => { root.submit(); }
+                    }
+                    Rectangle { height: 20px; }
+                    if Session.error != "": VerticalLayout {
+                        padding-bottom: 16px;
+                        Rectangle {
+                            border-radius: 4px;
+                            border-width: 1px;
+                            border-color: Theme.crit.with-alpha(0.4);
+                            background: Theme.crit.with-alpha(0.1);
+                            HorizontalLayout {
+                                padding: 10px; padding-left: 12px; padding-right: 12px; spacing: 12px;
+                                Icon { source: Icons.alert-triangle; tint: Theme.crit; size: 20px; }
+                                Text { text: Session.error; color: Theme.ink-hi; font-size: 14px; wrap: word-wrap; vertical-alignment: center; horizontal-stretch: 1; }
+                            }
                         }
                     }
-                }
-                Rectangle { height: 8px; }
-                Button {
-                    text: Session.busy ? T.tr("login.submitting") : T.tr("login.submit");
-                    icon: Icons.log-in;
-                    variant: Variant.primary;
-                    size: "lg";
-                    busy: Session.busy;
-                    enabled: root.ready;
-                    clicked => { root.submit(); }
-                }
-                if Session.register-url != "": HorizontalLayout {
-                    alignment: center;
-                    padding-top: 20px;
-                    reg := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => { Session.open-url(Session.register-url); }
-                        HorizontalLayout {
-                            spacing: 4px;
-                            Text { text: T.tr("login.register"); color: Theme.cool; font-size: 14px; font-weight: 600; }
-                            Icon { source: Icons.arrow-up-right; tint: Theme.cool; size: 13px; y: 3px; }
+                    Rectangle { height: 8px; }
+                    Button {
+                        text: Session.busy ? T.tr("login.submitting") : T.tr("login.submit");
+                        icon: Icons.log-in;
+                        variant: Variant.primary;
+                        size: "lg";
+                        busy: Session.busy;
+                        enabled: root.ready;
+                        clicked => { root.submit(); }
+                    }
+                    if Session.register-url != "": HorizontalLayout {
+                        alignment: center;
+                        padding-top: 20px;
+                        reg := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { Session.open-url(Session.register-url); }
+                            HorizontalLayout {
+                                spacing: 4px;
+                                Text { text: T.tr("login.register"); color: Theme.cool; font-size: 14px; font-weight: 600; }
+                                Icon { source: Icons.arrow-up-right; tint: Theme.cool; size: 13px; y: 3px; }
+                            }
                         }
                     }
-                }
-                HorizontalLayout {
-                    alignment: center;
-                    padding-top: 40px;
-                    spacing: 8px;
-                    Chip { text: "ES"; on: T.lang == "es"; clicked => { Session.set-lang("es"); } }
-                    Chip { text: "EN"; on: T.lang == "en"; clicked => { Session.set-lang("en"); } }
+                    HorizontalLayout {
+                        alignment: center;
+                        padding-top: 40px;
+                        spacing: 8px;
+                        Chip { text: "ES"; on: T.lang == "es"; clicked => { Session.set-lang("es"); } }
+                        Chip { text: "EN"; on: T.lang == "en"; clicked => { Session.set-lang("en"); } }
+                    }
                 }
             }
         }
+    }
+    ScrollBar {
+        x: root.width - self.width;
+        height: root.height;
+        content-y <=> flick.content-y;
+        content-height: flick.content-height;
+        visible-height: flick.height;
     }
 }

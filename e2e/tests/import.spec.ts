@@ -124,7 +124,7 @@ test('an import that finishes before the progress socket connects still shows it
   await importButton(page).click()
   await expect(complete(page)).toBeVisible()
   await expect(count(page, '2 new')).toBeVisible()
-  await expect(page.getByText(sp.name)).toBeVisible()
+  await expect(page.getByRole('main').getByText(sp.name)).toBeVisible()
 })
 
 test('a private or unknown Spotify playlist is reported', async ({ page }) => {
@@ -148,4 +148,49 @@ test('"Open Liked" shows the imported songs without a reload', async ({ page }) 
   await expect(page).toHaveURL(/\/playlists\/liked$/)
   await page.getByRole('textbox', { name: 'Search in playlist' }).fill('Driftwood')
   await expect(catalogRow(page, 'Driftwood')).toBeVisible()
+})
+
+test.describe('YouTube Music', () => {
+  const pl = world.playlists[0]
+  const plTracks = pl.track_ids.map((id) => world.tracks.find((t) => t.id === id)!)
+  const fresh = plTracks.filter((t) => !t.in_library).length
+  const ytmUrl = (id: string) => `https://music.youtube.com/playlist?list=${id}`
+  const yours = (page: Page) => page.getByRole('region', { name: 'Your YouTube Music playlists' })
+
+  test('import a YouTube Music playlist link', async ({ page }) => {
+    await openImport(page)
+    await source(page).fill(ytmUrl(pl.id))
+    await importButton(page).click()
+    await expect(complete(page)).toBeVisible()
+    await expect(count(page, `${fresh} new`)).toBeVisible()
+    await expect(count(page, `${plTracks.length - fresh} already had`)).toBeVisible()
+    await expectImportedPlaylist(page, pl.title, pl.description!, { name: 'YouTube Music', href: ytmUrl(pl.id) })
+  })
+
+  test('your playlists import in one tap, and again only add what is new @mobile', async ({ page }) => {
+    await openImport(page)
+    await expect(yours(page).getByText('YouTube Music likes', { exact: true })).toBeVisible()
+    await expect(yours(page).getByText('Episodes for Later')).toHaveCount(0)
+    await expect(yours(page).getByText(`${plTracks.length} songs`, { exact: true })).toBeVisible()
+    await expect(yours(page).getByRole('link', { name: `Open ${pl.title}` })).toHaveCount(0)
+
+    await yours(page).getByRole('button', { name: `Import ${pl.title}` }).click()
+    await expect(complete(page)).toBeVisible()
+    await expect(count(page, `${fresh} new`)).toBeVisible()
+
+    await expect(yours(page).getByRole('link', { name: `Open ${pl.title}` })).toBeVisible()
+    await yours(page).getByRole('button', { name: `Update ${pl.title}` }).click()
+    await expect(count(page, `${plTracks.length} already had`)).toBeVisible()
+    await expect(count(page, '0 new')).toBeVisible()
+
+    await page.goto('/library')
+    await expect(page.getByRole('main').getByRole('link', { name: new RegExp(`^Private ${pl.title} \\d+ songs?$`) })).toHaveCount(1)
+  })
+
+  test('liked songs come in as a playlist of their own', async ({ page }) => {
+    await openImport(page)
+    await yours(page).getByRole('button', { name: 'Import YouTube Music likes' }).click()
+    await expect(complete(page)).toBeVisible()
+    await expectImportedPlaylist(page, 'YouTube Music likes', null, { name: 'YouTube Music', href: ytmUrl('LM') })
+  })
 })

@@ -50,11 +50,13 @@ component Heading inherits Text {
 // The playing song, then what comes after it in play order; the list part
 // only builds the rows in view, so a 2000-song queue costs the same.
 export component QueueList inherits VerticalLayout {
+    // Off where the song is already in sight right under it (a short panel).
+    in property <bool> show-current: true;
     property <bool> naming;
     property <string> draft;
     spacing: 0;
-    if QueueState.has-current: Heading { text: T.tr("player.nowPlaying"); height: 40px; }
-    if QueueState.has-current: QueueItem { entry: QueueState.current; current: true; }
+    if QueueState.has-current && root.show-current: Heading { text: T.tr("player.nowPlaying"); height: 40px; }
+    if QueueState.has-current && root.show-current: QueueItem { entry: QueueState.current; current: true; }
     HorizontalLayout {
         height: 48px;
         padding-top: 8px;
@@ -95,7 +97,7 @@ export component QueueList inherits VerticalLayout {
     if QueueState.upcoming.length == 0: Rectangle { vertical-stretch: 1; }
     if QueueState.upcoming.length > 0: Rectangle {
         vertical-stretch: 1;
-        min-height: 120px;
+        min-height: 60px;
         list := ListView {
             vertical-scrollbar-policy: always-off;
             horizontal-scrollbar-policy: always-off;
@@ -133,7 +135,7 @@ export component QueuePanel inherits Rectangle {
         VerticalLayout {
             padding-left: 12px; padding-right: 12px; padding-bottom: 16px;
             vertical-stretch: 1;
-            QueueList { }
+            QueueList { show-current: root.height >= 400px; }
         }
     }
 }

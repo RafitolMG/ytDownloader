@@ -6,6 +6,7 @@ import { Button, Variant, IconButton, Chip } from "../widgets/base.slint";
 import { Page, PageTitle } from "../widgets/page.slint";
 import { Section, Shelf, Notice, RowSkeletons } from "../widgets/cards.slint";
 import { RowList } from "../widgets/collection.slint";
+import { ChipStrip } from "downloads.slint";
 
 export struct BarItem {
     // 0..1 of the tallest
@@ -113,9 +114,11 @@ component Bars inherits Panel {
                 if self.has-hover { root.hover = i; } else if root.hover == i { root.hover = -1; }
             }
         }
+        // centred under its bar, and free to run wider than a thin one
         Text {
+            x: (parent.width - self.width) / 2;
             y: root.bars-h + 6px + 1px + 6px;
-            width: parent.width;
+            width: max(parent.width, 40px);
             height: 14px;
             vertical-alignment: center;
             horizontal-alignment: center;
@@ -183,18 +186,18 @@ component Genres inherits Panel {
 }
 
 export component StatsPage inherits Page {
-    HorizontalLayout {
+    // flex-wrap: the periods go under the title when both don't fit, and
+    // scroll sideways if even a line of their own is too short
+    FlexboxLayout {
         spacing: 12px;
+        alignment: space-between;
+        cross-axis-alignment: center;
         PageTitle { text: T.tr("nav.stats"); }
-        VerticalLayout {
-            alignment: center;
-            HorizontalLayout {
-                spacing: 8px;
-                Chip { text: T.tr("stats.week"); on: St.period == "week"; clicked => { St.pick-period("week"); } }
-                Chip { text: T.tr("stats.month"); on: St.period == "month"; clicked => { St.pick-period("month"); } }
-                Chip { text: T.tr("stats.year"); on: St.period == "year"; clicked => { St.pick-period("year"); } }
-                Chip { text: T.tr("stats.all"); on: St.period == "all"; clicked => { St.pick-period("all"); } }
-            }
+        ChipStrip {
+            Chip { text: T.tr("stats.week"); on: St.period == "week"; clicked => { St.pick-period("week"); } }
+            Chip { text: T.tr("stats.month"); on: St.period == "month"; clicked => { St.pick-period("month"); } }
+            Chip { text: T.tr("stats.year"); on: St.period == "year"; clicked => { St.pick-period("year"); } }
+            Chip { text: T.tr("stats.all"); on: St.period == "all"; clicked => { St.pick-period("all"); } }
         }
     }
     Rectangle { height: 16px; }
@@ -223,30 +226,33 @@ export component StatsPage inherits Page {
                     padding-top: 8px;
                     Small { text: St.delta-none; color: Theme.ink-lo; }
                 }
+                // the words wrap on a narrow card instead of running past it
                 if St.delta != "": HorizontalLayout {
                     padding-top: 8px;
-                    height: 28px + 8px;
                     spacing: 4px;
-                    alignment: start;
-                    Text { vertical-alignment: center; text: St.delta; font-family: Theme.pixel; font-size: 18px; color: St.delta-up ? Theme.cool : Theme.sun; }
-                    Text { vertical-alignment: center; text: St.delta-text; font-size: 14px; color: Theme.ink-mid; }
+                    VerticalLayout {
+                        alignment: start;
+                        Text { height: 28px; vertical-alignment: center; text: St.delta; font-family: Theme.pixel; font-size: 18px; color: St.delta-up ? Theme.cool : Theme.sun; }
+                    }
+                    Text { min-height: 28px; horizontal-stretch: 1; vertical-alignment: center; text: St.delta-text; font-size: 14px; color: Theme.ink-mid; wrap: word-wrap; }
                 }
                 Rectangle { height: 20px; }
                 if Theme.sm: HorizontalLayout {
                     spacing: 24px;
                     for r in St.readings: Figure { width: (parent.width - 3 * 24px) / 4; value: r.value; label: r.label; }
                 }
+                // grid-cols-2: both rows share the same two columns
                 if !Theme.sm: VerticalLayout {
                     spacing: 16px;
                     HorizontalLayout {
                         spacing: 24px;
-                        Figure { horizontal-stretch: 1; value: St.readings[0].value; label: St.readings[0].label; }
-                        Figure { horizontal-stretch: 1; value: St.readings[1].value; label: St.readings[1].label; }
+                        Figure { width: (parent.width - 24px) / 2; value: St.readings[0].value; label: St.readings[0].label; }
+                        Figure { width: (parent.width - 24px) / 2; value: St.readings[1].value; label: St.readings[1].label; }
                     }
                     HorizontalLayout {
                         spacing: 24px;
-                        Figure { horizontal-stretch: 1; value: St.readings[2].value; label: St.readings[2].label; }
-                        Figure { horizontal-stretch: 1; value: St.readings[3].value; label: St.readings[3].label; }
+                        Figure { width: (parent.width - 24px) / 2; value: St.readings[2].value; label: St.readings[2].label; }
+                        Figure { width: (parent.width - 24px) / 2; value: St.readings[3].value; label: St.readings[3].label; }
                     }
                 }
                 if St.estimated != "": VerticalLayout {
