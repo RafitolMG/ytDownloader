@@ -155,6 +155,31 @@ test.describe('signing up', () => {
     await expect(link).toHaveAttribute('target', '_blank')
   })
 
+  test('a server updated while the app is open offers the in-app sign-up next time', async ({ page }) => {
+    await page.route('**/api/auth/config', (route) =>
+      route.fulfill({
+        contentType: 'application/json',
+        body: JSON.stringify({ homeauth_base_url: 'http://homeauth.e2e.test', register_url: 'http://homeauth.e2e.test/register' }),
+      }),
+    )
+    await page.goto('/login')
+    const link = page.getByRole('link', { name: /^Create an account/ })
+    await expect(link).toHaveAttribute('target', '_blank')
+
+    // The server is updated; the app, still open, leaves the login and comes
+    // back to it without reloading.
+    await page.unroute('**/api/auth/config')
+    await page.evaluate(() => {
+      window.history.pushState({}, '', '/register')
+      window.dispatchEvent(new PopStateEvent('popstate'))
+    })
+    await expect(page).toHaveURL(/\/register$/)
+    await page.goBack()
+    await expect(page).toHaveURL(/\/login$/)
+    await expect(link).toHaveAttribute('href', '/register')
+    await expect(link).not.toHaveAttribute('target', '_blank')
+  })
+
   test('a new account lands signed in where it was going, with an empty library', async ({ page }) => {
     await page.goto('/stats')
     await expect(page).toHaveURL(/\/login$/)
