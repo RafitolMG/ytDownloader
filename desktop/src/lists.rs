@@ -110,11 +110,12 @@ impl App {
         }
     }
 
-    /// Register rows; returns the model the page shows.
+    /// Register rows (their first previews get warmed); returns the model the page shows.
     pub fn set_rows(&self, name: &str, tracks: Vec<Track>, mut items: Vec<TrackItem>, label: String, from: Option<Route>) -> ModelRc<TrackItem> {
         for (i, it) in items.iter_mut().enumerate() {
             it.pos = i as i32;
         }
+        self.warm_list(name, &tracks, items.len());
         let model = Rc::new(VecModel::from(items));
         self.lists.borrow_mut().insert(
             name.to_string(),
@@ -128,6 +129,7 @@ impl App {
         for (i, it) in items.iter_mut().enumerate() {
             it.pos = i as i32;
         }
+        self.warm_list(name, &tracks, items.len());
         let model = Rc::new(VecModel::from(items[..items.len().min(WINDOW)].to_vec()));
         self.lists.borrow_mut().insert(
             name.to_string(),
@@ -164,6 +166,7 @@ impl App {
     /// Register cards; `tracks` holds the songs `Target::Track` points at.
     pub fn set_cards(&self, name: &str, tracks: Vec<Track>, cards: Vec<(CardItem, Target)>, label: String, from: Option<Route>) -> ModelRc<CardItem> {
         let (items, targets): (Vec<_>, Vec<_>) = cards.into_iter().unzip();
+        self.warm_list(name, &tracks, items.len());
         let model = Rc::new(VecModel::from(items));
         self.lists.borrow_mut().insert(
             name.to_string(),

@@ -315,6 +315,12 @@ impl App {
                     }
                 });
             }
+            // hover:X,Y, the pointer to logical X,Y
+            "hover" => {
+                let (x, y) = arg.split_once(',').unwrap_or(("0", "0"));
+                let at = slint::LogicalPosition::new(x.parse().unwrap_or(0.0), y.parse().unwrap_or(0.0));
+                self.ui().window().dispatch_event(slint::platform::WindowEvent::PointerMoved { position: at });
+            }
             // click:X,Y, a left click at logical X,Y (opens popups no step reaches)
             "click" => {
                 let (x, y) = arg.split_once(',').unwrap_or(("0", "0"));
@@ -980,6 +986,7 @@ impl App {
 
     pub fn player_changed(self: &Rc<Self>) {
         self.sync_player();
+        self.warm_upcoming();
         self.coll_sync_playing();
         self.search_sync_playing();
         let ui = self.ui();

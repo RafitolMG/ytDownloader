@@ -89,9 +89,15 @@ export component MediaCard inherits Rectangle {
         x: -8px; y: -8px; width: parent.width + 16px; height: parent.height + 16px;
         mouse-cursor: pointer;
         clicked => { Cards.open(root.list, root.index); }
+        changed has-hover => {
+            if root.card.kind == "remote" || root.card.kind == "mix" { Cards.hover(root.list, root.index, self.has-hover); }
+        }
         pointer-event(e) => {
             if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
                 Cards.menu(root.list, root.index, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left && root.card.kind == "remote" {
+                Cards.press(root.list, root.index);
             }
         }
         Rectangle {

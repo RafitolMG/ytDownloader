@@ -504,6 +504,7 @@ impl App {
                 }
             })
             .collect();
+        self.warm_list("search.videos", &tracks, tracks.len());
         self.search.borrow_mut().video_tracks = tracks;
         g.set_videos(ModelRc::new(VecModel::from(items)));
         self.search_sync_playing();
