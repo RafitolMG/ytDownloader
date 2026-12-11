@@ -69,9 +69,15 @@ export component TrackRow inherits Rectangle {
         clicked => {
             if root.current { Player.toggle(); } else { Act.play(root.list, root.index); }
         }
+        changed has-hover => {
+            if root.item.remote { Act.hover(root.list, root.index, self.has-hover); }
+        }
         pointer-event(e) => {
             if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
                 Act.menu(root.list, root.index, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left && root.item.remote && !root.current {
+                Act.press(root.list, root.index);
             }
         }
     HorizontalLayout {

@@ -869,19 +869,17 @@ def is_audio_quality(format_code: str) -> bool:
     return format_code in _AUDIO_QUALITIES
 
 
-def get_audio_stream_url(url, prefer=None):
+def get_audio_formats(url):
     """
-    Resolve a direct, ready-to-stream audio URL for a video without downloading.
+    Resolve every audio-only format of a video without downloading, lowest
+    bitrate first: { 'formats': [{url, ext, abr, acodec}, ...], 'url', 'ext',
+    'duration' } (the top-level url/ext are yt-dlp's own pick, a fallback for
+    when no audio-only format has a URL).
 
-    `prefer="m4a"` keeps to AAC when the video has it (it nearly always does),
-    for players that can't decode Opus — the desktop app.
-
-    Returns { 'url': <googlevideo direct url>, 'ext': <container>, 'duration': int|None }.
-    Used to *preview* a track that isn't in the library yet — the backend proxies
-    these bytes (YouTube URLs are IP-locked, so the browser can't fetch them).
-
-    Picks the best audio-only progressive format; falls back to whatever yt-dlp
-    resolves as the top-level URL.
+    Used to *preview* a track that isn't in the library yet. The backend keeps
+    the whole list so one resolution serves every client (the desktop app wants
+    AAC) and a format YouTube refuses can be swapped for the next one without
+    resolving again.
     """
     ydl_opts = {
         'quiet': True,
@@ -893,26 +891,48 @@ def get_audio_stream_url(url, prefer=None):
     with yt_dlp.YoutubeDL(ydl_opts) as ydl:
         info = ydl.extract_info(url, download=False)
 
-    formats = info.get('formats') or []
     audio = [
-        f for f in formats
+        {
+            'url': f['url'],
+            'ext': f.get('ext'),
+            'abr': f.get('abr') or f.get('tbr') or 0,
+            'acodec': str(f.get('acodec') or ''),
+        }
+        for f in info.get('formats') or []
         if f.get('url')
         and f.get('acodec') not in (None, 'none')
         and f.get('vcodec') in (None, 'none')
     ]
+    audio.sort(key=lambda f: f['abr'])
+    return {'formats': audio, 'url': info.get('url'), 'ext': info.get('ext'), 'duration': info.get('duration')}
+
+
+def pick_audio_format(formats, prefer=None, skip=()):
+    """
+    The format to preview from `get_audio_formats`' list, ignoring the URLs in
+    `skip` (ones YouTube already refused).
+
+    `prefer="m4a"` keeps to AAC when the video has it (it nearly always does),
+    for players that can't decode Opus — the desktop app. For a *preview* the
+    top bitrate isn't needed: take the lowest format at or above ~96kbps (the
+    user downloads for full quality), or the best one when all are below that.
+    """
+    audio = [f for f in formats if f['url'] not in skip]
     if prefer == 'm4a':
-        aac = [f for f in audio if f.get('ext') == 'm4a' or str(f.get('acodec') or '').startswith('mp4a')]
+        aac = [f for f in audio if f.get('ext') == 'm4a' or f.get('acodec', '').startswith('mp4a')]
         if aac:
             audio = aac
-    audio.sort(key=lambda f: (f.get('abr') or f.get('tbr') or 0))
-    # For a *preview* we don't need the top bitrate — pick the lowest format at
-    # or above ~96kbps to save bandwidth (the user downloads for full quality);
-    # fall back to the best available when everything is below that floor.
-    best = next(
-        (f for f in audio if (f.get('abr') or f.get('tbr') or 0) >= 96),
-        audio[-1] if audio else None,
-    )
+    return next((f for f in audio if f['abr'] >= 96), audio[-1] if audio else None)
 
+
+def get_audio_stream_url(url, prefer=None):
+    """
+    Resolve one direct, ready-to-stream audio URL for a video:
+    { 'url': <googlevideo direct url>, 'ext': <container>, 'duration': int|None }.
+    Falls back to whatever yt-dlp resolves as the top-level URL.
+    """
+    info = get_audio_formats(url)
+    best = pick_audio_format(info['formats'], prefer)
     direct = best['url'] if best else info.get('url')
     ext = (best or {}).get('ext') or info.get('ext') or 'webm'
     return {'url': direct, 'ext': ext, 'duration': info.get('duration')}

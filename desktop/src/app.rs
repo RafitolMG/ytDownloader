@@ -184,6 +184,7 @@ impl App {
         app.wire_covers(ui);
         app.wire_window(ui);
         app.wire_actions(ui);
+        app.wire_warm(ui);
         app.wire_menu(ui);
         app.wire_coll(ui);
         app.wire_playlist(ui);

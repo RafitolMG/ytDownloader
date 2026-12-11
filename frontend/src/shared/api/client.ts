@@ -393,6 +393,14 @@ export const api = {
   /** Proxy-stream URL for previewing a not-yet-downloaded track. */
   previewUrl: (videoId: string) => mediaUrl(`/api/preview/${encodeURIComponent(videoId)}`),
 
+  /** Have the server resolve these previews in the background, most wanted
+   *  first (at most 20), so a later play starts without the wait. */
+  warmPreviews: (ids: string[]) =>
+    json<{ queued: number }>('/api/preview/warm', {
+      method: 'POST',
+      body: JSON.stringify({ ids }),
+    }),
+
   /** Square album cover (YT Music) for the now-playing screen + notification —
    *  the stored thumbnail is a 16:9 video frame. Cached per session. */
   trackCover: async (videoId: string): Promise<{ cover_url: string | null }> => {

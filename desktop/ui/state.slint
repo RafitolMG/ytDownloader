@@ -175,6 +175,10 @@ export global Act {
     callback like(string, int);
     callback download(string, int);
     callback menu(string, int, /* x */ length, /* y */ length);
+    // The pointer on a YouTube Music row (or off it) and a press on one: the
+    // app has the server resolve its preview ahead.
+    callback hover(string, int, /* on */ bool);
+    callback press(string, int);
 }
 
 // A cover-first card for shelves and grids.
@@ -206,6 +210,9 @@ export global Cards {
     callback play(string, int);
     callback download(string, int);
     callback menu(string, int, length, length);
+    // as on Act, for song and mix cards
+    callback hover(string, int, bool);
+    callback press(string, int);
 }
 
 export struct QueueRow {

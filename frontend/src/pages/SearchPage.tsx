@@ -9,6 +9,7 @@ import { exploreQuery } from '@/features/catalog/queries'
 import { ExploreBrowse } from '@/features/explore/ExploreSections'
 import { usePlayerActions } from '@/features/player/AudioPlayerProvider'
 import { usePreviewPlayback, useTrackPlayback } from '@/features/player/nowPlayingStore'
+import { usePreviewWarm } from '@/features/player/previewWarm'
 import { toPreviewItem } from '@/features/catalog/lib'
 import { useExternalDownload } from '@/features/catalog/useExternalDownload'
 import { ArtistCard } from '@/features/tracks/cards'
@@ -592,8 +593,10 @@ function VideoRow({ v, onOptions }: { v: SearchResultItem; onOptions: () => void
   }
   const dl = useExternalDownload(item)
   const { isCurrent, isPlaying } = usePreviewPlayback(v.id)
+  const rowRef = useRef<HTMLLIElement>(null)
+  usePreviewWarm(rowRef, v.id)
   return (
-    <li className={`track-row !items-start !py-2 ${isCurrent ? 'is-current' : ''}`}>
+    <li ref={rowRef} className={`track-row !items-start !py-2 ${isCurrent ? 'is-current' : ''}`}>
       <button
         type="button"
         className="track-main focus-vis !items-start"
