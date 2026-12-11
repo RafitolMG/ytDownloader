@@ -93,6 +93,12 @@ impl App {
     /// `own` false adds it to the shared catalog without making it yours
     /// (a mix or a radio's songs).
     pub fn download_track(self: &Rc<Self>, t: &Track, own: bool) {
+        self.download_into(t, own, None);
+    }
+
+    /// Like `download_track`, and the job also puts the song in one of your
+    /// playlists once it's in the library.
+    pub fn download_into(self: &Rc<Self>, t: &Track, own: bool, playlist: Option<String>) {
         if matches!(self.download_state(&t.video_id), 1 | 2) {
             return;
         }
@@ -102,7 +108,11 @@ impl App {
         let api = self.api();
         self.fetch(
             async move {
-                let r = api.call(reqwest::Method::POST, "/api/download", Some(json!({ "url": url, "format_code": "mp3-320", "as_file": false, "own": own }))).await?;
+                let mut body = json!({ "url": url, "format_code": "mp3-320", "as_file": false, "own": own });
+                if let Some(id) = playlist {
+                    body["playlist_id"] = json!(id);
+                }
+                let r = api.call(reqwest::Method::POST, "/api/download", Some(body)).await?;
                 Ok(r.get("job_id").and_then(|v| v.as_str()).unwrap_or("").to_string())
             },
             move |app, r| match r {

@@ -1,11 +1,16 @@
 //! A playlist's own actions: its ⋯ menu, edit (name, description,
-//! visibility, cover), new playlist, delete, reorder, export.
+//! visibility, cover), new playlist, delete, reorder, export, and the songs
+//! recommended to add to it.
 
 use crate::app::{App, Route};
+use crate::model::{Items, Track};
 use crate::*;
 use serde_json::json;
-use slint::{ComponentHandle, SharedString};
+use slint::{ComponentHandle, Model, SharedString};
 use std::rc::Rc;
+
+/// The rows of a playlist's recommendations.
+pub const RECS: &str = "coll-recs";
 
 #[derive(Default)]
 pub struct EditState {
@@ -91,6 +96,140 @@ impl App {
         c.on_done_reorder(move || {
             if let Some(app) = weak.upgrade() {
                 app.ui().global::<Coll>().set_reordering(false);
+            }
+        });
+        let weak = Rc::downgrade(self);
+        c.on_recs_reroll(move || {
+            if let Some(app) = weak.upgrade() {
+                app.load_recs(true);
+            }
+        });
+        let weak = Rc::downgrade(self);
+        c.on_recs_add(move |i| {
+            if let Some(app) = weak.upgrade() {
+                app.recs_add(i as usize);
+            }
+        });
+    }
+
+    /// Songs like the ones in your playlist, to add to it; `next` asks for
+    /// another batch. The rows on screen stay until the new ones land.
+    pub fn load_recs(self: &Rc<Self>, next: bool) {
+        let (id, page, gen, roll, empty) = {
+            let mut c = self.coll.borrow_mut();
+            let c = &mut *c;
+            let Some(p) = c.playlist.as_ref().filter(|p| p.is_owner && !c.tracks.is_empty()) else { return };
+            let id = p.id.clone();
+            if next {
+                c.recs_roll += 1;
+            }
+            c.recs_gen += 1;
+            (id, c.gen, c.recs_gen, c.recs_roll, c.recs.is_empty())
+        };
+        let ui = self.ui();
+        let g = ui.global::<Coll>();
+        if empty {
+            g.set_recs_loading(true);
+        } else {
+            g.set_recs_busy(true);
+        }
+        let api = self.api();
+        let path = format!("/api/playlists/{}/recommendations?limit=10&refresh={roll}", api::enc(&id));
+        self.fetch(async move { api.get::<Items<Track>>(&path).await }, move |app, r| {
+            if !app.coll_current(page) || app.coll.borrow().recs_gen != gen {
+                return;
+            }
+            let ui = app.ui();
+            let g = ui.global::<Coll>();
+            g.set_recs_loading(false);
+            g.set_recs_busy(false);
+            match r {
+                Ok(r) => {
+                    app.coll.borrow_mut().recs = r.items;
+                    app.recs_trim(false);
+                }
+                // the first batch failing just leaves the section out
+                Err(e) if next || e.status == 401 => app.api_error(&e),
+                Err(_) => {}
+            }
+        });
+    }
+
+    /// Drop the recommendations already in the playlist and draw the rest;
+    /// with `refill`, ask for more once none are left.
+    pub fn recs_trim(self: &Rc<Self>, refill: bool) {
+        let (recs, adding, label) = {
+            let mut c = self.coll.borrow_mut();
+            let have: std::collections::HashSet<String> = c.tracks.iter().map(|t| t.video_id.clone()).collect();
+            c.recs.retain(|t| !have.contains(&t.video_id));
+            (c.recs.clone(), c.recs_adding.clone(), c.label.clone())
+        };
+        let mut items = self.coll_items(&recs, false);
+        for (it, t) in items.iter_mut().zip(&recs) {
+            if adding.contains(&t.video_id) {
+                it.dl = 1;
+            }
+        }
+        let empty = recs.is_empty();
+        let model = self.set_rows(RECS, recs, items, label, None);
+        let ui = self.ui();
+        let g = ui.global::<Coll>();
+        g.set_recs_list(RECS.into());
+        g.set_recs(model);
+        if refill && empty && !g.get_recs_loading() && !g.get_recs_busy() {
+            self.load_recs(true);
+        }
+    }
+
+    /// A catalog recommendation's key while it goes in.
+    fn recs_mark(&self, video_id: &str, dl: i32) {
+        let rows = self.lists.borrow().get(RECS).and_then(|l| l.rows.clone());
+        let Some(rows) = rows else { return };
+        for i in 0..rows.row_count() {
+            let Some(mut r) = rows.row_data(i) else { continue };
+            if r.id == video_id {
+                r.dl = dl;
+                rows.set_row_data(i, r);
+            }
+        }
+    }
+
+    /// The add key on a recommendation: a catalog song goes in now, one from
+    /// YouTube Music downloads into your library and the job adds it.
+    fn recs_add(self: &Rc<Self>, i: usize) {
+        let Some(t) = self.lists.borrow().get(RECS).and_then(|l| l.tracks.get(i).cloned()) else { return };
+        let Some((id, name)) = self.coll.borrow().playlist.as_ref().map(|p| (p.id.clone(), p.name.clone())) else { return };
+        if !t.playable() {
+            self.download_into(&t, false, Some(id));
+            return;
+        }
+        if !self.coll.borrow_mut().recs_adding.insert(t.video_id.clone()) {
+            return;
+        }
+        self.recs_mark(&t.video_id, 1);
+        let api = self.api();
+        let path = format!("/api/playlists/{}/tracks", api::enc(&id));
+        let key = json!({ "video_id": t.video_id, "codec": t.codec, "bitrate": t.bitrate });
+        self.fetch(async move { api.call(reqwest::Method::POST, &path, Some(key)).await }, move |app, r| {
+            app.coll.borrow_mut().recs_adding.remove(&t.video_id);
+            let here = app.playlist_shown(&id);
+            match r {
+                Ok(_) => {
+                    app.toast(&app.tp("track.addedTo", &[("name", &name)]));
+                    if here {
+                        app.coll.borrow_mut().recs.retain(|x| x.video_id != t.video_id);
+                        app.recs_trim(true);
+                        app.playlist_refresh(&id);
+                    }
+                    app.refresh_lists();
+                    app.refresh_library();
+                }
+                Err(e) => {
+                    if here {
+                        app.recs_mark(&t.video_id, 0);
+                    }
+                    app.api_error(&e);
+                }
             }
         });
     }

@@ -2,7 +2,7 @@ import { Theme } from "../theme.slint";
 import { T } from "../i18n.slint";
 import { Icons } from "../icons.slint";
 import { Player, Act, TrackItem } from "../state.slint";
-import { Icon, Spinner } from "base.slint";
+import { Icon, Spinner, Button, Variant } from "base.slint";
 import { Cover } from "cover.slint";
 
 // The equalizer that marks the playing row (NowPlayingTick). It steps with
@@ -55,6 +55,10 @@ export component TrackRow inherits Rectangle {
     // Number shown in the lead column; 0 hides the column.
     in property <int> number;
     in property <bool> show-duration: true;
+    // an "add" key instead of the ♥ and the download one (a song recommended
+    // for a playlist); `item.dl` drives it for any row: 1 busy, 2 done
+    in property <bool> adds;
+    callback add();
     property <bool> current: item.key != "" && item.key == Player.key;
     property <bool> hovered: touch.has-hover;
     height: 60px;
@@ -130,20 +134,31 @@ export component TrackRow inherits Rectangle {
             text: root.item.trail; font-family: Theme.pixel; font-size: 18px; color: Theme.ink-mid;
             vertical-alignment: center;
         }
-        if !root.item.remote: like := RowKey {
+        if !root.item.remote && !root.adds: like := RowKey {
             icon: root.item.liked ? Icons.heart-filled : Icons.heart;
             tint: root.item.liked ? Theme.hot : self.hovered ? Theme.ink-hi : Theme.ink-lo;
             opacity: root.item.liked || root.hovered ? 1 : 0;
             y: (parent.height - self.height) / 2;
             clicked => { Act.like(root.list, root.index); }
         }
-        if root.item.remote: dlk := RowKey {
+        if root.item.remote && !root.adds: dlk := RowKey {
             y: (parent.height - self.height) / 2;
             icon: root.item.dl == 2 ? Icons.check : root.item.dl == 1 ? @image-url("") : Icons.cloud-download;
             tint: Theme.cool;
             clicked => { if root.item.dl == 0 || root.item.dl == 3 { Act.download(root.list, root.index); } }
             if root.item.dl == 1 && root.item.pct == 0: Spinner { size: 18px; tint: Theme.cool; }
             if root.item.dl == 1 && root.item.pct > 0: Text { text: root.item.pct; font-family: Theme.pixel; font-size: 15px; color: Theme.cool; }
+        }
+        if root.adds: Button {
+            y: (parent.height - self.height) / 2;
+            size: "sm";
+            variant: root.item.dl == 2 ? Variant.cool : Variant.secondary;
+            icon: root.item.dl == 2 ? Icons.check : Icons.plus;
+            text: Theme.sm ? T.tr("playlist.add") : "";
+            busy: root.item.dl == 1;
+            accessible-role: button;
+            accessible-label: T.p("playlist.addRecommended", "title", root.item.title);
+            clicked => { if root.item.dl == 0 || root.item.dl == 3 { root.add(); } }
         }
         // like the web, only from md up: narrower, the title needs it more
         if root.show-duration && root.item.duration != "" && Theme.md: Text {

@@ -606,6 +606,7 @@ impl App {
     pub fn reload_page(self: &Rc<Self>) {
         let route = self.current();
         match route.page.as_str() {
+            "playlist" if self.playlist_shown(&route.arg) => self.playlist_refresh(&route.arg),
             "liked" | "playlist" | "album" | "artist" | "mix" | "library" => self.load_page(&route),
             "home" => self.load_home(false, false),
             _ => {}

@@ -334,6 +334,9 @@ impl App {
             "impstart" => self.ui().global::<Imp>().invoke_start(),
             "impytm" => self.ui().global::<Imp>().invoke_ytm_import(arg.parse::<i32>().unwrap_or(0)),
             "dlcancel" => self.ui().global::<Dls>().invoke_cancel(arg.parse::<i32>().unwrap_or(0)),
+            // recadd:N adds a playlist's Nth recommendation; recroll asks for others
+            "recadd" => self.ui().global::<Coll>().invoke_recs_add(arg.parse::<i32>().unwrap_or(0)),
+            "recroll" => self.ui().global::<Coll>().invoke_recs_reroll(),
             // type:text into the focused field; key:tab|enter presses that key
             "type" | "key" => {
                 use slint::platform::{Key, WindowEvent};
