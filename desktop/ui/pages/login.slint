@@ -1,16 +1,23 @@
 import { Theme } from "../theme.slint";
 import { T } from "../i18n.slint";
 import { Icons } from "../icons.slint";
-import { Session, Nav } from "../state.slint";
+import { Session, Nav, Signup } from "../state.slint";
 import { Logo, Button, Variant, Icon, Chip } from "../widgets/base.slint";
 import { ScrollBar } from "../widgets/page.slint";
 
 // A field dressed like the search bar: the prompt, then what you type.
-component LoginField inherits VerticalLayout {
+export component LoginField inherits VerticalLayout {
     in property <string> label;
     in property <bool> password;
+    // only digits get in (the sign-up's access code)
+    in property <bool> digits;
+    // a line under the box, red while `invalid`
+    in property <string> hint;
+    in property <bool> invalid;
     in-out property <string> text <=> input.text;
+    out property <bool> focused: input.has-focus;
     callback accepted();
+    callback edited();
     public function grab() { input.focus(); }
     spacing: 6px;
     Text { text: root.label; font-size: 14px; font-weight: 600; color: Theme.ink-mid; }
@@ -19,14 +26,14 @@ component LoginField inherits VerticalLayout {
         border-radius: 2px;
         background: #241240f5;
         border-width: 1px;
-        border-color: input.has-focus ? Theme.cool : Theme.border;
+        border-color: root.invalid ? Theme.crit : input.has-focus ? Theme.cool : Theme.border;
         drop-shadow-blur: 24px;
         drop-shadow-offset-y: 8px;
         drop-shadow-color: #00000059;
         Rectangle {
             visible: input.has-focus;
             x: -3px; y: -3px; width: parent.width + 6px; height: parent.height + 6px;
-            border-radius: 4px; border-width: 3px; border-color: #00f0ff24;
+            border-radius: 4px; border-width: 3px; border-color: root.invalid ? Theme.crit.with-alpha(0.2) : #00f0ff24;
         }
         HorizontalLayout {
             padding-left: 16px; padding-right: 16px; spacing: 12px;
@@ -37,24 +44,28 @@ component LoginField inherits VerticalLayout {
                 font-size: 24px;
                 color: Theme.ink-hi;
                 vertical-alignment: center;
-                input-type: root.password ? InputType.password : InputType.text;
+                input-type: root.password ? InputType.password : root.digits ? InputType.number : InputType.text;
                 selection-background-color: Theme.hot;
                 selection-foreground-color: Theme.page;
                 single-line: true;
                 accepted => { root.accepted(); }
+                edited => { root.edited(); }
             }
         }
+    }
+    if root.hint != "": Text {
+        text: root.hint;
+        font-size: 12px;
+        color: root.invalid ? Theme.crit : Theme.ink-lo;
+        wrap: word-wrap;
     }
 }
 
 // `.login-screen`: at least as tall as the window with the form centred in
-// it, and scrolling once the window is shorter than the form.
-export component LoginPage inherits Rectangle {
-    property <bool> ready: user.text != "" && pass.text != "";
-    function submit() {
-        if ready && !Session.busy { Session.login(user.text, pass.text); }
-    }
-    init => { user.grab(); }
+// it, and scrolling once the window is shorter than the form. The login and
+// the sign-up put their fields between the logo and the language switch.
+export component AuthScreen inherits Rectangle {
+    in property <length> logo-gap: 48px;
     property <length> debug-scroll: Nav.debug-scroll;
     changed debug-scroll => { flick.content-y = -min(self.debug-scroll, max(0px, flick.content-height - flick.height)); }
     flick := Flickable {
@@ -70,55 +81,8 @@ export component LoginPage inherits Rectangle {
                 VerticalLayout {
                     width: min(384px, root.width - 40px);
                     spacing: 0px;
-                    HorizontalLayout { alignment: center; padding-bottom: 48px; Logo { hero: true; } }
-                    user := LoginField {
-                        label: T.tr("login.user");
-                        accepted => { pass.grab(); }
-                    }
-                    Rectangle { height: 20px; }
-                    pass := LoginField {
-                        label: T.tr("login.password");
-                        password: true;
-                        accepted => { root.submit(); }
-                    }
-                    Rectangle { height: 20px; }
-                    if Session.error != "": VerticalLayout {
-                        padding-bottom: 16px;
-                        Rectangle {
-                            border-radius: 4px;
-                            border-width: 1px;
-                            border-color: Theme.crit.with-alpha(0.4);
-                            background: Theme.crit.with-alpha(0.1);
-                            HorizontalLayout {
-                                padding: 10px; padding-left: 12px; padding-right: 12px; spacing: 12px;
-                                Icon { source: Icons.alert-triangle; tint: Theme.crit; size: 20px; }
-                                Text { text: Session.error; color: Theme.ink-hi; font-size: 14px; wrap: word-wrap; vertical-alignment: center; horizontal-stretch: 1; }
-                            }
-                        }
-                    }
-                    Rectangle { height: 8px; }
-                    Button {
-                        text: Session.busy ? T.tr("login.submitting") : T.tr("login.submit");
-                        icon: Icons.log-in;
-                        variant: Variant.primary;
-                        size: "lg";
-                        busy: Session.busy;
-                        enabled: root.ready;
-                        clicked => { root.submit(); }
-                    }
-                    if Session.register-url != "": HorizontalLayout {
-                        alignment: center;
-                        padding-top: 20px;
-                        reg := TouchArea {
-                            mouse-cursor: pointer;
-                            clicked => { Session.open-url(Session.register-url); }
-                            HorizontalLayout {
-                                spacing: 4px;
-                                Text { text: T.tr("login.register"); color: Theme.cool; font-size: 14px; font-weight: 600; }
-                                Icon { source: Icons.arrow-up-right; tint: Theme.cool; size: 13px; y: 3px; }
-                            }
-                        }
-                    }
+                    HorizontalLayout { alignment: center; padding-bottom: root.logo-gap; Logo { hero: true; } }
+                    @children
                     HorizontalLayout {
                         alignment: center;
                         padding-top: 40px;
@@ -136,5 +100,83 @@ export component LoginPage inherits Rectangle {
         content-y <=> flick.content-y;
         content-height: flick.content-height;
         visible-height: flick.height;
+    }
+}
+
+// What went wrong, over the button.
+export component AuthError inherits VerticalLayout {
+    in property <string> text;
+    padding-bottom: 16px;
+    Rectangle {
+        border-radius: 4px;
+        border-width: 1px;
+        border-color: Theme.crit.with-alpha(0.4);
+        background: Theme.crit.with-alpha(0.1);
+        HorizontalLayout {
+            padding: 10px; padding-left: 12px; padding-right: 12px; spacing: 12px;
+            Icon { source: Icons.alert-triangle; tint: Theme.crit; size: 20px; }
+            Text { text: root.text; color: Theme.ink-hi; font-size: 14px; wrap: word-wrap; vertical-alignment: center; horizontal-stretch: 1; }
+        }
+    }
+}
+
+// The link under the button, to the other form (or out to the browser).
+export component AuthLink inherits HorizontalLayout {
+    in property <string> text;
+    in property <bool> external;
+    in property <bool> enabled: true;
+    callback clicked();
+    alignment: center;
+    padding-top: 20px;
+    TouchArea {
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { if root.enabled { root.clicked(); } }
+        HorizontalLayout {
+            spacing: 4px;
+            Text { text: root.text; color: Theme.cool; font-size: 14px; font-weight: 600; opacity: root.enabled ? 1 : 0.5; }
+            if root.external: Icon { source: Icons.arrow-up-right; tint: Theme.cool; size: 13px; y: 3px; }
+        }
+    }
+}
+
+export component LoginPage inherits Rectangle {
+    property <bool> ready: user.text != "" && pass.text != "";
+    function submit() {
+        if ready && !Session.busy { Session.login(user.text, pass.text); }
+    }
+    init => { user.grab(); }
+    AuthScreen {
+        user := LoginField {
+            label: T.tr("login.user");
+            accepted => { pass.grab(); }
+        }
+        Rectangle { height: 20px; }
+        pass := LoginField {
+            label: T.tr("login.password");
+            password: true;
+            accepted => { root.submit(); }
+        }
+        Rectangle { height: 20px; }
+        if Session.error != "": AuthError { text: Session.error; }
+        Rectangle { height: 8px; }
+        Button {
+            text: Session.busy ? T.tr("login.submitting") : T.tr("login.submit");
+            icon: Icons.log-in;
+            variant: Variant.primary;
+            size: "lg";
+            busy: Session.busy;
+            enabled: root.ready;
+            clicked => { root.submit(); }
+        }
+        // In the app when the server can create accounts; old servers only
+        // have HomeAuth's page.
+        if Signup.enabled || Session.register-url != "": AuthLink {
+            text: T.tr("login.register");
+            external: !Signup.enabled;
+            enabled: !Session.busy;
+            clicked => {
+                if Signup.enabled { Signup.show(true); } else { Session.open-url(Session.register-url); }
+            }
+        }
     }
 }

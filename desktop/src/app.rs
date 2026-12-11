@@ -178,6 +178,7 @@ impl App {
         ui.global::<T>().set_lang(lang.into());
         app.wire_i18n(ui);
         app.wire_session(ui);
+        app.wire_register(ui);
         app.wire_nav(ui);
         app.wire_toasts(ui);
         app.wire_covers(ui);
@@ -321,7 +322,7 @@ impl App {
         });
     }
 
-    fn signed_in(self: &Rc<Self>, me: model::WhoAmI) {
+    pub fn signed_in(self: &Rc<Self>, me: model::WhoAmI) {
         let ui = self.ui();
         let g = ui.global::<Session>();
         g.set_initial(me.username.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default().into());
@@ -331,6 +332,7 @@ impl App {
         g.set_signed_in(true);
         g.set_busy(false);
         g.set_error(SharedString::default());
+        self.signup_show(false);
         let session = self.api().session();
         if session.is_some() {
             let mut s = self.settings.borrow_mut();
@@ -397,6 +399,7 @@ impl App {
             if let Ok(Ok(cfg)) = rt().spawn(async move { api.auth_config().await }).await {
                 if let Some(u) = w.upgrade() {
                     u.global::<Session>().set_register_url(cfg.register_url.unwrap_or_default().into());
+                    u.global::<Signup>().set_enabled(cfg.register);
                 }
             }
         });

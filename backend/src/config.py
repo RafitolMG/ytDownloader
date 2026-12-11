@@ -173,6 +173,9 @@ RATELIMIT_WINDOW_SEC: int = int(_env("YTDL_RATELIMIT_WINDOW_SEC", "60"))
 LOGIN_RATELIMIT_MAX: int = int(_env("YTDL_LOGIN_RATELIMIT_MAX", "10"))
 LOGIN_RATELIMIT_GLOBAL_MAX: int = int(_env("YTDL_LOGIN_RATELIMIT_GLOBAL_MAX", "60"))
 LOGIN_RATELIMIT_WINDOW_SEC: int = int(_env("YTDL_LOGIN_RATELIMIT_WINDOW_SEC", "300"))
+# Sign-ups through the app, for everyone at once (see auth_routes.register).
+REGISTER_RATELIMIT_MAX: int = int(_env("YTDL_REGISTER_RATELIMIT_MAX", "10"))
+REGISTER_RATELIMIT_WINDOW_SEC: int = int(_env("YTDL_REGISTER_RATELIMIT_WINDOW_SEC", "300"))
 LOGIN_FAIL_DELAY_SEC: float = float(_env("YTDL_LOGIN_FAIL_DELAY_SEC", "0.5"))
 
 # Dedicated bounded threadpool for yt-dlp-bound request handlers. Keeps slow
