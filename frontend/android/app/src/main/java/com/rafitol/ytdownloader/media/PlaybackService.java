@@ -7,6 +7,7 @@ import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -49,13 +50,14 @@ import java.util.UUID;
 
 /**
  * The app's media session, exposed as a MediaBrowserService so Android Auto
- * lists the app, browses its playlists and shows the full player.
+ * lists the app, browses and searches its music and shows the full player.
  *
  * Playback itself stays in the WebView: commands go to JS through
- * MediaSessionPlugin, and so do browse requests, which JS answers with the same
- * data the app shows. When the WebView isn't running (Android Auto woke the
- * process), browsing answers with the last results, and playing asks the user
- * to open the app on the phone: Android doesn't let a service start it.
+ * MediaSessionPlugin, and so do browse and search requests, which JS answers
+ * with the same data the app shows. When the WebView isn't running (Android
+ * Auto woke the process), browsing answers with the last results, and playing
+ * asks the user to open the app on the phone: Android doesn't let a service
+ * start it.
  *
  * While something is loaded the service runs in the foreground: that is what
  * keeps the WebView's audio alive with the screen off.
@@ -68,6 +70,7 @@ public class PlaybackService extends MediaBrowserServiceCompat {
     private static final String CHANNEL_ID = "playback";
     private static final int NOTIFICATION_ID = 1;
     private static final long BROWSE_TIMEOUT_MS = 12_000;
+    private static final long SEARCH_TIMEOUT_MS = 10_000;
     private static final long IDLE_FOREGROUND_MS = 20_000;
     /** How long a WebView started from the background gets to come up. */
     private static final long LAUNCH_TIMEOUT_MS = 20_000;
@@ -112,10 +115,11 @@ public class PlaybackService extends MediaBrowserServiceCompat {
     private final Set<String> staleParents = new HashSet<>();
 
     private static final class BrowseRequest {
-        final String parentId;
+        /** Null for a search. */
+        @Nullable final String parentId;
         final Result<List<MediaItem>> result;
 
-        BrowseRequest(String parentId, Result<List<MediaItem>> result) {
+        BrowseRequest(@Nullable String parentId, Result<List<MediaItem>> result) {
             this.parentId = parentId;
             this.result = result;
         }
@@ -469,6 +473,7 @@ public class PlaybackService extends MediaBrowserServiceCompat {
         extras.putBoolean("android.media.browse.CONTENT_STYLE_SUPPORTED", true);
         extras.putInt("android.media.browse.CONTENT_STYLE_BROWSABLE_HINT", 2); // grid
         extras.putInt("android.media.browse.CONTENT_STYLE_PLAYABLE_HINT", 1); // list
+        extras.putBoolean(MediaConstants.BROWSER_SERVICE_EXTRAS_KEY_SEARCH_SUPPORTED, true);
         return new BrowserRoot(ROOT_ID, extras);
     }
 
@@ -493,16 +498,38 @@ public class PlaybackService extends MediaBrowserServiceCompat {
         return data;
     }
 
+    /** The search box in Android Auto; JS answers it like a browse request. */
+    @Override
+    public void onSearch(@NonNull String q, @Nullable Bundle extras, @NonNull Result<List<MediaItem>> result) {
+        MediaSessionPlugin p = plugin;
+        if (p == null || q.trim().isEmpty()) {
+            result.sendResult(new ArrayList<>());
+            return;
+        }
+        result.detach();
+        String requestId = UUID.randomUUID().toString();
+        browseRequests.put(requestId, new BrowseRequest(null, result));
+        JSObject data = query(q.trim());
+        data.put("requestId", requestId);
+        p.fireEvent("search", data);
+        main.postDelayed(() -> answerFromCache(requestId), SEARCH_TIMEOUT_MS);
+    }
+
     private void answer(String requestId, JSONArray items) {
         BrowseRequest r = browseRequests.remove(requestId);
-        if (r == null) return; // timed out and answered from the cache already
-        BrowseCache.put(this, r.parentId, items.toString());
+        if (r == null) return; // timed out and answered already
+        if (r.parentId != null) BrowseCache.put(this, r.parentId, items.toString());
         r.result.sendResult(toMediaItems(items));
     }
 
     private void answerFromCache(String requestId) {
         BrowseRequest r = browseRequests.remove(requestId);
         if (r == null) return;
+        if (r.parentId == null) {
+            // Search results aren't cached: nothing found.
+            r.result.sendResult(new ArrayList<>());
+            return;
+        }
         staleParents.add(r.parentId);
         String json = BrowseCache.get(this, r.parentId);
         List<MediaItem> items = new ArrayList<>();
@@ -518,17 +545,20 @@ public class PlaybackService extends MediaBrowserServiceCompat {
         r.result.sendResult(items);
     }
 
-    /** The app has never sent a tree: at least the top level, the same one it builds. */
+    /** The app has never sent a tree: at least Home and Library, as it builds them. */
     private List<MediaItem> defaultRoot() {
         List<MediaItem> out = new ArrayList<>();
-        out.add(browsable("playlists", getString(R.string.browse_playlists)));
-        out.add(browsable("list|recent", getString(R.string.browse_recent)));
+        out.add(tab("home", R.string.browse_home, "home"));
+        out.add(tab("library", R.string.browse_library, "library"));
         return out;
     }
 
-    private static MediaItem browsable(String id, String title) {
-        return new MediaItem(new MediaDescriptionCompat.Builder().setMediaId(id).setTitle(title).build(),
-                MediaItem.FLAG_BROWSABLE);
+    private MediaItem tab(String id, int title, String icon) {
+        return new MediaItem(new MediaDescriptionCompat.Builder()
+                .setMediaId(id)
+                .setTitle(getString(title))
+                .setIconUri(ArtworkProvider.iconUri(this, icon))
+                .build(), MediaItem.FLAG_BROWSABLE);
     }
 
     private List<MediaItem> toMediaItems(JSONArray items) {
@@ -541,12 +571,42 @@ public class PlaybackService extends MediaBrowserServiceCompat {
                     .setTitle(item.optString("title"));
             String subtitle = item.optString("subtitle");
             if (!subtitle.isEmpty()) d.setSubtitle(subtitle);
+            Uri icon = ArtworkProvider.iconUri(this, item.optString("icon"));
             List<String> art = strings(item.optJSONArray("art"));
-            if (!art.isEmpty()) d.setIconUri(ArtworkProvider.uriFor(this, art));
+            if (icon != null) d.setIconUri(icon);
+            else if (!art.isEmpty()) d.setIconUri(ArtworkProvider.uriFor(this, art));
+            Bundle extras = styleHints(item);
+            if (!extras.isEmpty()) d.setExtras(extras);
             int flags = item.optBoolean("playable") ? MediaItem.FLAG_PLAYABLE : MediaItem.FLAG_BROWSABLE;
             out.add(new MediaItem(d.build(), flags));
         }
         return out;
+    }
+
+    /** Section header, how the item is drawn and how its children are. */
+    private static Bundle styleHints(JSONObject item) {
+        Bundle extras = new Bundle();
+        String group = item.optString("group");
+        if (!group.isEmpty()) {
+            extras.putString(MediaConstants.DESCRIPTION_EXTRAS_KEY_CONTENT_STYLE_GROUP_TITLE, group);
+        }
+        int style = contentStyle(item.optString("style"));
+        if (style != 0) extras.putInt(MediaConstants.DESCRIPTION_EXTRAS_KEY_CONTENT_STYLE_SINGLE_ITEM, style);
+        String children = item.optString("children");
+        if (children.equals("list") || children.equals("grid")) {
+            extras.putInt(MediaConstants.DESCRIPTION_EXTRAS_KEY_CONTENT_STYLE_BROWSABLE, contentStyle(children));
+            extras.putInt(MediaConstants.DESCRIPTION_EXTRAS_KEY_CONTENT_STYLE_PLAYABLE, contentStyle(children));
+        }
+        return extras;
+    }
+
+    private static int contentStyle(String name) {
+        switch (name) {
+            case "list": return MediaConstants.DESCRIPTION_EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM;
+            case "grid": return MediaConstants.DESCRIPTION_EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM;
+            case "category": return MediaConstants.DESCRIPTION_EXTRAS_VALUE_CONTENT_STYLE_CATEGORY_LIST_ITEM;
+            default: return 0;
+        }
     }
 
     static List<String> strings(@Nullable JSONArray array) {

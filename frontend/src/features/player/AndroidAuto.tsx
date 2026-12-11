@@ -1,159 +1,458 @@
 import { useEffect, useRef } from 'react'
 import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { api } from '@/shared/api/client'
-import type { LibraryItem, PlaylistTrackRow } from '@/shared/api/types'
+import type { DailyMix, ExploreCard, ExploreTrack, LibraryItem, PlaylistSummary, PlaylistTrackRow } from '@/shared/api/types'
 import { catalogToLibrary } from '@/shared/lib/libraryItem'
 import { useT, type TFn } from '@/shared/i18n'
 import { offlineIndex } from '@/features/offline/offlineIndex'
 import { useOffline } from '@/features/offline/OfflineProvider'
 import { collageCovers } from '@/features/playlists/PlaylistArt'
+import { groupLibraryAlbums, groupLibraryArtists } from '@/features/albums/libraryAlbums'
+import { mixText, toPreviewItem } from '@/features/catalog/lib'
+import { dailyMixesQuery, exploreQuery, findCachedMix, recentQuery, statsQuery } from '@/features/catalog/queries'
+import { exploreTitle, ytmPlaylistPath } from '@/features/explore/lib'
 import { libraryQuery } from '@/features/tracks/likes'
-import { recentQuery } from '@/features/catalog/queries'
+import { albumPath, artistPath, splitArtists } from '@/features/tracks/links'
 import { usePlayerActions, type PlayerActions } from './AudioPlayerProvider'
-import { NativeMedia, type CarItem } from './mediaSession'
+import { NativeMedia, type CarIcon, type CarItem } from './mediaSession'
 import { getNowPlaying } from './nowPlayingStore'
 import { setPlayContext, type PlayContext } from './playContext'
 
 /**
- * Android Auto's side of the app: answers its browse requests (playlists, their
- * songs, recently played) and plays what is picked there or asked for by voice.
- * Native only; the service in `media/PlaybackService.java` forwards the
- * requests here.
+ * Android Auto's side of the app, laid out like YouTube Music's: a Home tab
+ * (quick access, recently played, mixes, top, suggestions), Explore (genres and
+ * moods) and Library, plus the car's search box. It answers the browse and
+ * search requests and plays what is picked there or asked for by voice. Native
+ * only; the service in `media/PlaybackService.java` forwards the requests here.
  *
- * Media ids: `playlists`, `list|<list>` for a browsable list and
- * `track|<list>|<index>|<video_id>` for a song in one, where <list> is `liked`,
- * `recent`, `pl:<id>` or `off:<id>` (a download, when offline).
+ * Media ids: the tabs `home`, `explore` and `library`; the folders `playlists`,
+ * `albums`, `artists`, `downloads` and `exp|<slug>` (a genre or mood);
+ * `list|<list>` for a list of songs and `track|<list>|<index>|<video_id>` for a
+ * song in one. <list> is `liked`, `songs`, `recent`, `top`, `sugg`,
+ * `mix:<id>`, `pl:<id>`, `off:<id>` (a download, `off:*` all of them),
+ * `alb:<key>`, `art:<name>`, `ex:<slug>`, `ytpl:<id>` or `q:<query>` (a
+ * search), with what follows the colon URI-encoded.
  */
-type Collection = { items: LibraryItem[]; context: PlayContext }
+type Collection = { items: LibraryItem[]; context: PlayContext | null }
 type Offline = ReturnType<typeof useOffline>
 type Deps = { qc: QueryClient; t: TFn; offline: Offline; player: PlayerActions }
 
 /** Plenty for a car screen, and keeps the answer well under Binder's limit. */
 const MAX_ITEMS = 300
+/** Songs per section on Home. */
+const ROW = 12
 
 const playlistsQuery = {
   queryKey: ['playlists', 'mine'],
   queryFn: () => api.playlists({ owner: 'me' }),
   staleTime: 60_000,
 }
+// Same keys as the pages, so the car and the app share what they've loaded.
+const suggestionsQuery = {
+  queryKey: ['catalog-suggestions', 0],
+  queryFn: () => api.suggestions({ limit: 18 }),
+  staleTime: 10 * 60_000,
+}
+const exploreCategoryQuery = (slug: string) => ({
+  queryKey: ['explore', slug],
+  queryFn: () => api.exploreCategory(slug),
+  staleTime: 10 * 60_000,
+})
+const explorePlaylistQuery = (id: string) => ({
+  queryKey: ['explore', 'playlist', id],
+  queryFn: () => api.explorePlaylist(id),
+  staleTime: 10 * 60_000,
+})
+const discoverQuery = (q: string, scope: 'local' | 'external') => ({
+  queryKey: ['discover', scope, q],
+  queryFn: () =>
+    scope === 'local'
+      ? api.discover({ q, scope, limit: 40 })
+      : api.discover({ q, scope, external_limit: 20 }),
+  staleTime: scope === 'local' ? 30_000 : 5 * 60_000,
+})
 
+const enc = encodeURIComponent
 const rowToItem = (r: PlaylistTrackRow): LibraryItem => ({ ...r, source_playlist_title: null })
+const exploreItem = (s: ExploreTrack): LibraryItem => (s.catalog ? catalogToLibrary(s.catalog) : toPreviewItem(s))
+const mixItems = (m: DailyMix) => (m.tracks.length ? m.tracks.map(catalogToLibrary) : m.external.map(toPreviewItem))
 const coverOf = (t: { video_id: string; thumbnail_url: string | null }) =>
   offlineIndex.getCover(t.video_id) ?? t.thumbnail_url
+const byTitle = (a: LibraryItem, b: LibraryItem) =>
+  (a.title ?? '').localeCompare(b.title ?? '', undefined, { sensitivity: 'base' })
+const songs = (t: TFn, n: number) => t('common.tracks', { n })
 
 /** One cover, or four for the collage; same rule as the app. */
 function art(urls: readonly string[]): string[] {
   return urls.length >= 4 ? urls.slice(0, 4) : urls.slice(0, 1)
 }
 
-async function collection(list: string, { qc, t, offline }: Deps): Promise<Collection> {
-  if (list === 'liked') {
-    const context = { label: t('playlist.liked'), to: '/playlists/liked', kind: 'liked' }
-    try {
-      return { items: (await qc.fetchQuery(libraryQuery)).items, context }
-    } catch (e) {
-      const items = offline.downloadedTracks().map(rowToItem)
-      if (!items.length) throw e
-      return { items, context }
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  return Promise.race([p, new Promise<T>((_, reject) => setTimeout(() => reject(new Error('timeout')), ms))])
+}
+
+/** The liked songs, or what's downloaded when there's no server. */
+async function libraryItems({ qc, offline }: Deps): Promise<LibraryItem[]> {
+  try {
+    return (await qc.fetchQuery(libraryQuery)).items
+  } catch (e) {
+    const items = offline.downloadedTracks().map(rowToItem)
+    if (!items.length) throw e
+    return items
+  }
+}
+
+// What the car searched for lately, so picking a result doesn't search again.
+const searches = new Map<string, LibraryItem[]>()
+
+/** Catalog matches first, then YouTube Music's (played without downloading). */
+async function searchSongs(q: string, { qc }: Deps): Promise<LibraryItem[]> {
+  const [local, external] = await Promise.all([
+    qc.fetchQuery(discoverQuery(q, 'local')).catch(() => null),
+    // The car gives up after ten seconds.
+    withTimeout(qc.fetchQuery(discoverQuery(q, 'external')), 7_000).catch(() => null),
+  ])
+  if (!local && !external) throw new Error('search failed')
+  const seen = new Set<string>()
+  const out: LibraryItem[] = []
+  const add = (it: LibraryItem) => {
+    if (!seen.has(it.video_id)) (seen.add(it.video_id), out.push(it))
+  }
+  for (const c of local?.db ?? []) add(catalogToLibrary(c))
+  for (const c of external?.db ?? []) add(catalogToLibrary(c))
+  for (const e of external?.external ?? []) add(toPreviewItem(e))
+  searches.set(q, out)
+  if (searches.size > 8) searches.delete(searches.keys().next().value!)
+  return out
+}
+
+async function collection(list: string, deps: Deps): Promise<Collection> {
+  const { qc, t, offline } = deps
+  const colon = list.indexOf(':')
+  const kind = colon < 0 ? list : list.slice(0, colon)
+  const arg = colon < 0 ? '' : decodeURIComponent(list.slice(colon + 1))
+  switch (kind) {
+    case 'liked':
+      return { items: await libraryItems(deps), context: { label: t('playlist.liked'), to: '/playlists/liked', kind: 'liked' } }
+    case 'songs':
+      return { items: [...(await libraryItems(deps))].sort(byTitle), context: { label: t('search.songs'), to: '/library' } }
+    case 'recent': {
+      const r = await qc.fetchQuery(recentQuery)
+      return { items: r.items.map(catalogToLibrary), context: { label: t('home.recent'), to: '/' } }
     }
-  }
-  if (list === 'recent') {
-    const r = await qc.fetchQuery(recentQuery)
-    return { items: r.items.map(catalogToLibrary), context: { label: t('home.recent'), to: '/' } }
-  }
-  if (list.startsWith('pl:')) {
-    const id = list.slice(3)
-    try {
-      const p = await qc.fetchQuery({ queryKey: ['playlist', id], queryFn: () => api.playlist(id), staleTime: 60_000 })
+    case 'top': {
+      const s = await qc.fetchQuery(statsQuery)
+      return { items: s.top_tracks.map(catalogToLibrary), context: { label: t('home.top'), to: '/stats' } }
+    }
+    case 'sugg': {
+      const r = await qc.fetchQuery(suggestionsQuery)
+      return { items: r.external.map(toPreviewItem), context: { label: t('home.suggestions'), to: '/' } }
+    }
+    case 'mix': {
+      const mix =
+        (await qc.fetchQuery(dailyMixesQuery(0))).mixes.find((m) => m.id === arg) ?? findCachedMix(qc, arg)
+      if (!mix) throw new Error(`no mix ${arg}`)
       return {
-        items: p.tracks.map(rowToItem),
-        context: { label: p.name, to: `/playlists/${encodeURIComponent(id)}`, kind: 'playlist' },
+        items: mixItems(mix),
+        context: { label: mixText(mix, t).title, to: `/mixes/${enc(mix.id)}`, kind: 'mix' },
       }
-    } catch (e) {
-      const rows = offline.offlineTracksFor(id)
-      if (!rows.length) throw e
+    }
+    case 'pl': {
+      const to = `/playlists/${enc(arg)}`
+      try {
+        const p = await qc.fetchQuery({ queryKey: ['playlist', arg], queryFn: () => api.playlist(arg), staleTime: 60_000 })
+        return { items: p.tracks.map(rowToItem), context: { label: p.name, to, kind: 'playlist' } }
+      } catch (e) {
+        const rows = offline.offlineTracksFor(arg)
+        if (!rows.length) throw e
+        return { items: rows.map(rowToItem), context: { label: offline.playlistName(arg) ?? '', to, kind: 'playlist' } }
+      }
+    }
+    case 'off':
+      if (arg === '*') {
+        return { items: offline.downloadedTracks().map(rowToItem), context: { label: t('car.allDownloads') } }
+      }
       return {
-        items: rows.map(rowToItem),
-        context: { label: offline.playlistName(id) ?? '', to: `/playlists/${encodeURIComponent(id)}`, kind: 'playlist' },
+        items: offline.offlineTracksFor(arg).map(rowToItem),
+        context: { label: offline.playlistName(arg) ?? '', kind: 'playlist' },
+      }
+    case 'alb': {
+      const album = groupLibraryAlbums(await libraryItems(deps)).find((a) => a.key === arg)
+      if (!album) throw new Error(`no album ${arg}`)
+      return {
+        items: album.tracks,
+        context: { label: album.title, to: albumPath(album.title, album.artist), kind: 'album' },
       }
     }
-  }
-  if (list.startsWith('off:')) {
-    const id = list.slice(4)
-    return {
-      items: offline.offlineTracksFor(id).map(rowToItem),
-      context: { label: offline.playlistName(id) ?? '', kind: 'playlist' },
+    case 'art': {
+      const name = arg.toLocaleLowerCase()
+      const items = (await libraryItems(deps)).filter((it) =>
+        splitArtists(it.artist).some((n) => n.toLocaleLowerCase() === name),
+      )
+      return { items, context: { label: arg, to: artistPath(arg) } }
     }
+    case 'ex': {
+      const d = await qc.fetchQuery(exploreCategoryQuery(arg))
+      return { items: d.songs.map(exploreItem), context: { label: exploreTitle(d.category), to: `/explore/${enc(arg)}` } }
+    }
+    case 'ytpl': {
+      const p = await qc.fetchQuery(explorePlaylistQuery(arg))
+      return { items: p.tracks.map(exploreItem), context: { label: p.playlist.title, to: ytmPlaylistPath(arg) } }
+    }
+    case 'q':
+      return { items: searches.get(arg) ?? (await searchSongs(arg, deps)), context: null }
   }
   throw new Error(`unknown list ${list}`)
 }
 
-const songs = (t: TFn, n: number) => t('common.tracks', { n })
+function songRows(list: string, items: LibraryItem[], max = MAX_ITEMS): CarItem[] {
+  return items.slice(0, max).map((it, i) => {
+    const cover = coverOf(it)
+    return {
+      id: `track|${list}|${i}|${it.video_id}`,
+      title: it.title ?? it.video_id,
+      subtitle: it.artist ?? undefined,
+      art: cover ? [cover] : undefined,
+      playable: true,
+    }
+  })
+}
+
+const inGroup = (group: string, style?: CarItem['style']) => (it: CarItem): CarItem => ({ ...it, group, style })
+
+function likedItem(t: TFn, items: LibraryItem[] | null, count: number): CarItem {
+  return {
+    id: 'list|liked',
+    title: t('playlist.liked'),
+    subtitle: songs(t, items?.length ?? count),
+    art: art(collageCovers(items ?? [], coverOf)),
+    children: 'list',
+  }
+}
+
+function playlistItem(t: TFn, p: PlaylistSummary): CarItem {
+  return {
+    id: `list|pl:${enc(p.id)}`,
+    title: p.name,
+    subtitle: songs(t, p.track_count),
+    art: p.cover_url ? [p.cover_url] : art(p.cover_urls ?? []),
+    children: 'list',
+  }
+}
+
+/** What's on the phone, for when the server can't be reached. */
+function downloads({ t, offline }: Deps): CarItem[] {
+  const collections = offline.downloadedCollections()
+  if (!collections.length) return []
+  const all = offline.downloadedTracks()
+  return [
+    {
+      id: 'list|off:*',
+      title: t('car.allDownloads'),
+      subtitle: songs(t, all.length),
+      art: art(collageCovers(all, coverOf)),
+      children: 'list',
+    },
+    ...collections.map((c) => ({
+      id: `list|off:${enc(c.id)}`,
+      title: c.name,
+      subtitle: songs(t, c.trackCount),
+      art: art(collageCovers(offline.offlineTracksFor(c.id), coverOf)),
+      children: 'list' as const,
+    })),
+  ]
+}
+
+/** The app's home page, section by section; a section that fails is left out. */
+async function home(deps: Deps): Promise<CarItem[]> {
+  const { qc, t } = deps
+  const soft = <T,>(p: Promise<T>) => p.catch(() => null)
+  const [lists, liked, recent, mixes, stats, sugg] = await Promise.all([
+    soft(qc.fetchQuery(playlistsQuery)),
+    soft(qc.fetchQuery(libraryQuery)),
+    soft(qc.fetchQuery(recentQuery)),
+    soft(qc.fetchQuery(dailyMixesQuery(0))),
+    soft(qc.fetchQuery(statsQuery)),
+    soft(qc.fetchQuery(suggestionsQuery)),
+  ])
+  const out: CarItem[] = []
+  if (lists || liked) {
+    const quick = [
+      likedItem(t, liked?.items ?? null, lists?.liked_count ?? 0),
+      ...(lists?.items ?? []).filter((p) => p.is_owner).slice(0, 5).map((p) => playlistItem(t, p)),
+    ]
+    out.push(...quick.map(inGroup(t('car.quick'), 'grid')))
+  }
+  if (recent?.items.length) {
+    out.push(...songRows('recent', recent.items.map(catalogToLibrary), ROW).map(inGroup(t('home.recent'), 'grid')))
+  }
+  if (mixes?.mixes.length) {
+    const group = t(mixes.personalized === false ? 'home.mixesGeneric' : 'home.mixes')
+    out.push(
+      ...mixes.mixes.map((m) => {
+        const { title, subtitle } = mixText(m, t)
+        return inGroup(group, 'grid')({ id: `list|mix:${enc(m.id)}`, title, subtitle, art: art(m.cover_urls), children: 'list' })
+      }),
+    )
+  }
+  if (stats?.top_tracks.length) {
+    out.push(...songRows('top', stats.top_tracks.map(catalogToLibrary), ROW).map(inGroup(t('home.top'), 'grid')))
+  }
+  if (sugg?.external.length) {
+    out.push(...songRows('sugg', sugg.external.map(toPreviewItem), ROW).map(inGroup(t('home.suggestions'), 'grid')))
+  }
+  if (!out.length) out.push(...downloads(deps).map(inGroup(t('car.allDownloads'), 'grid')))
+  // Nothing at all: the service shows what it had last time.
+  if (!out.length) throw new Error('nothing to show')
+  return out
+}
+
+async function explore({ qc, t }: Deps): Promise<CarItem[]> {
+  const o = await qc.fetchQuery(exploreQuery)
+  const card = (group: string) => (c: ExploreCard): CarItem => ({
+    id: `exp|${enc(c.slug)}`,
+    title: exploreTitle(c),
+    subtitle: c.artists.slice(0, 3).join(', ') || undefined,
+    art: art(c.covers),
+    group,
+    style: 'grid',
+    children: 'list',
+  })
+  return [...o.genres.map(card(t('explore.genres'))), ...o.moods.map(card(t('explore.moods')))]
+}
+
+async function exploreCategory(slug: string, { qc, t }: Deps): Promise<CarItem[]> {
+  const d = await qc.fetchQuery(exploreCategoryQuery(slug))
+  const now = songRows(`ex:${enc(slug)}`, d.songs.map(exploreItem), 40).map(inGroup(t('explore.now'), 'list'))
+  const seen = new Set<string>()
+  const playlists = d.shelves.flatMap((s) =>
+    s.playlists
+      .filter((p) => !seen.has(p.id) && seen.add(p.id))
+      .map((p) =>
+        inGroup(s.title, 'grid')({
+          id: `list|ytpl:${enc(p.id)}`,
+          title: p.title,
+          subtitle: p.subtitle || undefined,
+          art: p.thumbnail_url ? [p.thumbnail_url] : undefined,
+          children: 'list',
+        }),
+      ),
+  )
+  return [...now, ...playlists]
+}
+
+function libraryRows({ t, offline }: Deps): CarItem[] {
+  const row = (id: string, title: string, icon: CarIcon, children: CarItem['children'] = 'list'): CarItem => ({
+    id,
+    title,
+    icon,
+    style: 'list',
+    children,
+  })
+  const rows = [
+    row('list|recent', t('home.recent'), 'recent'),
+    row('playlists', t('library.playlists'), 'playlists', 'grid'),
+    row('albums', t('library.albums'), 'albums', 'grid'),
+    row('list|songs', t('search.songs'), 'songs'),
+    row('artists', t('library.artists'), 'artists', 'grid'),
+  ]
+  if (offline.downloadedCollections().length) rows.push(row('downloads', t('nav.downloads'), 'downloads', 'grid'))
+  return rows
+}
+
+async function playlists(deps: Deps): Promise<CarItem[]> {
+  const { qc, t } = deps
+  try {
+    const [lists, liked] = await Promise.all([
+      qc.fetchQuery(playlistsQuery),
+      qc.fetchQuery(libraryQuery).catch(() => null),
+    ])
+    return [
+      likedItem(t, liked?.items ?? null, lists.liked_count ?? 0),
+      ...lists.items.filter((p) => p.is_owner).map((p) => playlistItem(t, p)),
+    ]
+  } catch (e) {
+    const offline = downloads(deps).slice(1)
+    if (!offline.length) throw e
+    return offline
+  }
+}
 
 async function children(parentId: string, deps: Deps): Promise<CarItem[]> {
-  const { qc, t, offline } = deps
-  if (parentId === 'root') {
-    return [
-      { id: 'playlists', title: t('library.playlists') },
-      { id: 'list|recent', title: t('home.recent') },
-    ]
-  }
-  if (parentId === 'playlists') {
-    try {
-      const [lists, liked] = await Promise.all([
-        qc.fetchQuery(playlistsQuery),
-        qc.fetchQuery(libraryQuery).catch(() => null),
-      ])
-      const likedItem: CarItem = {
-        id: 'list|liked',
-        title: t('playlist.liked'),
-        subtitle: songs(t, liked?.items.length ?? lists.liked_count ?? 0),
-        art: art(collageCovers(liked?.items ?? [], coverOf)),
-      }
+  const { t } = deps
+  switch (parentId) {
+    case 'root':
       return [
-        likedItem,
-        ...lists.items
-          .filter((p) => p.is_owner)
-          .map((p) => ({
-            id: `list|pl:${p.id}`,
-            title: p.name,
-            subtitle: songs(t, p.track_count),
-            art: p.cover_url ? [p.cover_url] : art(p.cover_urls ?? []),
-          })),
+        { id: 'home', title: t('nav.home'), icon: 'home' },
+        { id: 'explore', title: t('car.explore'), icon: 'explore' },
+        { id: 'library', title: t('car.library'), icon: 'library' },
       ]
-    } catch (e) {
-      // No server: what's downloaded.
-      const downloaded = offline.downloadedCollections()
-      if (!downloaded.length) throw e
-      return downloaded.map((c) => ({
-        id: `list|off:${c.id}`,
-        title: c.name,
-        subtitle: songs(t, c.trackCount),
-        art: art(collageCovers(offline.offlineTracksFor(c.id), coverOf)),
+    case 'home':
+      return home(deps)
+    case 'explore':
+      return explore(deps)
+    case 'library':
+      return libraryRows(deps)
+    case 'playlists':
+      return playlists(deps)
+    case 'albums': {
+      const albums = groupLibraryAlbums(await libraryItems(deps)).sort((a, b) => b.latest.localeCompare(a.latest))
+      return albums.slice(0, MAX_ITEMS).map((a) => ({
+        id: `list|alb:${enc(a.key)}`,
+        title: a.title,
+        subtitle: a.artist ?? undefined,
+        art: a.cover ? [a.cover] : undefined,
+        children: 'list',
       }))
     }
+    case 'artists': {
+      const artists = groupLibraryArtists(await libraryItems(deps), splitArtists).sort((a, b) => b.count - a.count)
+      return artists.slice(0, MAX_ITEMS).map((a) => ({
+        id: `list|art:${enc(a.name)}`,
+        title: a.name,
+        subtitle: songs(t, a.count),
+        art: a.cover ? [a.cover] : undefined,
+        children: 'list',
+      }))
+    }
+    case 'downloads':
+      return downloads(deps)
   }
+  if (parentId.startsWith('exp|')) return exploreCategory(decodeURIComponent(parentId.slice(4)), deps)
   if (parentId.startsWith('list|')) {
     const list = parentId.slice(5)
-    const { items } = await collection(list, deps)
-    return items.slice(0, MAX_ITEMS).map((it, i) => {
-      const cover = coverOf(it)
-      return {
-        id: `track|${list}|${i}|${it.video_id}`,
-        title: it.title ?? it.video_id,
-        subtitle: it.artist ?? undefined,
-        art: cover ? [cover] : undefined,
-        playable: true,
-      }
-    })
+    return songRows(list, (await collection(list, deps)).items)
   }
   return []
+}
+
+/** The car's search box: your playlists by name, then songs. */
+async function search(query: string, deps: Deps): Promise<CarItem[]> {
+  const { qc, t } = deps
+  const q = query.trim()
+  if (!q) return []
+  const needle = q.toLocaleLowerCase()
+  const lists = await qc.fetchQuery(playlistsQuery).catch(() => null)
+  const named = (lists?.items ?? [])
+    .filter((p) => p.is_owner && p.name.toLocaleLowerCase().includes(needle))
+    .map((p) => inGroup(t('library.playlists'), 'grid')(playlistItem(t, p)))
+  let items: LibraryItem[] = []
+  try {
+    items = await searchSongs(q, deps)
+  } catch (e) {
+    if (!named.length) throw e
+  }
+  const rows = songRows(`q:${enc(q)}`, items).map((row, i) =>
+    inGroup(items[i].codec === 'preview' ? t('search.onYtm') : t('search.inLibrary'), 'list')(row),
+  )
+  return [...named, ...rows]
 }
 
 async function playFromId(mediaId: string, deps: Deps): Promise<void> {
   const [kind, list, index, videoId] = mediaId.split('|')
   if (kind !== 'track' && kind !== 'list') return
   const { items, context } = await collection(list, deps)
+  if (!items.length) return
   let at = Number(index) || 0
   if (kind === 'track' && items[at]?.video_id !== videoId) {
     at = Math.max(0, items.findIndex((it) => it.video_id === videoId))
@@ -162,10 +461,10 @@ async function playFromId(mediaId: string, deps: Deps): Promise<void> {
   deps.player.play(items, at)
 }
 
-/** "Play X on ytDownloader": a playlist by name, else matching songs; with no
- *  query, resume or start the liked songs. */
+/** "Play X on ytDownloader": a playlist by name, else liked songs that match,
+ *  else a search; with no query, resume or start the liked songs. */
 async function playFromSearch(query: string, deps: Deps): Promise<void> {
-  const q = query.trim().toLocaleLowerCase()
+  const q = query.trim()
   if (!q) {
     const np = getNowPlaying()
     if (np.key) {
@@ -174,17 +473,23 @@ async function playFromSearch(query: string, deps: Deps): Promise<void> {
     }
     return playFromId('list|liked', deps)
   }
+  const needle = q.toLocaleLowerCase()
   const lists = await deps.qc.fetchQuery(playlistsQuery).catch(() => null)
-  const playlist = lists?.items.find((p) => p.name.toLocaleLowerCase().includes(q))
-  if (playlist) return playFromId(`list|pl:${playlist.id}`, deps)
-  const { items } = await collection('liked', deps)
-  const hits = items.filter((it) =>
-    [it.title, it.artist, it.album].some((s) => s?.toLocaleLowerCase().includes(q)),
+  const playlist = lists?.items.find((p) => p.name.toLocaleLowerCase().includes(needle))
+  if (playlist) return playFromId(`list|pl:${enc(playlist.id)}`, deps)
+  const liked = await libraryItems(deps).catch(() => [])
+  let hits = liked.filter((it) =>
+    [it.title, it.artist, it.album].some((s) => s?.toLocaleLowerCase().includes(needle)),
   )
+  if (!hits.length) hits = await searchSongs(q, deps)
   if (!hits.length) return
   setPlayContext(null)
   deps.player.play(hits, 0)
 }
+
+/** Lists the snapshot doesn't open: each would cost a YouTube Music request,
+ *  and with the app closed the car can't play them anyway. */
+const skipInSnapshot = (id: string) => /^(exp\||list\|(ex|ytpl):)/.test(id)
 
 /** Every list the car can open, for the service to answer with while the app is
  *  closed: it has no WebView to ask then. Lists that fail to load are left out,
@@ -192,12 +497,13 @@ async function playFromSearch(query: string, deps: Deps): Promise<void> {
 async function snapshot(deps: Deps): Promise<Record<string, CarItem[]>> {
   const lists: Record<string, CarItem[]> = {}
   const walk = async (parentId: string) => {
+    if (parentId in lists) return
     try {
       lists[parentId] = await children(parentId, deps)
     } catch {
       return
     }
-    for (const it of lists[parentId]) if (!it.playable) await walk(it.id)
+    for (const it of lists[parentId]) if (!it.playable && !skipInSnapshot(it.id)) await walk(it.id)
   }
   await walk('root')
   return lists
@@ -217,16 +523,22 @@ export function AndroidAuto() {
   deps.current = { qc, t, offline, player }
 
   useEffect(() => {
+    const answer = async (requestId: string, load: () => Promise<CarItem[]>) => {
+      let items: CarItem[] | undefined
+      try {
+        items = await load()
+      } catch {
+        // The service answers with what it showed last time (nothing, for a search).
+      }
+      void NativeMedia.browseResult({ requestId, items })
+    }
     const subs = [
-      NativeMedia.addListener('browse', async ({ requestId, parentId }) => {
-        let items: CarItem[] | undefined
-        try {
-          items = await children(parentId, deps.current)
-        } catch {
-          // The service answers with what it showed last time.
-        }
-        void NativeMedia.browseResult({ requestId, items })
-      }),
+      NativeMedia.addListener('browse', ({ requestId, parentId }) =>
+        void answer(requestId, () => children(parentId, deps.current)),
+      ),
+      NativeMedia.addListener('search', ({ requestId, query }) =>
+        void answer(requestId, () => search(query, deps.current)),
+      ),
       NativeMedia.addListener('playFromId', ({ mediaId }) => {
         void playFromId(mediaId, deps.current).catch(() => undefined)
       }),

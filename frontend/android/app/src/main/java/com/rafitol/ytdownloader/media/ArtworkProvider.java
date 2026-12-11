@@ -9,11 +9,16 @@ import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Rect;
+import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.ParcelFileDescriptor;
 
+import androidx.annotation.DrawableRes;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.content.ContextCompat;
+
+import com.rafitol.ytdownloader.R;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -32,7 +37,9 @@ import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -42,15 +49,22 @@ import java.util.regex.Pattern;
  *
  * Only covers this app registered are served, so other apps can't use it to
  * fetch arbitrary URLs.
+ *
+ * It also serves the built-in icons (tabs, library rows) as white PNGs drawn
+ * from their vector drawables: a content:// image is what Android Auto is known
+ * to load here, and it tints them by their alpha.
  */
 public class ArtworkProvider extends ContentProvider {
     private static final int SIZE = 480;
+    private static final int ICON_SIZE = 192;
     private static final int MAX_CACHED = 600;
     private static final int MAX_BYTES = 8 * 1024 * 1024;
     private static final String LOCAL_PREFIX = "https://localhost/_capacitor_file_";
     private static final Pattern NAME = Pattern.compile("[0-9a-f]{40}\\.jpg");
+    private static final Pattern ICON = Pattern.compile("icon-([a-z]+)\\.png");
 
     private static final Map<String, String[]> sources = new ConcurrentHashMap<>();
+    private static final Set<String> iconsDrawn = ConcurrentHashMap.newKeySet();
 
     static Uri uriFor(Context context, List<String> urls) {
         String key = sha1(String.join("\n", urls));
@@ -60,6 +74,36 @@ public class ArtworkProvider extends ContentProvider {
                 .authority(context.getPackageName() + ".artwork")
                 .appendPath(key + ".jpg")
                 .build();
+    }
+
+    /** One of the built-in icons; null for a name it doesn't have. */
+    @Nullable
+    static Uri iconUri(Context context, String name) {
+        if (iconRes(name) == 0) return null;
+        return new Uri.Builder()
+                .scheme("content")
+                .authority(context.getPackageName() + ".artwork")
+                .appendPath("icon-" + name + ".png")
+                .build();
+    }
+
+    @DrawableRes
+    private static int iconRes(String name) {
+        switch (name) {
+            case "home": return R.drawable.aa_home;
+            case "explore": return R.drawable.aa_explore;
+            case "library": return R.drawable.aa_library;
+            case "recent": return R.drawable.aa_recent;
+            case "playlists": return R.drawable.aa_playlists;
+            case "albums": return R.drawable.aa_albums;
+            case "songs": return R.drawable.aa_songs;
+            case "artists": return R.drawable.aa_artists;
+            case "downloads": return R.drawable.aa_downloads;
+            case "liked": return R.drawable.aa_liked;
+            case "mix": return R.drawable.aa_mix;
+            case "search": return R.drawable.aa_search;
+            default: return 0;
+        }
     }
 
     @Override
@@ -72,12 +116,31 @@ public class ArtworkProvider extends ContentProvider {
     public ParcelFileDescriptor openFile(@NonNull Uri uri, @NonNull String mode) throws FileNotFoundException {
         if (!"r".equals(mode)) throw new FileNotFoundException("read-only");
         String name = uri.getLastPathSegment();
-        if (name == null || !NAME.matcher(name).matches()) throw new FileNotFoundException(uri.toString());
+        if (name == null) throw new FileNotFoundException(uri.toString());
+        Matcher icon = ICON.matcher(name);
+        if (icon.matches()) return openIcon(icon.group(1), uri);
+        if (!NAME.matcher(name).matches()) throw new FileNotFoundException(uri.toString());
         File file = new File(dir(), name);
         if (!file.exists()) {
             String[] urls = sources.get(name.substring(0, 40));
             if (urls == null) throw new FileNotFoundException(uri.toString());
             render(urls, file);
+        }
+        return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
+    }
+
+    private ParcelFileDescriptor openIcon(String name, Uri uri) throws FileNotFoundException {
+        int res = iconRes(name);
+        if (res == 0) throw new FileNotFoundException(uri.toString());
+        File file = new File(dir(), "icon-" + name + ".png");
+        // Drawn again once per process, so an updated icon replaces the old file.
+        if (iconsDrawn.add(name) || !file.exists()) {
+            Drawable drawable = ContextCompat.getDrawable(getContext(), res);
+            if (drawable == null) throw new FileNotFoundException(uri.toString());
+            Bitmap out = Bitmap.createBitmap(ICON_SIZE, ICON_SIZE, Bitmap.Config.ARGB_8888);
+            drawable.setBounds(0, 0, ICON_SIZE, ICON_SIZE);
+            drawable.draw(new Canvas(out));
+            save(out, Bitmap.CompressFormat.PNG, file);
         }
         return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
     }
@@ -111,16 +174,19 @@ public class ArtworkProvider extends ContentProvider {
             }
         }
         if (!any) throw new FileNotFoundException("no cover could be loaded");
+        save(out, Bitmap.CompressFormat.JPEG, target);
+    }
 
+    private void save(Bitmap bitmap, Bitmap.CompressFormat format, File target) throws FileNotFoundException {
         File tmp = new File(target.getPath() + "." + Thread.currentThread().getId() + ".tmp");
         try (OutputStream os = new FileOutputStream(tmp)) {
-            out.compress(Bitmap.CompressFormat.JPEG, 88, os);
+            bitmap.compress(format, 88, os);
         } catch (IOException e) {
             //noinspection ResultOfMethodCallIgnored
             tmp.delete();
             throw new FileNotFoundException(e.getMessage());
         }
-        if (!tmp.renameTo(target)) throw new FileNotFoundException("could not cache the cover");
+        if (!tmp.renameTo(target)) throw new FileNotFoundException("could not cache " + target.getName());
         prune();
     }
 
@@ -220,7 +286,8 @@ public class ArtworkProvider extends ContentProvider {
     @Nullable
     @Override
     public String getType(@NonNull Uri uri) {
-        return "image/jpeg";
+        String name = uri.getLastPathSegment();
+        return name != null && name.endsWith(".png") ? "image/png" : "image/jpeg";
     }
 
     @Nullable
