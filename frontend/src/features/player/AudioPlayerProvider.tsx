@@ -28,6 +28,7 @@ import { useToast } from '@/shared/ui/ToastProvider'
 import { t as tr } from '@/shared/i18n'
 import { classifyListen, ListeningSession } from './listeningSession'
 import { nowPlayingKey, setNowPlaying } from './nowPlayingStore'
+import { notePreviewLoading, warmPreviews } from './previewWarm'
 
 // Skip past this many consecutive unplayable tracks before giving up, so a
 // systemic failure (expired media token, offline, deleted files) stops the
@@ -258,6 +259,7 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
     setPlaybackTime({ position: 0, duration: NaN })
     const track = current
     const load = () => {
+      if (track.codec === 'preview') notePreviewLoading(track.video_id)
       el.src =
         localUrl ??
         (track.codec === 'preview'
@@ -855,6 +857,21 @@ export function AudioPlayerProvider({ children }: { children: ReactNode }) {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [current?.video_id, nearKey])
+
+  // A preview spends ~5 s being resolved on the server before it can start, so
+  // have the next few in the play order resolved ahead of time, and the current
+  // one while it hasn't loaded yet (one already loading is skipped).
+  const toWarm: string[] = []
+  if (current?.codec === 'preview' && !isPlaying) toWarm.push(current.video_id)
+  for (let i = pos + 1; pos >= 0 && i <= pos + 3 && i < order.length; i++) {
+    const t = queue[order[i]]
+    if (t?.codec === 'preview') toWarm.push(t.video_id)
+  }
+  const toWarmKey = toWarm.join()
+  useEffect(() => {
+    if (toWarm.length) warmPreviews(toWarm, { priority: true })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [toWarmKey])
 
   useEffect(() => {
     // 'playing' is what starts the native foreground service.

@@ -1,4 +1,5 @@
 import asyncio
+import concurrent.futures
 import hashlib
 import httpx
 import os
@@ -2741,27 +2742,39 @@ def stream_track(
 
 # ── Preview (stream an undownloaded track straight from YouTube) ───────────────
 
-_PREVIEW_TTL = 3600.0
-_PREVIEW_CACHE_MAX = 256
+# Resolving a video with yt-dlp takes ~5 s from the server, while YouTube then
+# starts sending bytes within a few hundred ms, so a preview's wait is nearly
+# all resolution. Hence one cache entry per video holding every audio format
+# (each client's pick comes from it, and a format YouTube refuses falls through
+# to the next one), requests for a video already being resolved wait for that
+# resolution, and clients warm the cache before a tap (POST /api/preview/warm).
+_PREVIEW_TTL = 3600.0          # when the URLs don't say when they expire
+_PREVIEW_TTL_MAX = 5 * 3600.0
+_PREVIEW_CACHE_MAX = 512
+# Formats tried per resolution before resolving again after a 403.
+_PREVIEW_FORMAT_TRIES = 3
 # Canonical YouTube video id. Validating `video_id` before it reaches yt-dlp
 # keeps the preview proxy from being pointed at arbitrary URLs/extractors (SSRF)
 # — the resolved direct URL then always comes from a real YouTube video.
 _VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
-# video_id -> (direct_url, content_type, expiry_epoch)
-_preview_cache: dict[str, tuple[str, str, float]] = {}
 
 
-def _preview_cache_put(video_id: str, entry: tuple[str, str, float]) -> None:
-    """Insert with a bound: drop expired entries first, then the soonest-to-
-    expire, so the cache can't grow without limit over a long-running process."""
-    now = time.time()
-    if len(_preview_cache) >= _PREVIEW_CACHE_MAX:
-        for k in [k for k, v in _preview_cache.items() if v[2] <= now]:
-            _preview_cache.pop(k, None)
-        while len(_preview_cache) >= _PREVIEW_CACHE_MAX:
-            oldest = min(_preview_cache, key=lambda k: _preview_cache[k][2])
-            _preview_cache.pop(oldest, None)
-    _preview_cache[video_id] = entry
+class _Resolved:
+    """A video's audio formats (lowest bitrate first) and yt-dlp's own top-level
+    pick as a fallback, plus the URLs YouTube has refused since."""
+
+    def __init__(self, formats: list[dict], fallback: dict | None, expires: float):
+        self.formats = formats
+        self.fallback = fallback
+        self.expires = expires
+        self.refused: set[str] = set()
+
+
+# video_id -> _Resolved
+_preview_cache: dict[str, _Resolved] = {}
+_preview_lock = threading.Lock()
+# video_id -> the resolution under way, for others asking meanwhile to wait on
+_preview_inflight: dict[str, "concurrent.futures.Future[_Resolved | None]"] = {}
 
 _PREVIEW_CONTENT_TYPES = {
     "m4a": "audio/mp4",
@@ -2773,31 +2786,82 @@ _PREVIEW_CONTENT_TYPES = {
 }
 
 
-def _preview_key(video_id: str, fmt: str | None) -> str:
-    return f"{video_id}:{fmt}" if fmt else video_id
+def _preview_fresh(video_id: str) -> _Resolved | None:
+    hit = _preview_cache.get(video_id)
+    return hit if hit is not None and hit.expires > time.time() else None
 
 
-def _resolve_preview(video_id: str, fmt: str | None = None) -> tuple[str, str] | None:
-    """Resolve (and cache) a direct audio URL + content-type for a video.
-    Cached because every Range request (seek) would otherwise re-run yt-dlp."""
+def _preview_pending(video_id: str) -> bool:
+    """Cached or being resolved: asking for it costs no new resolution."""
+    return _preview_fresh(video_id) is not None or video_id in _preview_inflight
+
+
+def _preview_ttl(formats: list[dict]) -> float:
+    """Keep the URLs until shortly before YouTube's own `expire` (about 6 h)."""
     now = time.time()
-    key = _preview_key(video_id, fmt)
-    hit = _preview_cache.get(key)
-    if hit and hit[2] > now:
-        return hit[0], hit[1]
+    for f in formats:
+        exp = parse_qs(urlparse(f["url"]).query).get("expire", [""])[0]
+        if exp.isdigit():
+            return max(60.0, min(_PREVIEW_TTL_MAX, int(exp) - now - 600))
+    return _PREVIEW_TTL
+
+
+def _preview_cache_put(video_id: str, entry: _Resolved) -> None:
+    """Insert with a bound: drop expired entries first, then the soonest-to-
+    expire, so the cache can't grow without limit over a long-running process."""
+    now = time.time()
+    with _preview_lock:
+        if len(_preview_cache) >= _PREVIEW_CACHE_MAX:
+            for k in [k for k, v in _preview_cache.items() if v.expires <= now]:
+                _preview_cache.pop(k, None)
+            while len(_preview_cache) >= _PREVIEW_CACHE_MAX:
+                oldest = min(_preview_cache, key=lambda k: _preview_cache[k].expires)
+                _preview_cache.pop(oldest, None)
+        _preview_cache[video_id] = entry
+
+
+def _resolve_formats(video_id: str) -> _Resolved | None:
+    """Every audio format of a video, from the cache or yt-dlp. Blocking: runs
+    on the extraction pool or the warm-up pool. A video already being resolved
+    (a warm-up, another client) is waited for instead of resolved twice."""
+    hit = _preview_fresh(video_id)
+    if hit is not None:
+        return hit
+    with _preview_lock:
+        fut = _preview_inflight.get(video_id)
+        owner = fut is None
+        if owner:
+            fut = _preview_inflight[video_id] = concurrent.futures.Future()
+    if not owner:
+        try:
+            return fut.result(timeout=config.EXTRACTION_TIMEOUT_SEC)
+        except concurrent.futures.TimeoutError:
+            return None
+    res = None
     try:
-        info = ytDownloaderFunctions.get_audio_stream_url(
-            f"https://www.youtube.com/watch?v={video_id}", prefer=fmt
-        )
+        info = ytDownloaderFunctions.get_audio_formats(f"https://www.youtube.com/watch?v={video_id}")
+        formats = info.get("formats") or []
+        fallback = {"url": info["url"], "ext": info.get("ext")} if info.get("url") else None
+        if formats or fallback:
+            res = _Resolved(formats, fallback, time.time() + _preview_ttl(formats))
+            _preview_cache_put(video_id, res)
     except Exception:
         traceback.print_exc()
+    finally:
+        with _preview_lock:
+            _preview_inflight.pop(video_id, None)
+        fut.set_result(res)
+    return res
+
+
+def _pick_preview(res: _Resolved, fmt: str | None) -> tuple[str, str] | None:
+    """(direct url, content type) of the format to stream, skipping refused ones."""
+    f = ytDownloaderFunctions.pick_audio_format(res.formats, fmt, res.refused)
+    if f is None and res.fallback and res.fallback["url"] not in res.refused:
+        f = res.fallback
+    if f is None:
         return None
-    direct = info.get("url")
-    if not direct:
-        return None
-    ct = _PREVIEW_CONTENT_TYPES.get((info.get("ext") or "").lower(), "audio/webm")
-    _preview_cache_put(key, (direct, ct, now + _PREVIEW_TTL))
-    return direct, ct
+    return f["url"], _PREVIEW_CONTENT_TYPES.get((f.get("ext") or "").lower(), "audio/webm")
 
 
 def _open_preview_upstream(direct: str, range_header: str | None):
@@ -2821,7 +2885,8 @@ async def preview_track(
     Proxy-stream a not-yet-downloaded track's audio from YouTube so it can be
     previewed before downloading. YouTube media URLs are IP-locked and expire,
     so we relay the bytes here rather than redirecting the browser. Honors Range
-    for seeking, and retries once with a fresh URL if the cached one 403s.
+    for seeking. A URL YouTube refuses (403) gives way to the next format of the
+    same resolution, and only then to a fresh one.
     `?format=m4a` asks for AAC (the desktop app has no Opus decoder).
 
     The yt-dlp resolution + upstream open are blocking and network-bound, so they
@@ -2832,18 +2897,16 @@ async def preview_track(
     # Rate-limit only the expensive path — a fresh yt-dlp resolve. Seeking re-hits
     # this endpoint with Range requests against the already-cached URL; charging
     # those against the budget would 429 a scrub mid-track.
-    key = _preview_key(video_id, fmt)
-    _hit = _preview_cache.get(key)
-    if not (_hit and _hit[2] > time.time()):
+    if not _preview_pending(video_id):
         _enforce_extraction_budget(user)
     range_header = request.headers.get("range") or request.headers.get("Range")
 
-    async def resolve() -> tuple[str, str]:
-        """Resolve (and cache) the direct URL in the extraction pool. Safe to
+    async def resolve() -> _Resolved:
+        """Resolve (and cache) the formats in the extraction pool. Safe to
         abandon on timeout — it opens no socket, so nothing leaks."""
         try:
             resolved = await run_extraction(
-                lambda: _resolve_preview(video_id, fmt),
+                lambda: _resolve_formats(video_id),
                 timeout=config.EXTRACTION_TIMEOUT_SEC,
             )
         except asyncio.TimeoutError:
@@ -2863,16 +2926,29 @@ async def preview_track(
             traceback.print_exc()
             raise HTTPException(status_code=502, detail="upstream fetch failed")
 
-    direct, content_type = await resolve()
-    client, upstream = await open_upstream(direct)
-
-    # A 403 usually means the cached URL went stale — re-resolve once.
-    if upstream.status_code == 403:
+    res = await resolve()
+    renewed = False
+    tries = 0
+    while True:
+        picked = _pick_preview(res, fmt) if tries < _PREVIEW_FORMAT_TRIES else None
+        if picked is None:
+            # Every format tried (or refused): the URLs went stale — resolve once more.
+            if renewed:
+                raise HTTPException(status_code=502, detail="upstream refused the audio")
+            with _preview_lock:
+                if _preview_cache.get(video_id) is res:
+                    _preview_cache.pop(video_id, None)
+            res = await resolve()
+            renewed, tries = True, 0
+            continue
+        direct, content_type = picked
+        client, upstream = await open_upstream(direct)
+        if upstream.status_code != 403:
+            break
         upstream.close()
         client.close()
-        _preview_cache.pop(key, None)
-        direct, content_type = await resolve()
-        client, upstream = await open_upstream(direct)
+        res.refused.add(direct)
+        tries += 1
 
     headers = {"Accept-Ranges": "bytes"}
     for h in ("Content-Range", "Content-Length"):
@@ -2893,6 +2969,51 @@ async def preview_track(
         media_type=upstream.headers.get("Content-Type", content_type),
         headers=headers,
     )
+
+
+# Warm-ups resolve on a pool of their own so they never hold up a search or a
+# tap waiting on the extraction pool. Every one is a request to YouTube with the
+# shared cookies, hence the caps: per user, for everyone, and on the queue.
+_warm_pool = ThreadPoolExecutor(max_workers=config.PREVIEW_WARM_WORKERS, thread_name_prefix="preview-warm")
+_warm_user_limiter = rate_limit.SlidingWindowLimiter(config.PREVIEW_WARM_PER_MIN, 60)
+_warm_global_limiter = rate_limit.SlidingWindowLimiter(config.PREVIEW_WARM_GLOBAL_PER_MIN, 60)
+_warm_queued = {"n": 0}
+
+
+class PreviewWarmRequest(BaseModel):
+    # Most wanted first: the queue's next track, then what's on screen.
+    ids: list[str] = Field(default_factory=list, max_length=20)
+
+
+def _warm_one(video_id: str) -> None:
+    try:
+        _resolve_formats(video_id)
+    finally:
+        with _preview_lock:
+            _warm_queued["n"] -= 1
+
+
+@app.post("/api/preview/warm", status_code=202)
+def warm_previews(body: PreviewWarmRequest, user: CurrentUser = Depends(current_user)):
+    """Resolve previews in the background so a later tap starts at once. Takes
+    what the caps allow, in order, and says how many it queued; the rest are
+    simply resolved when played."""
+    queued = 0
+    for video_id in dict.fromkeys(body.ids):
+        if not _VIDEO_ID_RE.match(video_id) or _preview_pending(video_id):
+            continue
+        with _preview_lock:
+            if _warm_queued["n"] >= config.PREVIEW_WARM_QUEUE_MAX:
+                break
+        if not user.is_admin and not _warm_user_limiter.check(user.user_id)[0]:
+            break
+        if not _warm_global_limiter.check("*")[0]:
+            break
+        with _preview_lock:
+            _warm_queued["n"] += 1
+        _warm_pool.submit(_warm_one, video_id)
+        queued += 1
+    return {"queued": queued}
 
 
 # ── Job history / queue management ────────────────────────────────────────────

@@ -1,9 +1,10 @@
-import { memo } from 'react'
+import { memo, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Check, CloudDownload, Heart, ListMusic, LoaderCircle } from 'lucide-react'
 import type { CatalogAccent, DailyMix, ExploreCard, ExternalCatalogItem, LibraryItem } from '@/shared/api/types'
 import { usePlayerActions } from '@/features/player/AudioPlayerProvider'
 import { usePreviewPlayback, useTrackPlayback } from '@/features/player/nowPlayingStore'
+import { usePreviewWarm } from '@/features/player/previewWarm'
 import { mixText, toPreviewItem } from '@/features/catalog/lib'
 import { explorePath, exploreTitle } from '@/features/explore/lib'
 import { useExternalDownload } from '@/features/catalog/useExternalDownload'
@@ -43,9 +44,11 @@ export const RemoteTrackCard = memo(function RemoteTrackCard({ item, own }: { it
   const player = usePlayerActions()
   const dl = useExternalDownload(item, { own })
   const { isCurrent, isPlaying } = usePreviewPlayback(item.video_id)
+  const cardRef = useRef<HTMLDivElement>(null)
+  usePreviewWarm(cardRef, item.video_id)
   const play = () => (isCurrent ? player.togglePlay() : player.play([toPreviewItem(item)]))
   return (
-    <div className="relative">
+    <div ref={cardRef} className="relative">
       <MediaCard
         art={<Cover src={item.thumbnail_url} size="md" />}
         title={item.title ?? item.video_id}

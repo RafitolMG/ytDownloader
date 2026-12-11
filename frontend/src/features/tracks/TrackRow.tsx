@@ -3,6 +3,7 @@ import { Check, CloudDownload, Ellipsis, Heart, LoaderCircle, Play, Plus } from 
 import type { ExternalCatalogItem, LibraryItem } from '@/shared/api/types'
 import { usePlayerActions } from '@/features/player/AudioPlayerProvider'
 import { usePreviewPlayback, useTrackPlayback } from '@/features/player/nowPlayingStore'
+import { usePreviewWarm } from '@/features/player/previewWarm'
 import { toPreviewItem } from '@/features/catalog/lib'
 import { useExternalDownload } from '@/features/catalog/useExternalDownload'
 import { fmtDuration } from '@/shared/lib/format'
@@ -149,6 +150,8 @@ export const RemoteTrackRow = memo(function RemoteTrackRow({
   const player = usePlayerActions()
   const dl = useExternalDownload(item, { own, playlistId: into?.id })
   const { isCurrent, isPlaying } = usePreviewPlayback(item.video_id)
+  const rowRef = useRef<HTMLLIElement>(null)
+  usePreviewWarm(rowRef, item.video_id)
   const title = item.title ?? item.video_id
   const open = (anchor: TrackMenuRequest['anchor']) => openTrackMenu({ anchor, track: { remote: item }, ...menu })
 
@@ -166,6 +169,7 @@ export const RemoteTrackRow = memo(function RemoteTrackRow({
 
   return (
     <li
+      ref={rowRef}
       className={`track-row cv-row group/row is-remote ${isCurrent ? 'is-current' : ''}`}
       onContextMenu={(e) => {
         e.preventDefault()

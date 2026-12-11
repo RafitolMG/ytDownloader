@@ -184,6 +184,13 @@ LOGIN_FAIL_DELAY_SEC: float = float(_env("YTDL_LOGIN_FAIL_DELAY_SEC", "0.5"))
 # core count by default. EXTRACTION_TIMEOUT_SEC bounds a single request → 504.
 EXTRACTION_WORKERS: int = int(_env("YTDL_EXTRACTION_WORKERS", "0")) or min(4, (os.cpu_count() or 4))
 EXTRACTION_TIMEOUT_SEC: float = float(_env("YTDL_EXTRACTION_TIMEOUT_SEC", "45"))
+# Preview warm-ups (POST /api/preview/warm): resolutions made before a tap.
+# Each is a YouTube request with the shared cookies, so they're capped per user
+# (admins exempt), for everyone, and on how many may wait their turn.
+PREVIEW_WARM_WORKERS: int = int(_env("YTDL_PREVIEW_WARM_WORKERS", "4"))
+PREVIEW_WARM_PER_MIN: int = int(_env("YTDL_PREVIEW_WARM_PER_MIN", "40"))
+PREVIEW_WARM_GLOBAL_PER_MIN: int = int(_env("YTDL_PREVIEW_WARM_GLOBAL_PER_MIN", "120"))
+PREVIEW_WARM_QUEUE_MAX: int = int(_env("YTDL_PREVIEW_WARM_QUEUE_MAX", "40"))
 
 # Max background download jobs (single video / playlist / tracklist import) that
 # run concurrently. Each is a long-running yt-dlp + ffmpeg pipeline that eats
