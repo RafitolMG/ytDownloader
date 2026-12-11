@@ -17,6 +17,44 @@ export global Session {
     callback open-url(string);
 }
 
+export struct SignupForm {
+    name: string,
+    surname: string,
+    username: string,
+    email: string,
+    password: string,
+    code: string,
+}
+
+// One flag per field of the sign-up form.
+export struct SignupFields {
+    name: bool,
+    surname: bool,
+    username: bool,
+    email: bool,
+    password: bool,
+    code: bool,
+}
+
+// The sign-up form (pages/register.slint); it waits on Session.busy, like the login.
+export global Signup {
+    // The server creates accounts itself. Without it the login's link opens
+    // Session.register-url in the browser.
+    in property <bool> enabled;
+    // The form is on screen instead of the login.
+    in property <bool> open;
+    in property <string> error;
+    // Fields the server turned down; each one clears when it's edited.
+    in-out property <SignupFields> refused;
+    // Bumped on every refusal: the form focuses the first refused field.
+    in property <int> tries;
+    // To the form (true) or back to the login.
+    callback show(bool);
+    // The fields that break the server's limits.
+    pure callback check(SignupForm) -> SignupFields;
+    callback submit(SignupForm);
+}
+
 export global Nav {
     // Route name (home, search, library, downloads, liked, playlist, album,
     // artist, mix, radio, explore, explore-playlist, stats, import, settings,
