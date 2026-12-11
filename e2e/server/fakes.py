@@ -697,6 +697,17 @@ HOMEAUTH_USERS = {
 _refresh_tokens: dict[str, str] = {}
 _refresh_lock = threading.Lock()
 
+# The access code HomeAuth wants for a sign-up (the real one rotates).
+FAKE_ACCESS_CODE = "246810"
+_SEEDED_USERS = set(HOMEAUTH_USERS)
+
+
+def reset_homeauth() -> None:
+    """Forget the accounts tests created."""
+    with _refresh_lock:
+        for name in set(HOMEAUTH_USERS) - _SEEDED_USERS:
+            del HOMEAUTH_USERS[name]
+
 
 def _json(request: httpx.Request, status: int, body, headers=None) -> httpx.Response:
     return httpx.Response(status, json=body, headers=headers, request=request)
@@ -717,6 +728,26 @@ def _homeauth(request: httpx.Request) -> httpx.Response:
             request, 200,
             {"accessToken": "at-" + uuid.uuid4().hex, "expiresIn": 3600,
              "user": {"id": user["id"], "username": name, "role": user["role"]}},
+            headers={"set-cookie": f"homeauth_refresh={token}; Path=/auth; HttpOnly"},
+        )
+    if path == "/auth/register":
+        if request.headers.get("x-mfa-code") != FAKE_ACCESS_CODE:
+            return _json(request, 403, {"status": 403, "error": "Forbidden", "message": "Invalid or expired MFA code"})
+        body = json.loads(request.content or b"{}")
+        name = (body.get("username") or "").lower()
+        email = (body.get("email") or "").lower()
+        with _refresh_lock:
+            if name in HOMEAUTH_USERS:
+                return _json(request, 409, {"status": 409, "error": "Conflict", "message": "Username already in use"})
+            if any(u.get("email") == email for u in HOMEAUTH_USERS.values()) or email.split("@")[0] in _SEEDED_USERS:
+                return _json(request, 409, {"status": 409, "error": "Conflict", "message": "Email already in use"})
+            user = HOMEAUTH_USERS[name] = {"password": body.get("password"), "id": f"u-new-{name}", "role": "USER", "email": email}
+            token = uuid.uuid4().hex
+            _refresh_tokens[token] = name
+        return _json(
+            request, 201,
+            {"accessToken": "at-" + uuid.uuid4().hex, "expiresIn": 3600,
+             "user": {"id": user["id"], "username": name, "role": "USER"}},
             headers={"set-cookie": f"homeauth_refresh={token}; Path=/auth; HttpOnly"},
         )
     if path in ("/auth/refresh", "/auth/logout"):

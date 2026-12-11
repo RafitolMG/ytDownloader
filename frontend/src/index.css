@@ -1433,6 +1433,21 @@ svg.lucide {
 .login-field {
   padding-right: 1rem;
 }
+/* A field the checks or the server flagged. */
+.login-field:has(> [aria-invalid='true']) {
+  border-color: var(--color-crit);
+}
+.login-field:has(> [aria-invalid='true']):focus-within {
+  box-shadow:
+    0 0 0 3px rgba(255, 120, 133, 0.18),
+    0 8px 24px rgba(0, 0, 0, 0.35);
+}
+/* Sign-up has more to fill in: room for first and last name side by side. */
+@media (min-width: 640px) {
+  .login-form-wide {
+    max-width: 30rem;
+  }
+}
 .login-input {
   min-width: 0;
   flex: 1;

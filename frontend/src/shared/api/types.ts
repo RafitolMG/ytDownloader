@@ -576,3 +576,13 @@ export type YtmPlaylist = {
   /** The in-app copy, when it was imported already. */
   playlist_id: string | null
 }
+
+/** What POST /api/auth/register takes. `code` is HomeAuth's current access code. */
+export type RegisterForm = {
+  name: string
+  surname: string
+  username: string
+  email: string
+  password: string
+  code: string
+}

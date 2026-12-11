@@ -40,6 +40,7 @@ def _configure_env(mode: str, run_dir: str) -> None:
         "YTDL_RATELIMIT_PER_MIN": "100000",
         "YTDL_LOGIN_RATELIMIT_MAX": "100000",
         "YTDL_LOGIN_RATELIMIT_GLOBAL_MAX": "100000",
+        "YTDL_REGISTER_RATELIMIT_MAX": "100000",
         "YTDL_LOGIN_FAIL_DELAY_SEC": "0",
     })
     if mode == "bypass":
@@ -140,6 +141,7 @@ def main() -> None:
             routes._jobs.clear()
             routes._cancelled.clear()
             seed.seed(db, config.LIBRARY_DIR, fakes.MEDIA)
+            fakes.reset_homeauth()
             _clear_process_caches()
 
         async def e2e_reset():
