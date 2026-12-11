@@ -10,6 +10,7 @@ import {
   liked,
   openFullCatalog,
   openTrackMenu,
+  playlistRows,
   seedPlaylist,
   test,
   toast,
@@ -32,7 +33,7 @@ const heading = (page: Page, name: string) => page.getByRole('heading', { name, 
 const meta = (page: Page, text: string) => main(page).getByText(new RegExp(`^(?:·\\s*)?${esc(text)}$`))
 const rows = (page: Page) => main(page).getByRole('button', { name: /^Play: / })
 const rowTitles = (page: Page) =>
-  rows(page).evaluateAll((els) => els.map((e) => (e.getAttribute('aria-label') ?? '').replace(/^Play: /, '')))
+  playlistRows(page).evaluateAll((els) => els.map((e) => (e.getAttribute('aria-label') ?? '').replace(/^Play: /, '')))
 const expectOrder = (page: Page, titles: string[]) => expect.poll(() => rowTitles(page)).toEqual(titles)
 const orderSaved = (page: Page, id = 'pl-late_night') =>
   page.waitForResponse((r) => r.url().endsWith(`/api/playlists/${id}/order`) && r.request().method() === 'PATCH' && r.ok())
@@ -365,7 +366,7 @@ test.describe('a playlist page', () => {
     await search.fill('qwertyuiop')
     await expect(main(page).getByText('Nothing matches "qwertyuiop"')).toBeVisible()
     await page.getByRole('button', { name: 'Clear search' }).click()
-    await expect(rows(page).first()).toHaveAccessibleName(`Play: ${tracks[0].title}`)
+    await expect(playlistRows(page).first()).toHaveAccessibleName(`Play: ${tracks[0].title}`)
   })
 })
 

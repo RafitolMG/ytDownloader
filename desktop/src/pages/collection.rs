@@ -37,6 +37,14 @@ pub struct CollState {
     pub playlist: Option<PlaylistDetail>,
     /// Bumped per load, so a late answer for another page is dropped.
     pub gen: u64,
+    /// Your playlist's recommendations: the songs, which re-roll they come
+    /// from, the newest request, and the catalog ones on their way in.
+    pub recs: Vec<Track>,
+    pub recs_roll: u32,
+    pub recs_gen: u64,
+    pub recs_adding: std::collections::HashSet<String>,
+    /// The newest quiet reload of the playlist (`playlist_refresh`).
+    pub refresh_gen: u64,
 }
 
 /// Lowercase without accents, for the filter.
@@ -174,6 +182,9 @@ impl App {
         g.set_remote_more(SharedString::default());
         g.set_shelves(ModelRc::default());
         g.set_empty_plain(false);
+        g.set_recs(ModelRc::default());
+        g.set_recs_loading(false);
+        g.set_recs_busy(false);
         gen
     }
 
@@ -425,11 +436,44 @@ impl App {
                     return;
                 }
                 match r {
-                    Ok(p) => app.playlist_loaded(p),
+                    Ok(p) => {
+                        app.playlist_loaded(p);
+                        app.load_recs(false);
+                    }
                     Err(e) => app.coll_failed(&e),
                 }
             },
         );
+    }
+
+    /// The playlist on screen again without clearing the page first (no
+    /// skeletons, the scroll and the recommendations stay): a song went in.
+    pub fn playlist_refresh(self: &Rc<Self>, id: &str) {
+        if !self.playlist_shown(id) {
+            return;
+        }
+        let (gen, n) = {
+            let mut c = self.coll.borrow_mut();
+            c.refresh_gen += 1;
+            (c.gen, c.refresh_gen)
+        };
+        let api = self.api();
+        let path = format!("/api/playlists/{}", api::enc(id));
+        self.fetch(async move { api.get::<PlaylistDetail>(&path).await }, move |app, r| {
+            if !app.coll_current(gen) || app.coll.borrow().refresh_gen != n {
+                return;
+            }
+            if let Ok(p) = r {
+                app.playlist_loaded(p);
+                app.recs_trim(true);
+            }
+        });
+    }
+
+    /// This playlist is on screen, loaded.
+    pub fn playlist_shown(&self, id: &str) -> bool {
+        let r = self.current();
+        r.page == "playlist" && r.arg == id && self.coll.borrow().playlist.as_ref().map(|p| p.id == id).unwrap_or(false)
     }
 
     fn playlist_loaded(self: &Rc<Self>, p: PlaylistDetail) {

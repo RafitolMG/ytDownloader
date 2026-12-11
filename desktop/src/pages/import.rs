@@ -1,9 +1,13 @@
-//! Import a wishlist: a public Spotify playlist link, or a list (Exportify
-//! CSV or "Artist - Title" lines). The server finds each song on YouTube
-//! Music and downloads it; the job is followed over its progress socket.
+//! Import into the library: a YouTube or YouTube Music playlist link, which is
+//! downloaded as is, or a wishlist — a public Spotify playlist link, or a list
+//! (Exportify CSV or "Artist - Title" lines) — whose songs the server finds on
+//! YouTube Music one by one. Admins also get the playlists of the YouTube Music
+//! account the server signs in with. Either way the job is followed over its
+//! progress socket.
 
 use crate::app::App;
 use crate::*;
+use serde::Deserialize;
 use serde_json::{json, Value};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use std::rc::Rc;
@@ -24,6 +28,37 @@ pub struct ImportState {
     skipped: i64,
     skips: Vec<(String, String)>,
     socket: Option<tokio::task::JoinHandle<()>>,
+    /// The YouTube Music account's playlists; kept across imports.
+    ytm: Vec<YtmPlaylist>,
+    ytm_error: String,
+}
+
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+pub struct YtmPlaylist {
+    id: String,
+    title: String,
+    count: Option<i64>,
+    thumbnail: Option<String>,
+    url: String,
+    /// The in-app copy, when it was imported already.
+    playlist_id: Option<String>,
+}
+
+/// A YouTube or YouTube Music playlist link, which is downloaded as is rather
+/// than searched for track by track.
+fn youtube_playlist_url(text: &str) -> Option<String> {
+    let s = text.trim();
+    if s.is_empty() || s.contains(char::is_whitespace) {
+        return None;
+    }
+    let u = url::Url::parse(s).ok()?;
+    if !matches!(u.scheme(), "http" | "https") {
+        return None;
+    }
+    let host = u.host_str()?.to_ascii_lowercase();
+    let youtube = host == "youtu.be" || host == "youtube.com" || host.ends_with(".youtube.com");
+    let list = u.query_pairs().any(|(k, v)| k == "list" && !v.is_empty());
+    (youtube && list).then(|| s.to_string())
 }
 
 /// Exportify names its files after the playlist, lowercased and with `_` for
@@ -65,6 +100,12 @@ impl App {
                 },
             );
         });
+        let weak = Rc::downgrade(self);
+        g.on_ytm_import(move |i| {
+            if let Some(app) = weak.upgrade() {
+                app.import_account_playlist(i as usize);
+            }
+        });
     }
 
     fn import_start(self: &Rc<Self>) {
@@ -72,7 +113,35 @@ impl App {
         let g = ui.global::<Imp>();
         let source = g.get_source().trim().to_string();
         let name = g.get_name().trim().to_string();
-        if source.is_empty() || self.import.borrow().phase == "running" {
+        if source.is_empty() {
+            return;
+        }
+        let name = if name.is_empty() { Value::Null } else { Value::String(name) };
+        let (path, body) = match youtube_playlist_url(&source) {
+            Some(url) => ("/api/download-playlist", json!({ "url": url, "name": name })),
+            None => ("/api/import/tracklist", json!({ "source": source, "name": name })),
+        };
+        self.import_run(path, body, String::new());
+    }
+
+    fn import_account_playlist(self: &Rc<Self>, index: usize) {
+        let Some(p) = self.import.borrow().ytm.get(index).cloned() else { return };
+        let title = self.ytm_title(&p);
+        self.import_run("/api/download-playlist", json!({ "url": p.url, "name": title }), title);
+    }
+
+    fn ytm_title(&self, p: &YtmPlaylist) -> String {
+        if p.id == "LM" {
+            self.t("import.ytmLiked")
+        } else {
+            p.title.clone()
+        }
+    }
+
+    /// Starts an import job and follows it; `title` shows until the server
+    /// names the playlist.
+    fn import_run(self: &Rc<Self>, path: &'static str, body: Value, title: String) {
+        if self.import.borrow().phase == "running" {
             return;
         }
         let gen = {
@@ -81,13 +150,14 @@ impl App {
                 h.abort();
             }
             let gen = s.gen + 1;
-            *s = ImportState { gen, phase: "running", ..Default::default() };
+            let ytm = std::mem::take(&mut s.ytm);
+            let ytm_error = std::mem::take(&mut s.ytm_error);
+            *s = ImportState { gen, phase: "running", playlist: title, ytm, ytm_error, ..Default::default() };
             gen
         };
         self.import_render();
         let api = self.api();
-        let body = json!({ "source": source, "name": if name.is_empty() { Value::Null } else { Value::String(name) } });
-        self.fetch(async move { api.post::<Value>("/api/import/tracklist", body).await }, move |app, r| {
+        self.fetch(async move { api.post::<Value>(path, body).await }, move |app, r| {
             if app.import.borrow().gen != gen {
                 return;
             }
@@ -229,6 +299,60 @@ impl App {
         self.refresh_library();
         self.refresh_lists();
         self.poll_jobs();
+        self.load_ytm_playlists();
+    }
+
+    /// The account's playlists, for admins. Hidden when the server has no
+    /// cookies (409) or predates the list (404).
+    pub fn load_ytm_playlists(self: &Rc<Self>) {
+        if !self.ui().global::<Session>().get_admin() {
+            {
+                let mut s = self.import.borrow_mut();
+                s.ytm.clear();
+                s.ytm_error.clear();
+            }
+            self.ytm_render();
+            return;
+        }
+        let api = self.api();
+        self.fetch(async move { api.get::<Vec<YtmPlaylist>>("/api/ytm/playlists").await }, |app, r| {
+            {
+                let mut s = app.import.borrow_mut();
+                match r {
+                    Ok(list) => {
+                        s.ytm = list;
+                        s.ytm_error.clear();
+                    }
+                    Err(e) if e.status == 404 || e.status == 409 => {
+                        s.ytm.clear();
+                        s.ytm_error.clear();
+                    }
+                    Err(e) => {
+                        s.ytm.clear();
+                        s.ytm_error = e.message;
+                    }
+                }
+            }
+            app.ytm_render();
+        });
+    }
+
+    fn ytm_render(self: &Rc<Self>) {
+        let ui = self.ui();
+        let g = ui.global::<Imp>();
+        let s = self.import.borrow();
+        let rows: Vec<YtmRow> = s
+            .ytm
+            .iter()
+            .map(|p| YtmRow {
+                title: self.ytm_title(p).into(),
+                count: p.count.map(|n| self.tp("common.tracks", &[("n", &n.to_string())])).unwrap_or_default().into(),
+                cover: p.thumbnail.clone().unwrap_or_default().into(),
+                playlist: p.playlist_id.clone().unwrap_or_default().into(),
+            })
+            .collect();
+        g.set_ytm(ModelRc::new(VecModel::from(rows)));
+        g.set_ytm_error(s.ytm_error.clone().into());
     }
 
     pub fn import_render(self: &Rc<Self>) {
@@ -250,5 +374,34 @@ impl App {
         g.set_problems(count("import.problems", s.skips.len() as i64).into());
         let skips: Vec<ImportSkip> = s.skips.iter().map(|(t, m)| ImportSkip { title: SharedString::from(t.as_str()), message: SharedString::from(m.as_str()) }).collect();
         g.set_skips(ModelRc::new(VecModel::from(skips)));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn youtube_playlist_links_are_told_apart_from_lists() {
+        let ok = [
+            "https://music.youtube.com/playlist?list=PLabc",
+            " https://www.youtube.com/playlist?list=LM ",
+            "https://www.youtube.com/watch?v=abc&list=PLabc",
+            "https://youtu.be/abc?list=PLabc",
+        ];
+        for u in ok {
+            assert_eq!(youtube_playlist_url(u).as_deref(), Some(u.trim()), "{u}");
+        }
+        let no = [
+            "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M",
+            "https://www.youtube.com/watch?v=abc",
+            "https://music.youtube.com/playlist?list=",
+            "https://notyoutube.com/playlist?list=PLabc",
+            "Quevedo - Columbia",
+            "https://music.youtube.com/playlist?list=PLabc\nRosalía - Despechá",
+        ];
+        for u in no {
+            assert_eq!(youtube_playlist_url(u), None, "{u}");
+        }
     }
 }

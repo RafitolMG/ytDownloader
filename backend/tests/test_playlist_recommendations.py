@@ -1,0 +1,91 @@
+"""Recommendations under a playlist, and adding a YouTube Music one to it."""
+import asyncio
+
+import pytest
+from fastapi import HTTPException
+
+from src import db
+from src.api import routes
+from src.auth import CurrentUser
+from src.engine import recommend, related
+from tests.test_engine import CATALOG, USER, _seed_catalog
+
+
+def _user(uid=USER, role=db.ROLE_USER):
+    return CurrentUser(session_id="s", user_id=uid, username=uid, role=role)
+
+
+def _radio(monkeypatch, items):
+    lists = {v: items for v, *_ in CATALOG}
+    monkeypatch.setattr(related, "related_many", lambda seeds, timeout=0: {s: lists.get(s, []) for s in seeds})
+
+
+def test_recommendations_are_like_the_playlist_and_not_in_it(monkeypatch):
+    _seed_catalog()
+    _radio(monkeypatch, [
+        {"video_id": "recExt00001", "title": "Luna Nueva", "artist": "Luna Roja", "duration_sec": 200},
+        {"video_id": "engB0000001", "title": "Asfalto", "artist": "Sol Negro"},
+        {"video_id": "recOther001", "title": "Noche de Verano", "artist": "Luna Roja", "duration_sec": 200},
+        {"video_id": "recTooLong1", "title": "Sesión", "artist": "Luna Roja", "duration_sec": 4000},
+    ])
+    playlist = ["engA0000001", "engA0000002"]
+    out = recommend.for_playlist(USER, playlist, limit=6)
+    vids = [o["video_id"] for o in out]
+
+    assert not set(vids) & set(playlist)
+    # another upload of a song already in the playlist is not a suggestion
+    assert "recOther001" not in vids
+    assert [o["video_id"] for o in out if o["source"] == "external"] == ["recExt00001"]
+    catalog = [o for o in out if o["source"] == "catalog"]
+    assert catalog and all(o["codec"] == "mp3" for o in catalog)
+    assert out[0]["source"] == "catalog" and out[1]["source"] == "external"
+    assert len(out) <= 6
+
+
+def test_an_empty_playlist_has_no_recommendations():
+    assert recommend.for_playlist(USER, []) == []
+
+
+def _playlist(pid, owner):
+    if db.get_playlist(pid) is None:
+        db.create_playlist(playlist_id=pid, owner_id=owner, name=pid)
+
+
+def test_only_the_owner_gets_recommendations():
+    _playlist("pl-rec-theirs", "u-someone-else")
+    with pytest.raises(HTTPException) as e:
+        asyncio.run(routes.playlist_recommendations("pl-rec-theirs", user=_user(), _rl=_user()))
+    assert e.value.status_code == 403
+
+
+@pytest.mark.parametrize("body, status", [
+    ({"playlist_id": "pl-rec-theirs"}, 403),
+    ({"playlist_id": "pl-rec-missing"}, 404),
+    ({"playlist_id": "pl-rec-mine", "as_file": True}, 400),
+])
+def test_a_download_only_goes_into_a_playlist_of_yours(body, status):
+    _playlist("pl-rec-theirs", "u-someone-else")
+    _playlist("pl-rec-mine", USER)
+    req = routes.DownloadRequest(url="https://www.youtube.com/watch?v=recExt00001", format_code="mp3-320", **body)
+    with pytest.raises(HTTPException) as e:
+        routes.start_download(req, user=_user(), _rl=_user())
+    assert e.value.status_code == status
+
+
+def test_a_download_lands_in_the_playlist(monkeypatch, tmp_path):
+    vid = "recInLib001"
+    audio = tmp_path / "a.mp3"
+    audio.write_bytes(b"x")
+    db.register_track(
+        video_id=vid, codec="mp3", bitrate="320", title="t", artist="a", duration_sec=200,
+        thumbnail_url=None, source_url="u", file_path=str(audio), file_size=1, sha256=None,
+    )
+    _playlist("pl-rec-land", USER)
+    monkeypatch.setattr(routes.ytDownloaderFunctions, "get_single_video_info", lambda url: {
+        "id": vid, "title": "t", "uploader": "a", "thumbnail": None, "duration_sec": 200,
+        "webpage_url": f"https://www.youtube.com/watch?v={vid}",
+    })
+    monkeypatch.setattr(routes, "_submit_job", lambda target: target())
+    req = routes.DownloadRequest(url=f"https://www.youtube.com/watch?v={vid}", format_code="mp3-320", playlist_id="pl-rec-land")
+    routes.start_download(req, user=_user(), _rl=_user())
+    assert [t["video_id"] for t in db.list_playlist_tracks("pl-rec-land")] == [vid]

@@ -1,14 +1,24 @@
 import { Theme } from "../theme.slint";
 import { T } from "../i18n.slint";
 import { Icons } from "../icons.slint";
-import { Nav } from "../state.slint";
+import { Nav, Session } from "../state.slint";
 import { Button, Variant, Icon } from "../widgets/base.slint";
 import { Page, PageTitle, ScrollBar } from "../widgets/page.slint";
 import { Notice, Section } from "../widgets/cards.slint";
+import { Cover } from "../widgets/cover.slint";
 
 export struct ImportSkip {
     title: string,
     message: string,
+}
+
+// A playlist of the YouTube Music account the server signs in with.
+export struct YtmRow {
+    title: string,
+    count: string,
+    cover: string,
+    // the in-app copy, "" until it's imported
+    playlist: string,
 }
 
 export global Imp {
@@ -28,19 +38,26 @@ export global Imp {
     in property <string> skipped-text;
     in property <string> problems;
     in property <[ImportSkip]> skips;
+    in property <[YtmRow]> ytm;
+    in property <string> ytm-error;
     callback start();
     callback upload();
+    callback ytm-import(int);
 }
 
 // .settings-card
 component Panel inherits Rectangle {
+    in property <length> padding-y: 20px;
     border-radius: 6px;
     background: #24124099;
     border-width: 1px;
     border-color: #b537f226;
     height: col.preferred-height;
     col := VerticalLayout {
-        padding: 20px;
+        padding-left: 20px;
+        padding-right: 20px;
+        padding-top: root.padding-y;
+        padding-bottom: root.padding-y;
         @children
     }
 }
@@ -163,6 +180,12 @@ component Small inherits Text {
 
 export component ImportPage inherits Page {
     property <bool> running: Imp.phase == "running";
+    // An import started from the account's list reports below the form: scroll
+    // down far enough to see it (never up).
+    function reveal-progress() {
+        let bottom = form.absolute-position.y - root.absolute-position.y - root.scroll-y + form.height + 24px + 160px;
+        root.scroll-y = -max(-root.scroll-y, bottom - root.visible-height);
+    }
     HorizontalLayout {
         alignment: start;
         VerticalLayout {
@@ -171,7 +194,51 @@ export component ImportPage inherits Page {
             Rectangle { height: 8px; }
             Para { text: T.tr("import.intro"); }
             Rectangle { height: 24px; }
-            Panel {
+            if Session.admin && Imp.ytm.length > 0: Section {
+                title: T.tr("import.ytmTitle");
+                note: T.tr("import.ytmHint");
+                Panel {
+                    padding-y: 4px;
+                    for p[i] in Imp.ytm: VerticalLayout {
+                        if i > 0: Rectangle { height: 1px; background: Theme.border-soft; }
+                        HorizontalLayout {
+                            padding-top: 8px;
+                            padding-bottom: 8px;
+                            spacing: 12px;
+                            Cover { url: p.cover; px: 48; width: 48px; height: 48px; }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                Text { height: 24px; vertical-alignment: center; text: p.title; font-size: 16px; color: Theme.ink-hi; overflow: elide; }
+                                if p.count != "": Small { text: p.count; color: Theme.ink-lo; }
+                            }
+                            if p.playlist != "": VerticalLayout {
+                                alignment: center;
+                                Button { size: "sm"; variant: Variant.ghost; text: T.tr("import.ytmOpen"); clicked => { Nav.go("playlist", p.playlist); } }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                Button {
+                                    size: "sm";
+                                    variant: p.playlist != "" ? Variant.secondary : Variant.cool;
+                                    icon: p.playlist != "" ? Icons.refresh-cw : Icons.download;
+                                    enabled: !root.running;
+                                    text: p.playlist != "" ? T.tr("import.ytmUpdate") : T.tr("import.start");
+                                    clicked => {
+                                        Imp.ytm-import(i);
+                                        root.reveal-progress();
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if Session.admin && Imp.ytm-error != "": VerticalLayout {
+                padding-bottom: 24px;
+                Notice { error: true; icon: Icons.alert-triangle; title: T.tr("import.ytmFailed"); hint: Imp.ytm-error; }
+            }
+            form := Panel {
                 // an inline label: it sits on the card's 24px line, by the baseline
                 Rectangle {
                     height: 24px;

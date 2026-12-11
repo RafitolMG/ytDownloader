@@ -11,6 +11,8 @@ export type DownloadState = {
   pct: number
   jobId?: string
   error?: string
+  /** The playlist this download goes into (a playlist recommendation). */
+  playlistId?: string
 }
 
 const states = new Map<string, DownloadState>()
@@ -62,22 +64,29 @@ function scheduleRefresh(qc: QueryClient) {
   }, 1200)
 }
 
-function follow(id: string, jobId: string, qc: QueryClient) {
+function follow(id: string, jobId: string, qc: QueryClient, playlistId?: string) {
   let ended = false
   const ws = new WebSocket(wsUrl(`/ws/progress/${jobId}`))
   const finish = (ok: boolean, error?: string) => {
     if (ended) return
     ended = true
-    set(id, { phase: ok ? 'done' : 'error', pct: ok ? 100 : states.get(id)?.pct ?? 0, jobId, error })
+    set(id, { phase: ok ? 'done' : 'error', pct: ok ? 100 : states.get(id)?.pct ?? 0, jobId, error, playlistId })
     void qc.invalidateQueries({ queryKey: ['jobs'] })
-    if (ok) scheduleRefresh(qc)
+    if (!ok) return
+    scheduleRefresh(qc)
+    // Show the song in its playlist now, not after the batched refresh.
+    if (playlistId) {
+      void qc.invalidateQueries({ queryKey: ['playlist', playlistId] })
+      void qc.invalidateQueries({ queryKey: ['playlists'] })
+    }
   }
+  const running = (pct: number) => set(id, { phase: 'running', pct, jobId, playlistId })
   ws.onmessage = (ev) => {
     const data = JSON.parse(ev.data) as WsEvent
-    if (data.type === 'progress') set(id, { phase: 'running', pct: data.value, jobId })
+    if (data.type === 'progress') running(data.value)
     else if (data.type === 'snapshot') {
       if (data.job.status === 'done') finish(true)
-      else set(id, { phase: 'running', pct: data.job.progress_pct ?? 0, jobId })
+      else running(data.job.progress_pct ?? 0)
     } else if (data.type === 'done') finish(true)
     else if (data.type === 'error') finish(false, data.message)
     else if (data.type === 'cancelled') finish(false)
@@ -90,7 +99,7 @@ function follow(id: string, jobId: string, qc: QueryClient) {
       const { jobs } = await api.jobs()
       const job = jobs.find((j) => j.id === jobId)
       if (job?.status === 'done') finish(true)
-      else if (job && ACTIVE_STATUSES.includes(job.status)) setTimeout(() => follow(id, jobId, qc), 2000)
+      else if (job && ACTIVE_STATUSES.includes(job.status)) setTimeout(() => follow(id, jobId, qc, playlistId), 2000)
       else finish(false, job?.error_message ?? undefined)
     } catch {
       finish(false)
@@ -101,24 +110,29 @@ function follow(id: string, jobId: string, qc: QueryClient) {
 export async function startDownload(
   item: Pick<ExternalCatalogItem, 'video_id' | 'source_url'>,
   qc: QueryClient,
-  opts: { own?: boolean } = {},
+  opts: { own?: boolean; playlistId?: string } = {},
 ): Promise<boolean> {
+  const { playlistId } = opts
   const cur = states.get(item.video_id)
-  if (cur && cur.phase !== 'error') return true
-  set(item.video_id, { phase: 'starting', pct: 0 })
+  // Already here or on its way. Putting it in a playlist still takes a
+  // request of its own once it has landed (the server then only adds it).
+  const intoPlaylist = playlistId && cur?.phase === 'done' && cur.playlistId !== playlistId
+  if (cur && cur.phase !== 'error' && !intoPlaylist) return true
+  set(item.video_id, { phase: 'starting', pct: 0, playlistId })
   try {
     const { job_id } = await api.download({
       url: item.source_url,
       format_code: 'mp3-320',
       as_file: false,
       own: opts.own ?? true,
+      playlist_id: playlistId,
     })
-    set(item.video_id, { phase: 'running', pct: 0, jobId: job_id })
+    set(item.video_id, { phase: 'running', pct: 0, jobId: job_id, playlistId })
     void qc.invalidateQueries({ queryKey: ['jobs'] })
-    follow(item.video_id, job_id, qc)
+    follow(item.video_id, job_id, qc, playlistId)
     return true
   } catch (e) {
-    set(item.video_id, { phase: 'error', pct: 0, error: e instanceof Error ? e.message : undefined })
+    set(item.video_id, { phase: 'error', pct: 0, error: e instanceof Error ? e.message : undefined, playlistId })
     return false
   }
 }

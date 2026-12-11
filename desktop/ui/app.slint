@@ -16,7 +16,7 @@ import { LibraryPage, Lib } from "pages/library.slint";
 import { SearchPage, Srch, VideoItem } from "pages/search.slint";
 import { Cap, FormatChip, PeekTrack } from "capture.slint";
 import { DownloadsPage, Dls, JobItem } from "pages/downloads.slint";
-import { ImportPage, Imp, ImportSkip } from "pages/import.slint";
+import { ImportPage, Imp, ImportSkip, YtmRow } from "pages/import.slint";
 import { SettingsPage, Prefs } from "pages/settings.slint";
 import { StatsPage, St, BarItem, GenreItem, Reading } from "pages/stats.slint";
 import { AdminPage, Adm, AdmStat, Info, AdmUser, AdmTrack, Maint, SysCard } from "pages/admin.slint";
@@ -24,7 +24,7 @@ import { ShortcutsSheet } from "shortcuts.slint";
 import { Menu, MenuEntry, MenuHost, AddTo, AddToSheet } from "overlays.slint";
 import { PlEdit, PlaylistEditSheet, PlaylistDeleteSheet } from "playlist.slint";
 
-export { Icons, Adm, AdmStat, Info, AdmUser, AdmTrack, Maint, SysCard, St, BarItem, GenreItem, Reading, Prefs, Imp, ImportSkip, Dls, JobItem, Cap, FormatChip, PeekTrack, ShelfData, Srch, VideoItem, Lib, PlEdit, Coll, Menu, MenuEntry, AddTo, Rows, QueueState, QueueRow, T, Theme, Session, Nav, Toasts, Toast, Backdrop, Covers, Lists, PlaylistCard, Player, Act, Cards, CardItem, TrackItem, HomeState }
+export { Icons, Adm, AdmStat, Info, AdmUser, AdmTrack, Maint, SysCard, St, BarItem, GenreItem, Reading, Prefs, Imp, ImportSkip, YtmRow, Dls, JobItem, Cap, FormatChip, PeekTrack, ShelfData, Srch, VideoItem, Lib, PlEdit, Coll, Menu, MenuEntry, AddTo, Rows, QueueState, QueueRow, T, Theme, Session, Nav, Toasts, Toast, Backdrop, Covers, Lists, PlaylistCard, Player, Act, Cards, CardItem, TrackItem, HomeState }
 
 component ToastView inherits Rectangle {
     in property <Toast> toast;

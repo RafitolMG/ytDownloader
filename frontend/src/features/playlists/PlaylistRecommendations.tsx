@@ -1,0 +1,128 @@
+import { useEffect, useMemo, useState } from 'react'
+import { useLocation } from 'react-router-dom'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Plus, RefreshCw } from 'lucide-react'
+import { api } from '@/shared/api/client'
+import type { CatalogItem, PlaylistDetail } from '@/shared/api/types'
+import { RemoteTrackRow, TrackList, TrackRow } from '@/features/tracks/TrackRow'
+import { usePlayFrom } from '@/features/tracks/play'
+import { catalogToLibrary } from '@/shared/lib/libraryItem'
+import { useT } from '@/shared/i18n'
+import { IconButton } from '@/shared/ui/Button'
+import { Section } from '@/shared/ui/Section'
+import { useToast } from '@/shared/ui/ToastProvider'
+
+const COUNT = 10
+
+/** Songs like the ones in a playlist of yours, under it. Catalog songs go in
+ *  with one tap; YouTube Music ones are downloaded straight into it. Whatever
+ *  you add leaves the list; it isn't refetched under your finger. */
+export function PlaylistRecommendations({
+  playlist,
+  inPlaylist,
+  hide = false,
+}: {
+  playlist: PlaylistDetail
+  /** Video ids already in the playlist: those never show. */
+  inPlaylist: ReadonlySet<string>
+  /** Out of the way (while reordering) without losing the batch on screen. */
+  hide?: boolean
+}) {
+  const t = useT()
+  const qc = useQueryClient()
+  const toast = useToast()
+  const playFrom = usePlayFrom()
+  const here = useLocation()
+  const id = playlist.id
+  const [roll, setRoll] = useState(0)
+  // Added from here: hidden right away, before the playlist has refetched.
+  const [added, setAdded] = useState<ReadonlySet<string>>(() => new Set())
+
+  const recs = useQuery({
+    queryKey: ['playlist-recs', id, roll],
+    queryFn: () => api.playlistRecommendations(id, { limit: COUNT, refresh: roll }),
+    staleTime: 10 * 60_000,
+    placeholderData: (prev) => prev,
+  })
+
+  const items = useMemo(
+    () => (recs.data?.items ?? []).filter((x) => !inPlaylist.has(x.video_id) && !added.has(x.video_id)),
+    [recs.data, inPlaylist, added],
+  )
+  const playable = useMemo(() => items.flatMap((x) => (x.source === 'catalog' ? [catalogToLibrary(x)] : [])), [items])
+  const into = useMemo(() => ({ id, name: playlist.name }), [id, playlist.name])
+
+  // Everything added: bring the next batch.
+  const drained = (recs.data?.items.length ?? 0) > 0 && items.length === 0
+  useEffect(() => {
+    if (drained) setRoll((r) => r + 1)
+  }, [drained])
+
+  const markAdded = (videoId: string, on: boolean) =>
+    setAdded((prev) => {
+      const next = new Set(prev)
+      if (on) next.add(videoId)
+      else next.delete(videoId)
+      return next
+    })
+
+  const add = useMutation({
+    mutationFn: (it: CatalogItem) => api.addToPlaylist(id, { video_id: it.video_id, codec: it.codec, bitrate: it.bitrate }),
+    onMutate: (it) => markAdded(it.video_id, true),
+    onSuccess: (r) => {
+      void qc.invalidateQueries({ queryKey: ['playlist', id] })
+      void qc.invalidateQueries({ queryKey: ['playlists'] })
+      toast({
+        message: t(r.added ? 'track.addedTo' : 'track.alreadyIn', { name: playlist.name }),
+        variant: r.added ? 'success' : 'info',
+      })
+    },
+    onError: (_e, it) => {
+      markAdded(it.video_id, false)
+      toast({ message: t('common.error'), variant: 'err' })
+    },
+  })
+
+  if (hide || items.length === 0) return null
+  const ctx = { label: t('playlist.recommended'), kind: 'playlist', to: `${here.pathname}${here.search}` }
+
+  return (
+    <Section
+      title={t('playlist.recommended')}
+      note={t('playlist.recommendedHint')}
+      className="mt-10"
+      action={
+        <IconButton label={t('playlist.recommendedMore')} onClick={() => setRoll((r) => r + 1)} disabled={recs.isFetching}>
+          <RefreshCw className={`size-[18px] ${recs.isFetching ? 'animate-spin' : ''}`} />
+        </IconButton>
+      }
+    >
+      <TrackList>
+        {items.map((it) => {
+          if (it.source === 'external') return <RemoteTrackRow key={`yt/${it.video_id}`} item={it} into={into} own={false} />
+          const track = catalogToLibrary(it)
+          const title = it.title ?? it.video_id
+          return (
+            <TrackRow
+              key={`${it.video_id}/${it.codec}/${it.bitrate}`}
+              track={track}
+              owned={!!it.is_owned}
+              onPlay={() => playFrom(playable, playable.findIndex((p) => p.video_id === it.video_id), ctx)}
+              action={
+                <button
+                  type="button"
+                  onClick={() => add.mutate(it)}
+                  aria-label={t('playlist.addRecommended', { title })}
+                  title={t('playlist.addRecommended', { title })}
+                  className="focus-vis dl-btn"
+                >
+                  <Plus className="size-5" />
+                </button>
+              }
+            />
+          )
+        })}
+      </TrackList>
+    </Section>
+  )
+}

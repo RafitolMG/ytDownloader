@@ -94,6 +94,14 @@ export global Coll {
     in property <[CardItem]> cards;
     in property <bool> cards-loading;
     in property <bool> remote-loading;
+    // songs to add to your playlist, under it: catalog ones go in at once,
+    // YouTube Music ones download into it
+    in property <string> recs-list;
+    in property <[TrackItem]> recs;
+    in property <bool> recs-loading;
+    in property <bool> recs-busy;
+    callback recs-reroll();
+    callback recs-add(int);
     // the owner's own playlist
     in property <bool> owner;
     in property <bool> reordering;
@@ -252,6 +260,22 @@ export component CollectionPage inherits Page {
 
     if !Coll.loading && Coll.total > 0 && Coll.count == 0: Notice {
         title: T.p("search.noResults", "q", Coll.filter);
+    }
+
+    if !Coll.loading && !Coll.reordering && (Coll.recs-loading || Coll.recs.length > 0): Section {
+        title: T.tr("playlist.recommended");
+        note: T.tr("playlist.recommendedHint");
+        padding-top: Coll.count > 0 ? 32px : 0px;
+        action: true;
+        action-busy: Coll.recs-loading || Coll.recs-busy;
+        action-label: T.tr("playlist.recommendedMore");
+        act => { Coll.recs-reroll(); }
+        if Coll.recs-loading: RowSkeletons { count: 4; }
+        if !Coll.recs-loading: RowList {
+            rows: Coll.recs; list: Coll.recs-list;
+            adds: true;
+            add(i) => { Coll.recs-add(i); }
+        }
     }
 
     if !Coll.loading && Coll.remote-loading: Section {

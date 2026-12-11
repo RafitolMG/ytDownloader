@@ -186,6 +186,12 @@ export function catalogRow(page: Page, title: string): Locator {
   return page.getByRole('button', { name: `Play: ${title}`, exact: true })
 }
 
+/** The play buttons of a playlist's own songs, in order. A playlist of yours
+ *  also lists recommendations under them, in a section of their own. */
+export function playlistRows(page: Page): Locator {
+  return page.getByRole('main').locator('li.track-row:not(section li)').getByRole('button', { name: /^Play: / })
+}
+
 /** The <li> of a track row, for reaching its ♥ / ⋯ / download buttons. */
 export function trackRow(page: Page, title: string): Locator {
   return page.locator('li.track-row').filter({ has: page.getByRole('button', { name: `Play: ${title}`, exact: true }) })

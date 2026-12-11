@@ -9,6 +9,7 @@ import {
   nowPlaying,
   openTrackMenu,
   playerBar,
+  playlistRows,
   seedPlaylist,
   seekNearEnd,
   test,
@@ -236,7 +237,8 @@ test('play queue panel: jump, remove and save as a playlist', async ({ page }) =
   await expect(page.getByRole('heading', { level: 1, name: 'Queue Snapshot' })).toBeVisible()
   await expect(page.getByRole('main').getByText(`${lateNightTitles.length - 1} songs`)).toBeVisible()
   for (const title of lateNightTitles.filter((_, i) => i !== 3)) await expect(catalogRow(page, title)).toBeVisible()
-  await expect(catalogRow(page, lateNightTitles[3])).toHaveCount(0)
+  // It may well be recommended under the new playlist, just not in it.
+  await expect(playlistRows(page).and(catalogRow(page, lateNightTitles[3]))).toHaveCount(0)
 
   await expect(queue).toBeVisible()
   await queue.getByRole('button', { name: 'Close' }).click()
@@ -292,12 +294,16 @@ test('add to queue and play next from a track menu', async ({ page }) => {
   // (the menu closes on scroll by design).
   const extra = byId(seedPlaylist('gym').track_ids[0]).title
   await filter.fill(extra)
+  // The filter is debounced: wait for the list to shrink, or the scroll it
+  // causes closes the menu opened meanwhile.
+  await expect(page.getByRole('main').locator('li.track-row')).toHaveCount(1)
   await openTrackMenu(trackRow(page, extra))
   await trackMenu(page).getByRole('menuitem', { name: 'Add to queue' }).click()
   await expect(toast(page, 'Added to queue')).toBeVisible()
 
   const nextUp = byId(seedPlaylist('sunday').track_ids[0]).title
   await filter.fill(nextUp)
+  await expect(page.getByRole('main').locator('li.track-row')).toHaveCount(1)
   await openTrackMenu(trackRow(page, nextUp))
   await trackMenu(page).getByRole('menuitem', { name: 'Play next' }).click()
   await expect(toast(page, 'Playing next')).toBeVisible()

@@ -9,6 +9,7 @@ import { OfflineDownloadButton } from '@/features/offline/OfflineDownloadButton'
 import { offlineIndex } from '@/features/offline/offlineIndex'
 import { VisibilityPicker } from '@/features/playlists/CreatePlaylistSheet'
 import { PlaylistArt, collageCovers } from '@/features/playlists/PlaylistArt'
+import { PlaylistRecommendations } from '@/features/playlists/PlaylistRecommendations'
 import { prepareCover } from '@/features/playlists/prepareCover'
 import { CollectionActions } from '@/features/tracks/CollectionBody'
 import { useCollectionPlayback, useDurationText, usePlayFrom } from '@/features/tracks/play'
@@ -76,6 +77,7 @@ function Loaded({ playlist }: { playlist: PlaylistDetail }) {
   const f = fold(useDebounced(filter.trim(), 150))
 
   const items = useMemo(() => order.map(playlistRowToLibrary), [order])
+  const inPlaylist = useMemo(() => new Set(order.map((x) => x.video_id)), [order])
   const shown = useMemo(() => (f ? items.filter((x) => fold(`${x.title} ${x.artist}`).includes(f)) : items), [items, f])
   const pb = useCollectionPlayback(shown)
   const ctx = { label: playlist.name, kind: 'playlist' }
@@ -253,6 +255,8 @@ function Loaded({ playlist }: { playlist: PlaylistDetail }) {
           }
         />
       )}
+
+      {playlist.is_owner && order.length > 0 && <PlaylistRecommendations playlist={playlist} inPlaylist={inPlaylist} hide={reordering} />}
 
       {editing && <EditSheet playlist={playlist} covers={covers} onClose={() => setEditing(false)} />}
       {deleting && <DeleteSheet playlist={playlist} onClose={() => setDeleting(false)} />}

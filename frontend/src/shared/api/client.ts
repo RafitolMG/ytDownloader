@@ -14,6 +14,7 @@ import type {
   JobRow,
   LibraryResponse,
   PlaylistDetail,
+  PlaylistRecommendationsResponse,
   PlaylistVisibility,
   PlaylistsResponse,
   ActivityResponse,
@@ -223,6 +224,8 @@ export const api = {
     as_file?: boolean
     /** false → register in the shared catalog without owning (favouriting) it. */
     own?: boolean
+    /** One of your playlists to add the track to once it's in the library. */
+    playlist_id?: string
   }) =>
     jobsChanged(
       json<{ job_id: string }>('/api/download', {
@@ -576,6 +579,18 @@ export const api = {
       `/api/playlists/${encodeURIComponent(id)}/tracks`,
       { method: 'POST', body: JSON.stringify(key) },
     ),
+
+  /** Songs like the ones in one of your playlists, to add to it. `refresh`
+   *  asks for another batch. */
+  playlistRecommendations: (id: string, opts: { limit?: number; refresh?: number } = {}) => {
+    const qs = new URLSearchParams()
+    if (opts.limit != null) qs.set('limit', String(opts.limit))
+    if (opts.refresh) qs.set('refresh', String(opts.refresh))
+    const tail = qs.toString()
+    return json<PlaylistRecommendationsResponse>(
+      `/api/playlists/${encodeURIComponent(id)}/recommendations${tail ? `?${tail}` : ''}`,
+    )
+  },
 
   /** Append many tracks in one request (vs. N sequential addToPlaylist calls). */
   addTracksToPlaylist: (
