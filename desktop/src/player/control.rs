@@ -332,6 +332,7 @@ impl App {
             "ytm" => self.ui().global::<Prefs>().invoke_set_ytm(arg == "on"),
             "impsrc" => self.ui().global::<Imp>().set_source(arg.replace('|', "\n").into()),
             "impstart" => self.ui().global::<Imp>().invoke_start(),
+            "impytm" => self.ui().global::<Imp>().invoke_ytm_import(arg.parse::<i32>().unwrap_or(0)),
             "dlcancel" => self.ui().global::<Dls>().invoke_cancel(arg.parse::<i32>().unwrap_or(0)),
             // type:text into the focused field; key:tab|enter presses that key
             "type" | "key" => {

@@ -591,7 +591,10 @@ impl App {
             "search" => self.load_search(route),
             "explore" => self.load_explore(route),
             "downloads" => self.load_downloads(),
-            "import" => self.import_render(),
+            "import" => {
+                self.import_render();
+                self.load_ytm_playlists();
+            }
             "settings" => self.load_settings(),
             "stats" => self.load_stats(),
             "admin" => self.load_admin(),
