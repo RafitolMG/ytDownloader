@@ -503,6 +503,9 @@ class DownloadRequest(BaseModel):
     # available without becoming one of their favourites. Used when playing a
     # not-yet-downloaded track from a daily mix.
     own: bool = True
+    # One of the requester's playlists to add the track to once it's in the
+    # library (a recommendation added from a playlist). Library imports only.
+    playlist_id: str | None = Field(default=None, max_length=64)
 
 
 class PlaylistDownloadRequest(BaseModel):
@@ -680,6 +683,13 @@ def start_download(
     is_audio_preset = ytDownloaderFunctions.is_audio_quality(body.format_code)
     is_audio_import = is_audio_preset and not body.as_file
     is_audio_file = is_audio_preset and body.as_file
+    if body.playlist_id is not None:
+        if not is_audio_import:
+            raise HTTPException(status_code=400, detail="only a library import can go into a playlist")
+        into = db.get_playlist(body.playlist_id)
+        if into is None:
+            raise HTTPException(status_code=404, detail="playlist not found")
+        _ensure_playlist_owner(into, user)
 
     job_id = str(uuid.uuid4())
     progress_queue: _ProgressHub = _ProgressHub(job_id)
@@ -733,6 +743,8 @@ def start_download(
                         codec=codec,
                         bitrate=bitrate,
                     )
+                if body.playlist_id:
+                    db.add_track_to_playlist(body.playlist_id, video_id, codec, bitrate)
                 progress_queue.put({"type": "progress", "value": 100.0})
                 db.finish(job_id, size_bytes=existing.get('file_size'))
                 progress_queue.put({
@@ -792,6 +804,8 @@ def start_download(
                     codec=codec,
                     bitrate=bitrate,
                 )
+            if body.playlist_id:
+                db.add_track_to_playlist(body.playlist_id, video_id, codec, bitrate)
             db.finish(job_id, size_bytes=file_size)
             progress_queue.put({
                 "type": "done",
@@ -2493,6 +2507,34 @@ def playlist_cover_file(name: str):
             "X-Content-Type-Options": "nosniff",
         },
     )
+
+
+@app.get("/api/playlists/{playlist_id}/recommendations")
+async def playlist_recommendations(
+    playlist_id: str,
+    limit: int = 10,
+    refresh: int = 0,
+    user: CurrentUser = Depends(current_user),
+    _rl: CurrentUser = Depends(rate_limit_extraction),
+):
+    """Songs to add to one of your playlists, like the ones already in it (see
+    engine.recommend.for_playlist). Catalog items (`source: catalog`) go in with
+    POST .../tracks; YouTube Music ones (`source: external`) with /api/download
+    and this playlist_id. `refresh` re-rolls."""
+    playlist = db.get_playlist(playlist_id)
+    if playlist is None:
+        raise HTTPException(status_code=404, detail="playlist not found")
+    _ensure_playlist_owner(playlist, user)
+    video_ids = [t["video_id"] for t in db.list_playlist_tracks(playlist_id)]
+    n = max(1, min(limit, 20))
+    try:
+        items = await run_extraction(
+            lambda: engine_recommend.for_playlist(user.user_id, video_ids, limit=n, nonce=refresh),
+            timeout=config.EXTRACTION_TIMEOUT_SEC,
+        )
+    except asyncio.TimeoutError:
+        raise HTTPException(status_code=504, detail="recommendations timed out")
+    return {"items": items}
 
 
 @app.post("/api/playlists/{playlist_id}/tracks")

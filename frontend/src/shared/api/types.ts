@@ -259,6 +259,16 @@ export type QueueNextResponse = {
   external: ExternalCatalogItem[]
 }
 
+/** A song to add to one of your playlists: already in the catalog (added at
+ * once) or on YouTube Music (downloaded straight into the playlist). */
+export type PlaylistRecommendation =
+  | (CatalogItem & { source: 'catalog'; reason: PickReason })
+  | (ExternalCatalogItem & { source: 'external' })
+
+export type PlaylistRecommendationsResponse = {
+  items: PlaylistRecommendation[]
+}
+
 export type ListenOutcome = 'complete' | 'skip' | 'partial'
 
 /** One of the daily-mix kinds the backend blends for variety. */

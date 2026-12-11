@@ -1,5 +1,5 @@
-import { memo, type CSSProperties, type ReactNode, type Ref } from 'react'
-import { Check, CloudDownload, Ellipsis, Heart, LoaderCircle, Play } from 'lucide-react'
+import { memo, useEffect, useRef, type CSSProperties, type ReactNode, type Ref } from 'react'
+import { Check, CloudDownload, Ellipsis, Heart, LoaderCircle, Play, Plus } from 'lucide-react'
 import type { ExternalCatalogItem, LibraryItem } from '@/shared/api/types'
 import { usePlayerActions } from '@/features/player/AudioPlayerProvider'
 import { usePreviewPlayback, useTrackPlayback } from '@/features/player/nowPlayingStore'
@@ -9,6 +9,7 @@ import { fmtDuration } from '@/shared/lib/format'
 import { useT } from '@/shared/i18n'
 import { Cover } from '@/shared/ui/Cover'
 import { NowPlayingTick } from '@/shared/ui/NowPlayingTick'
+import { useToast } from '@/shared/ui/ToastProvider'
 import { useIsLiked, useToggleLike } from './likes'
 import { openTrackMenu, type TrackMenuRequest } from './TrackMenu'
 
@@ -41,6 +42,7 @@ export const TrackRow = memo(function TrackRow({
   showAlbum = true,
   lead,
   trailing,
+  action,
   subtitle,
   virtual,
 }: {
@@ -54,6 +56,8 @@ export const TrackRow = memo(function TrackRow({
   /** Replaces the index column (e.g. a drag handle). */
   lead?: ReactNode
   trailing?: ReactNode
+  /** After the ♥: where a RemoteTrackRow has its download button, so the two line up. */
+  action?: ReactNode
   subtitle?: ReactNode
   /** Positioning from a virtualizer; such rows skip content-visibility. */
   virtual?: { ref: Ref<HTMLLIElement>; index: number; style: CSSProperties }
@@ -104,6 +108,7 @@ export const TrackRow = memo(function TrackRow({
       >
         <Heart className={`size-[18px] ${liked ? 'fill-current' : ''}`} />
       </button>
+      {action}
       {track.duration_sec != null && (
         <span className="hidden md:block w-12 shrink-0 text-right font-pixel text-base tabular-nums text-ink-lo">
           {fmtDuration(track.duration_sec)}
@@ -123,25 +128,41 @@ export const TrackRow = memo(function TrackRow({
 })
 
 /** A YouTube Music result that isn't downloaded: tap previews it, the cloud
- *  button downloads it into the catalog (progress shown in place). */
+ *  button downloads it into the catalog (progress shown in place). With
+ *  `into` the button is a "+" that downloads it straight into that playlist. */
 export const RemoteTrackRow = memo(function RemoteTrackRow({
   item,
   index,
   own,
   menu,
+  into,
 }: {
   item: ExternalCatalogItem
   index?: number
   /** false: add to the catalog without liking (mix / radio candidates). */
   own?: boolean
   menu?: MenuExtras
+  into?: { id: string; name: string }
 }) {
   const t = useT()
+  const toast = useToast()
   const player = usePlayerActions()
-  const dl = useExternalDownload(item, { own })
+  const dl = useExternalDownload(item, { own, playlistId: into?.id })
   const { isCurrent, isPlaying } = usePreviewPlayback(item.video_id)
   const title = item.title ?? item.video_id
   const open = (anchor: TrackMenuRequest['anchor']) => openTrackMenu({ anchor, track: { remote: item }, ...menu })
+
+  // Confirm the add once the download lands, but only for one seen starting
+  // here, not one that finished while this row was elsewhere.
+  const watched = useRef(false)
+  useEffect(() => {
+    if (!into) return
+    if (dl.isPending) watched.current = true
+    else if (dl.isDone && watched.current) {
+      watched.current = false
+      toast({ message: t('track.addedTo', { name: into.name }), variant: 'success' })
+    }
+  }, [into, dl.isPending, dl.isDone, toast, t])
 
   return (
     <li
@@ -162,7 +183,7 @@ export const RemoteTrackRow = memo(function RemoteTrackRow({
         <span className="min-w-0 flex-1">
           <span className="track-title block truncate">{title}</span>
           <span className="flex items-center gap-1.5 text-[13px] text-ink-lo min-w-0">
-            {dl.started && !dl.isDone && !dl.failed ? (
+            {dl.isPending ? (
               <span className="font-pixel text-sm text-cool tabular-nums">
                 {t('track.downloading')} {Math.round(dl.pct)}%
               </span>
@@ -177,7 +198,17 @@ export const RemoteTrackRow = memo(function RemoteTrackRow({
           </span>
         </span>
       </button>
-      <DownloadButton state={dl} onStart={dl.start} />
+      {into ? (
+        <DownloadButton
+          state={dl}
+          onStart={dl.start}
+          icon={<Plus className="size-5" />}
+          label={t('playlist.addRecommended', { title })}
+          doneLabel={t('track.addedTo', { name: into.name })}
+        />
+      ) : (
+        <DownloadButton state={dl} onStart={dl.start} />
+      )}
       {item.duration_sec != null && (
         <span className="hidden md:block w-12 shrink-0 text-right font-pixel text-base tabular-nums text-ink-lo">
           {fmtDuration(item.duration_sec)}
@@ -199,14 +230,22 @@ export const RemoteTrackRow = memo(function RemoteTrackRow({
 export function DownloadButton({
   state,
   onStart,
+  icon,
+  label,
+  doneLabel,
 }: {
   state: { isPending: boolean; isDone: boolean; pct: number }
   onStart: () => void
+  /** For a download that does more than that (e.g. adds to a playlist). */
+  icon?: ReactNode
+  label?: string
+  doneLabel?: string
 }) {
   const t = useT()
   if (state.isDone) {
+    const done = doneLabel ?? t('track.downloaded')
     return (
-      <span className="dl-btn is-done" title={t('track.downloaded')} aria-label={t('track.downloaded')}>
+      <span className="dl-btn is-done" title={done} aria-label={done}>
         <Check className="size-[18px]" />
       </span>
     )
@@ -238,10 +277,10 @@ export function DownloadButton({
       type="button"
       onClick={onStart}
       className="focus-vis dl-btn"
-      aria-label={t('track.download')}
-      title={t('track.download')}
+      aria-label={label ?? t('track.download')}
+      title={label ?? t('track.download')}
     >
-      <CloudDownload className="size-[18px]" />
+      {icon ?? <CloudDownload className="size-[18px]" />}
     </button>
   )
 }

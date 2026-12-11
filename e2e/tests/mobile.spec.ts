@@ -7,6 +7,7 @@ import {
   expectNowPlaying,
   nowPlaying,
   playerBar,
+  playlistRows,
   seedPlaylist,
   test,
 } from './fixtures'
@@ -186,7 +187,7 @@ test.describe('phone layout @mobile', () => {
     await page.reload()
     await expect(catalogRow(page, expected[0])).toBeVisible()
     await expect
-      .poll(() => page.getByRole('button', { name: /^Play: / }).evaluateAll((els) => els.map((e) => e.getAttribute('aria-label'))))
+      .poll(() => playlistRows(page).evaluateAll((els) => els.map((e) => e.getAttribute('aria-label'))))
       .toEqual(expected.map((t) => `Play: ${t}`))
   })
 })
