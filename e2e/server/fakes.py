@@ -207,6 +207,9 @@ def resolve_url(url: str, params: dict) -> dict:
         return _playlist_info(list_id, f"Mix - {seed_item['title'] if seed_item else seed}",
                               _slice([_flat_entry(i) for i in items], params))
 
+    if list_id == "LM" and u.path == "/playlist":
+        return _playlist_info("LM", "Liked Music", [_flat_entry(t) for t in _liked_music()])
+
     if list_id and u.path in ("/playlist", "/watch"):
         if list_id in W.PLAYLIST_BY_ID:
             pl = W.PLAYLIST_BY_ID[list_id]
@@ -223,6 +226,11 @@ def resolve_url(url: str, params: dict) -> dict:
     if video_id:
         return _video_info(video_id)
     raise DownloadError(f"ERROR: Unsupported URL: {url}")
+
+
+def _liked_music() -> list[dict]:
+    """The account's liked songs: the songs in its YouTube Music history."""
+    return [W.TRACK_BY_ID[h["id"]] for h in W.DATA["ytm_history"] if h["id"] in W.TRACK_BY_ID]
 
 
 def _pick_format(formats: list[dict], spec: str) -> dict | None:
@@ -641,6 +649,15 @@ class FakeYTMusic:
         tracks = [W.TRACK_BY_ID[t] for t in pl["track_ids"]]
         return {"id": playlistId, "title": pl["title"], "trackCount": len(tracks),
                 "tracks": [_ytm_song(t) for t in tracks][:limit]}
+
+    def get_library_playlists(self, limit=25):
+        liked = _liked_music()
+        return [
+            {"playlistId": "LM", "title": "Liked Music", "thumbnails": _ytm_thumbs(liked[0]["id"])},
+            {"playlistId": "SE", "title": "Episodes for Later", "count": "0", "thumbnails": []},
+            *({"playlistId": p["id"], "title": p["title"], "count": str(len(p["track_ids"])),
+               "thumbnails": _ytm_thumbs(p["track_ids"][0])} for p in W.PLAYLISTS),
+        ]
 
     def get_history(self):
         out = []

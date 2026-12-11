@@ -32,6 +32,7 @@ import type {
   SearchResponse,
   SuggestionsResponse,
   SuggestResponse,
+  YtmPlaylist,
   YtmPlaylistDetail,
   YtmSync,
 } from './types'
@@ -232,7 +233,7 @@ export const api = {
 
   downloadPlaylist: (
     url: string,
-    opts: { quality?: string; as_file?: boolean } = {},
+    opts: { quality?: string; as_file?: boolean; name?: string } = {},
   ) =>
     jobsChanged(
       json<{ job_id: string }>('/api/download-playlist', {
@@ -241,6 +242,7 @@ export const api = {
           url,
           quality: opts.quality ?? 'mp3-320',
           as_file: opts.as_file ?? false,
+          name: opts.name || null,
         }),
       }),
     ),
@@ -656,6 +658,8 @@ export const api = {
     ),
 
   ytmSync: () => json<YtmSync>('/api/ytm-sync'),
+  /** The playlists of the account behind the server's cookies (admin only). */
+  ytmPlaylists: () => json<YtmPlaylist[]>('/api/ytm/playlists'),
   setYtmSync: (enabled: boolean) =>
     jobsChanged(json<YtmSync>('/api/ytm-sync', { method: 'PUT', body: JSON.stringify({ enabled }) })),
   runYtmSync: () => jobsChanged(json<YtmSync>('/api/ytm-sync/run', { method: 'POST' })),

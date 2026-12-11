@@ -555,3 +555,14 @@ export type YtmSync = {
   last_added: number
   total_added: number
 }
+
+/** A playlist of the YouTube Music account the server signs in with. */
+export type YtmPlaylist = {
+  id: string
+  title: string
+  count: number | null
+  thumbnail: string | null
+  url: string
+  /** The in-app copy, when it was imported already. */
+  playlist_id: string | null
+}
