@@ -12,75 +12,70 @@ import { readCoverDataUrl } from '@/features/offline/storage'
  *
  * Android keeps up to 320dp of a session's artwork (~900 px on a 1080p phone)
  * and the media card draws it at about that size, so a 512 px copy came out
- * blurry. Capping the short side keeps square covers at 1080 and 16:9 frames
- * whole, since the OS crops those itself.
+ * blurry. Only covers bigger than 1080 on the short side get re-encoded; the
+ * rest go through as they came, which is most of them and saves the time.
  */
 const MAX_SHORT_SIDE = 1080
-// Each entry is a few hundred KB of base64; only recent tracks come back.
-const CACHE_SIZE = 16
-const cache = new Map<string, string>()
 
-/** Resolve a track's cover to a `data:` URL for the native media
- *  session. Prefers a downloaded cover (works offline), else fetches the remote
- *  URL (native `fetch` is routed through CapacitorHttp, so no CORS/tainted
- *  canvas). Returns null on web or on any failure — callers fall back to the
- *  plain URL, which the WebView session can still load when it's reachable. */
-export async function nativeCoverDataUrl(
-  videoId: string,
-  remoteUrl: string | null,
-): Promise<string | null> {
-  if (!Capacitor.isNativePlatform()) return null
-  // The same song can come with a better cover later (the album art once the
-  // server answers), so the URL is part of the key.
-  const key = `${videoId}|${remoteUrl ?? ''}`
-  const cached = cache.get(key)
-  if (cached) return cached
+// Google resizes a cover on request (any size but the 544 one its own apps use)
+// and answers 429 for a while to an address that asks for too many at once.
+const LIMIT_MS = 10 * 60_000
+let limitedUntil = 0
 
-  let out: string | null = null
-  const local = await readCoverDataUrl(videoId)
-  if (local) {
-    out = await downscale(local)
-  } else if (remoteUrl?.startsWith('data:')) {
-    out = await downscale(remoteUrl)
-  } else if (remoteUrl) {
-    const blob = await fetchBlob(remoteUrl)
-    if (blob) {
-      const obj = URL.createObjectURL(blob)
-      out = await downscale(obj)
-      URL.revokeObjectURL(obj)
-    }
-  }
-  if (out) {
-    cache.set(key, out)
-    if (cache.size > CACHE_SIZE) cache.delete(cache.keys().next().value!)
-  }
-  return out
+/** Google won't resize covers for us right now. */
+export function resizeLimited(): boolean {
+  return Date.now() < limitedUntil
 }
 
-async function fetchBlob(url: string): Promise<Blob | null> {
+/** A downloaded cover as a `data:` URL for the native media session (works
+ *  offline). null on web or when the track has no local cover. */
+export async function localCoverDataUrl(videoId: string): Promise<string | null> {
+  if (!Capacitor.isNativePlatform()) return null
+  const local = await readCoverDataUrl(videoId)
+  return local ? fit(local) : null
+}
+
+/** A remote cover as a `data:` URL for the native media session. Native
+ *  `fetch` goes through CapacitorHttp, so no CORS. null on web or on any
+ *  failure — callers fall back to the plain URL, which the WebView session can
+ *  still load when it's reachable. */
+export async function remoteCoverDataUrl(url: string | null): Promise<string | null> {
+  if (!Capacitor.isNativePlatform() || !url) return null
+  if (url.startsWith('data:')) return fit(url)
   try {
     const resp = await fetch(url)
-    return resp.ok ? await resp.blob() : null
+    if (resp.status === 429) limitedUntil = Date.now() + LIMIT_MS
+    if (!resp.ok) return null
+    return fit(await blobToDataUrl(await resp.blob()))
   } catch {
     return null
   }
 }
 
-/** Load `src` (a data:/blob: URL — always same-origin, never taints the canvas)
- *  and re-encode it to a downscaled JPEG data URL. */
-function downscale(src: string): Promise<string | null> {
+function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader()
+    r.onload = () => resolve(r.result as string)
+    r.onerror = () => reject(r.error)
+    r.readAsDataURL(blob)
+  })
+}
+
+/** `src` as is when it's small enough, else downscaled to a JPEG data URL.
+ *  null when it doesn't decode. A data: URL never taints the canvas. */
+function fit(src: string): Promise<string | null> {
   return new Promise((resolve) => {
     const img = new Image()
     img.onload = () => {
-      const scale = Math.min(1, MAX_SHORT_SIDE / Math.max(1, Math.min(img.naturalWidth, img.naturalHeight)))
-      const w = Math.max(1, Math.round(img.naturalWidth * scale))
-      const h = Math.max(1, Math.round(img.naturalHeight * scale))
+      const short = Math.min(img.naturalWidth, img.naturalHeight)
+      if (short <= MAX_SHORT_SIDE) return resolve(short > 0 ? src : null)
+      const scale = MAX_SHORT_SIDE / short
       const canvas = document.createElement('canvas')
-      canvas.width = w
-      canvas.height = h
+      canvas.width = Math.round(img.naturalWidth * scale)
+      canvas.height = Math.round(img.naturalHeight * scale)
       const ctx = canvas.getContext('2d')
       if (!ctx) return resolve(null)
-      ctx.drawImage(img, 0, 0, w, h)
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
       try {
         resolve(canvas.toDataURL('image/jpeg', 0.9))
       } catch {
