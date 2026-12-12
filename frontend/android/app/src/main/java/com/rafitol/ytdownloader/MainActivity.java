@@ -11,6 +11,7 @@ public class MainActivity extends BridgeActivity {
         // Must be registered before the bridge starts.
         registerPlugin(FileSaverPlugin.class);
         registerPlugin(MediaSessionPlugin.class);
+        registerPlugin(AppUpdaterPlugin.class);
         super.onCreate(savedInstanceState);
         // Started by Android Auto so the WebView can play: stay out of sight.
         if (savedInstanceState == null

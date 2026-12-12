@@ -82,4 +82,10 @@
          the background, which Android only allows with "display over other
          apps". The user turns it on; the app never draws over anything. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- Updates: the app downloads its new APK and installs it through
+         PackageInstaller once the user allows it to install apps. With that
+         allowed, Android 12+ lets it update itself without the confirmation
+         (target SDK recent enough, at most once every 30 s). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
 </manifest>
