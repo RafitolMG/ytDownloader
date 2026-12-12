@@ -103,14 +103,14 @@ export async function applyUpdate(): Promise<'started' | 'needs-permission' | 'f
 
 let installFailed: (() => void) | null = null
 
-/** Called by PackageInstaller's outcome when it isn't a success (a success
- *  replaces the app, so nothing here runs). */
+/** Called when PackageInstaller reports a failure. A success replaces the app,
+ *  so nothing here runs; the user cancelling the dialog just leaves it ready. */
 export function onInstallFailed(cb: () => void): void {
   if (platform !== 'android') return
   if (!installFailed) {
-    void AppUpdater.addListener('installResult', () => {
+    void AppUpdater.addListener('installResult', ({ status }) => {
       if (state.kind === 'installing') set({ kind: 'ready', release: state.release })
-      installFailed?.()
+      if (status === 'failed') installFailed?.()
     })
   }
   installFailed = cb
