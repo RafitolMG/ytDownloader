@@ -59,10 +59,89 @@ jobs:
     needs: version
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: frontend
     steps:
       - uses: actions/checkout@v7
-      # TODO(android): node, build:mobile, cap sync, signing, assembleRelease,
-      # YTDL-android.apk as the artifact `ytdl-android`
+
+      - name: setup node 26
+        uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      # Capacitor 8 compiles for Java 21. The capacitor-android module comes from
+      # node_modules, hence the lockfile in the cache key.
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+          cache-dependency-path: |
+            frontend/android/**/*.gradle*
+            frontend/android/gradle/wrapper/gradle-wrapper.properties
+            frontend/package-lock.json
+
+      - name: npm ci
+        run: npm ci
+
+      # Not `npm run build`: only the capacitor mode points the app at the public backend.
+      - name: web assets
+        run: npm run build:mobile
+
+      - name: cap sync
+        run: npx cap sync android
+
+      # PRs from forks get no secrets: their APK stays unsigned, which still
+      # checks that it builds. A release can't go out like that.
+      - name: Signing key
+        id: signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
+            if [[ "$GITHUB_REF" == refs/tags/mobile-v* ]]; then
+              echo "::error::a release needs the ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD secrets"
+              exit 1
+            fi
+            echo "no signing secrets, the APK stays unsigned"
+            exit 0
+          fi
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          # keystore.properties is read as a Java properties file: \ escapes
+          esc() { printf '%s' "${1//\\/\\\\}"; }
+          {
+            echo "storeFile=$RUNNER_TEMP/release.jks"
+            echo "storePassword=$(esc "$KEYSTORE_PASSWORD")"
+            echo "keyAlias=$(esc "$KEY_ALIAS")"
+            echo "keyPassword=$(esc "$KEY_PASSWORD")"
+          } > android/keystore.properties
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+
+      - name: assembleRelease
+        working-directory: frontend/android
+        run: ./gradlew assembleRelease
+
+      - name: Check the signature
+        if: steps.signing.outputs.signed == 'true'
+        working-directory: frontend/android/app/build/outputs/apk/release
+        run: |
+          apksigner=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner
+          "$apksigner" verify --print-certs app-release.apk
+          mkdir -p "$GITHUB_WORKSPACE/dist-android"
+          cp app-release.apk "$GITHUB_WORKSPACE/dist-android/YTDL-android.apk"
+
+      - uses: actions/upload-artifact@v7
+        if: steps.signing.outputs.signed == 'true'
+        with:
+          name: ytdl-android
+          path: dist-android/YTDL-android.apk
+          if-no-files-found: error
 
   ios:
     name: build · ios
