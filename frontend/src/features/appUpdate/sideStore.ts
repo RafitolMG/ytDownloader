@@ -4,7 +4,8 @@ import { apiUrl } from '@/shared/api/client'
  *  web apiUrl stays relative, and SideStore needs the whole address. */
 export const SIDESTORE_SOURCE = new URL(apiUrl('/api/app/sidestore.json'), window.location.origin).href
 
-/** Opens SideStore, where the update is waiting. False if it isn't installed. */
+/** Opens SideStore, where the update is waiting. Capacitor hands a top-level
+ *  navigation to another scheme to iOS; without SideStore nothing happens. */
 export async function openSideStore(): Promise<boolean> {
   window.location.href = 'sidestore://'
   return true
