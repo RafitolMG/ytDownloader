@@ -1,0 +1,102 @@
+name: mobile
+
+# Builds the phone apps (frontend/ through Capacitor): the signed APK and an
+# unsigned .ipa that SideStore signs on the phone. A `mobile-vX.Y.Z` tag also
+# publishes both as a release, which /api/app/releases and the SideStore source
+# pick up (docs/app-updates.md).
+on:
+  push:
+    branches: ['**']
+    tags: ['mobile-v*']
+    # The native projects and what goes into them. A change to the web code alone
+    # doesn't need a native build to check it; the next release carries it.
+    paths:
+      - 'frontend/android/**'
+      - 'frontend/ios/**'
+      - 'frontend/capacitor.config.ts'
+      - 'frontend/package.json'
+      - 'frontend/package-lock.json'
+      - '.github/workflows/mobile.yml'
+  pull_request:
+    paths:
+      - 'frontend/android/**'
+      - 'frontend/ios/**'
+      - 'frontend/capacitor.config.ts'
+      - 'frontend/package.json'
+      - 'frontend/package-lock.json'
+      - '.github/workflows/mobile.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  version:
+    name: version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      build: ${{ steps.v.outputs.build }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: v
+        run: |
+          v=$(node -p "require('./frontend/package.json').version")
+          if [[ "$GITHUB_REF" == refs/tags/mobile-v* ]] && [ "${GITHUB_REF_NAME#mobile-v}" != "$v" ]; then
+            echo "tag $GITHUB_REF_NAME but frontend/package.json says $v"; exit 1
+          fi
+          IFS=. read -r major minor patch <<< "$v"
+          [ "$minor" -lt 100 ] && [ "$patch" -lt 100 ] || { echo "$v: minor and patch have to stay under 100"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "build=$((major * 10000 + minor * 100 + patch))" >> "$GITHUB_OUTPUT"
+
+  android:
+    name: build · android
+    needs: version
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      # TODO(android): node, build:mobile, cap sync, signing, assembleRelease,
+      # YTDL-android.apk as the artifact `ytdl-android`
+
+  ios:
+    name: build · ios
+    needs: version
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      # TODO(ios): node, build:mobile, cap sync, unsigned archive,
+      # YTDL-ios.ipa as the artifact `ytdl-ios`
+
+  release:
+    name: release
+    if: startsWith(github.ref, 'refs/tags/mobile-v')
+    needs: [version, android, ios]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          pattern: ytdl-*
+          merge-multiple: true
+
+      # Not Latest: /app links to releases/latest/download/ for the desktop files.
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          ls -la dist
+          gh release create "$GITHUB_REF_NAME" dist/YTDL-android.apk dist/YTDL-ios.ipa \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "YTDL para móvil $VERSION" \
+            --latest=false \
+            --notes "YTDL para Android e iPhone. Las apps instaladas avisan solas de esta versión; para instalarla desde cero, https://ytdl.rafitolmg.dev/app"
