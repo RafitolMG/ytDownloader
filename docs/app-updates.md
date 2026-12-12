@@ -78,8 +78,11 @@ file's sha256 when the server gives one.
   user agrees to restart. macOS downloads the .dmg and opens it. A .deb or .rpm
   install can't replace itself, so it just links to the download.
 - **Android**: compares `mobile.build` with its `versionCode`, downloads the
-  APK in the background and asks to install it. Android checks that the new
-  APK is signed with the same key as the installed one.
+  APK in the background and installs it when the user taps Install. Android
+  checks that the new APK is signed with the same key as the installed one.
+  Once the user has allowed YTDL to install apps, Android 12+ lets it update
+  itself without the system dialog (the app just closes and is replaced);
+  Play Protect may still ask to scan an APK it hasn't seen.
 - **iOS**: compares `mobile.build` with its `CFBundleVersion` and sends the user
   to SideStore (`sidestore://`), where the update is waiting. SideStore
   installs and re-signs it.
