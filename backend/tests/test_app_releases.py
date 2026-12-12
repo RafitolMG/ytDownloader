@@ -155,3 +155,28 @@ def test_github_down_from_the_start_is_a_503(github):
     github["fail"] = True
     r = client.get("/api/app/releases")
     assert r.status_code == 503
+
+
+def test_sidestore_source_lists_the_ipas_newest_first(github):
+    r = client.get("/api/app/sidestore.json")
+    assert r.status_code == 200
+    src = r.json()
+    assert src["name"] and "version" not in src
+    (app,) = src["apps"]
+    assert app["bundleIdentifier"] == "com.rafitol.ytdownloader"
+    assert app["appPermissions"] == {"entitlements": [], "privacy": {}}
+    assert "marketplaceID" not in app
+    # 1.0.0 has no .ipa, the draft and the beta don't count
+    (v,) = app["versions"]
+    assert v["version"] == "1.1.0"
+    assert v["downloadURL"] == f"{REPO}/releases/download/mobile-v1.1.0/YTDL-ios.ipa"
+    assert v["size"] == 1234 and v["sha256"] == "ab" * 32
+    assert v["date"] == "2026-12-11T18:43:21Z"
+    assert "buildVersion" not in v
+
+    again = client.get("/api/app/sidestore.json", headers={"If-None-Match": r.headers["etag"]})
+    assert again.status_code == 304
+
+
+def test_sidestore_source_without_ipas_has_no_apps():
+    assert app_releases.sidestore_source([])["apps"] == []

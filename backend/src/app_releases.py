@@ -27,7 +27,12 @@ _TAG = re.compile(r"^(desktop|mobile)-v(\d+)\.(\d+)\.(\d+)$")
 _DIGEST = re.compile(r"^sha256:([0-9a-f]{64})$")
 
 _lock = threading.Lock()
-_cache: dict = {"gh_etag": None, "releases": None, "checked": 0.0, "body": None, "etag": None}
+_cache: dict = {"gh_etag": None, "releases": None, "checked": 0.0, "body": None, "etag": None, "source": None, "source_etag": None}
+
+IPA = "YTDL-ios.ipa"
+BUNDLE_ID = "com.rafitol.ytdownloader"
+# Capacitor 8's floor, and the deployment target of frontend/ios.
+IOS_MIN = "15.0"
 
 
 def build_number(major: int, minor: int, patch: int) -> int:
@@ -76,6 +81,61 @@ def parse(releases: list[dict]) -> dict:
     }
 
 
+def sidestore_source(history: list[dict]) -> dict:
+    """An AltStore/SideStore source with every mobile release that has an
+    .ipa, newest first. SideStore compares `version` with the app's
+    CFBundleShortVersionString, which the mobile workflow sets from the tag.
+    No `buildVersion`: when present it has to match CFBundleVersion exactly,
+    and leaving it out can't go wrong."""
+    repo = config.APP_RELEASES_REPO
+    icon = f"https://raw.githubusercontent.com/{repo}/main/desktop/assets/icons/icon.png"
+    versions = []
+    for r in history:
+        ipa = r["files"].get(IPA)
+        if not ipa:
+            continue
+        v = {
+            "version": r["version"],
+            "date": r["published_at"],
+            "localizedDescription": r["notes"],
+            "downloadURL": ipa["url"],
+            "size": ipa["size"] or 0,
+            "minOSVersion": IOS_MIN,
+        }
+        if ipa["sha256"]:
+            v["sha256"] = ipa["sha256"]
+        versions.append(v)
+    description = "Tu biblioteca, playlists, mixes y descargas de tu servidor YTDL."
+    return {
+        "name": "YTDL",
+        "identifier": "dev.rafitolmg.ytdl",
+        "subtitle": "La app de YTDL para iPhone",
+        "description": description,
+        "iconURL": icon,
+        "website": f"https://github.com/{repo}",
+        "tintColor": "#ff2975",
+        "apps": [{
+            "name": "ytDownloader",
+            "bundleIdentifier": BUNDLE_ID,
+            "developerName": "RafitolMG",
+            "subtitle": "Tu música, de tu servidor",
+            "localizedDescription": description,
+            "iconURL": icon,
+            "tintColor": "#ff2975",
+            "category": "entertainment",
+            # Read when the source says version 2 and the user has the check on:
+            # the app declares no usage descriptions and no entitlements.
+            "appPermissions": {"entitlements": [], "privacy": {}},
+            "versions": versions,
+        }] if versions else [],
+        "news": [],
+    }
+
+
+def _etag(body: bytes) -> str:
+    return '"%s"' % hashlib.sha256(body).hexdigest()[:20]
+
+
 def _fetch(gh_etag: str | None) -> tuple[int, list | None, str | None]:
     headers = {
         "Accept": "application/vnd.github+json",
@@ -117,11 +177,14 @@ def current() -> dict | None:
         if status == 200:
             releases = parse(data if isinstance(data, list) else [])
             body = json.dumps({"desktop": releases["desktop"], "mobile": releases["mobile"]}, separators=(",", ":")).encode()
+            source = json.dumps(sidestore_source(releases["mobile_history"]), ensure_ascii=False).encode()
             _cache.update(
                 releases=releases,
                 gh_etag=gh_etag,
                 body=body,
-                etag='"%s"' % hashlib.sha256(body).hexdigest()[:20],
+                etag=_etag(body),
+                source=source,
+                source_etag=_etag(source),
             )
         _cache["checked"] = time.monotonic()
         return _cache["releases"]
@@ -136,5 +199,12 @@ def response_body() -> tuple[bytes, str] | None:
     return _cache["body"], _cache["etag"]
 
 
+def source_body() -> tuple[bytes, str] | None:
+    """The SideStore source and its ETag."""
+    if current() is None:
+        return None
+    return _cache["source"], _cache["source_etag"]
+
+
 def _reset_for_tests() -> None:
-    _cache.update(gh_etag=None, releases=None, checked=0.0, body=None, etag=None)
+    _cache.update(gh_etag=None, releases=None, checked=0.0, body=None, etag=None, source=None, source_etag=None)
