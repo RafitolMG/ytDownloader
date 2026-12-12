@@ -1,4 +1,6 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
+import { Directory, Encoding, Filesystem } from '@capacitor/filesystem'
+import { FileTransfer } from '@capacitor/file-transfer'
 
 /** Native counterpart in android/.../FileSaverPlugin.java. */
 type FileSaverPlugin = {
@@ -12,13 +14,32 @@ type FileSaverPlugin = {
 
 const FileSaver = registerPlugin<FileSaverPlugin>('FileSaver')
 
+// The plugin is Android's. On iOS the app's Documents folder is visible in the
+// Files app (UIFileSharingEnabled), so a saved file goes there.
+const isIOS = Capacitor.getPlatform() === 'ios'
+
 /** True where a browser download can't work: in the APK the page origin is
  *  https://localhost, so an <a download> pointing at the backend's host is
  *  cross-origin and silently ignored — the file never lands anywhere. */
 export const savesNatively = (): boolean => Capacitor.isNativePlatform()
 
 /** Where a saved file ends up, for user-facing copy. */
-export const SAVE_LOCATION = 'Downloads'
+export const SAVE_LOCATION = isIOS ? 'Files › ytDownloader' : 'Downloads'
+
+/** A name not taken yet in Documents: "a.mp3", then "a (1).mp3"… */
+async function freeDocumentsPath(filename: string): Promise<string> {
+  const dot = filename.lastIndexOf('.')
+  const stem = dot > 0 ? filename.slice(0, dot) : filename
+  const ext = dot > 0 ? filename.slice(dot) : ''
+  for (let i = 0; ; i++) {
+    const name = i ? `${stem} (${i})${ext}` : filename
+    try {
+      await Filesystem.stat({ path: name, directory: Directory.Documents })
+    } catch {
+      return name
+    }
+  }
+}
 
 function anchorDownload(url: string, filename: string, revoke = false) {
   const a = document.createElement('a')
@@ -41,6 +62,12 @@ export async function saveUrlToDevice(url: string, filename: string): Promise<vo
     anchorDownload(url, filename)
     return
   }
+  if (isIOS) {
+    const path = await freeDocumentsPath(filename)
+    const { uri } = await Filesystem.getUri({ path, directory: Directory.Documents })
+    await FileTransfer.downloadFile({ url, path: uri })
+    return
+  }
   await FileSaver.downloadUrl({ url, filename })
 }
 
@@ -53,6 +80,11 @@ export async function saveTextToDevice(
   if (!savesNatively()) {
     const url = URL.createObjectURL(new Blob([text], { type: mimeType }))
     anchorDownload(url, filename, true)
+    return
+  }
+  if (isIOS) {
+    const path = await freeDocumentsPath(filename)
+    await Filesystem.writeFile({ path, data: text, directory: Directory.Documents, encoding: Encoding.UTF8 })
     return
   }
   await FileSaver.saveText({ filename, text, mimeType })

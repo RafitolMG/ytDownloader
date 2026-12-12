@@ -28,19 +28,19 @@ export function resizeLimited(): boolean {
 }
 
 /** A downloaded cover as a `data:` URL for the native media session (works
- *  offline). null on web or when the track has no local cover. */
+ *  offline). null outside Android or when the track has no local cover. */
 export async function localCoverDataUrl(videoId: string): Promise<string | null> {
-  if (!Capacitor.isNativePlatform()) return null
+  if (Capacitor.getPlatform() !== 'android') return null
   const local = await readCoverDataUrl(videoId)
   return local ? fit(local) : null
 }
 
 /** A remote cover as a `data:` URL for the native media session. Native
- *  `fetch` goes through CapacitorHttp, so no CORS. null on web or on any
+ *  `fetch` goes through CapacitorHttp, so no CORS. null outside Android or on any
  *  failure — callers fall back to the plain URL, which the WebView session can
  *  still load when it's reachable. */
 export async function remoteCoverDataUrl(url: string | null): Promise<string | null> {
-  if (!Capacitor.isNativePlatform() || !url) return null
+  if (Capacitor.getPlatform() !== 'android' || !url) return null
   if (url.startsWith('data:')) return fit(url)
   try {
     const resp = await fetch(url)

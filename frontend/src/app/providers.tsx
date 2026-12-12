@@ -34,7 +34,7 @@ export function AppProviders({ children }: { children: ReactNode }) {
                 (e.g. a track that fails to load). Children get both contexts. */}
             <ToastProvider>
               <AudioPlayerProvider>
-                {Capacitor.isNativePlatform() && <AndroidAuto />}
+                {Capacitor.getPlatform() === 'android' && <AndroidAuto />}
                 {children}
               </AudioPlayerProvider>
             </ToastProvider>
