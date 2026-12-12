@@ -126,6 +126,7 @@ pub struct App {
     pub prefs: RefCell<crate::pages::prefs::PrefsState>,
     pub stats: RefCell<crate::pages::stats::StatsState>,
     pub admin: RefCell<crate::pages::admin::AdminState>,
+    pub update: RefCell<crate::update::UpdateState>,
     pub clipboard: RefCell<Option<Option<arboard::Clipboard>>>,
     toast_actions: RefCell<HashMap<i32, Box<dyn Fn(&Rc<App>)>>>,
 }
@@ -172,6 +173,7 @@ impl App {
             prefs: RefCell::default(),
             stats: RefCell::default(),
             admin: RefCell::default(),
+            update: RefCell::default(),
             clipboard: RefCell::new(None),
             toast_actions: RefCell::default(),
         });
@@ -197,6 +199,7 @@ impl App {
         app.wire_prefs(ui);
         app.wire_stats(ui);
         app.wire_admin(ui);
+        app.wire_update(ui);
         app.player_init();
         app.check_session();
         app

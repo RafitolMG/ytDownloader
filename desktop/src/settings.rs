@@ -24,11 +24,14 @@ pub struct Settings {
     pub library_sort: usize,
     #[serde(default)]
     pub recent_searches: Vec<String>,
+    /// The new version whose notice was closed: it isn't shown again.
+    #[serde(default)]
+    pub update_dismissed: String,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { server: DEFAULT_SERVER.into(), lang: "auto".into(), session: None, volume: 1.0, muted: false, liked_sort: 0, library_sort: 0, recent_searches: vec![] }
+        Settings { server: DEFAULT_SERVER.into(), lang: "auto".into(), session: None, volume: 1.0, muted: false, liked_sort: 0, library_sort: 0, recent_searches: vec![], update_dismissed: String::new() }
     }
 }
 
