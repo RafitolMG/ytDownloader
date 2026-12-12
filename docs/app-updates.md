@@ -62,7 +62,8 @@ that prefix. `sha256` comes from the `digest` GitHub keeps for each asset.
 
 An AltStore/SideStore source built from the mobile releases that have an
 `YTDL-ios.ipa`, newest first. Adding it to SideStore once is enough: SideStore
-checks it on its own and offers the update.
+checks it on its own and offers the update. How that works and what it needs
+is in [ios-sidestore.md](ios-sidestore.md).
 
 ## Clients
 
@@ -80,4 +81,5 @@ file's sha256 when the server gives one.
   APK in the background and asks to install it. Android checks that the new
   APK is signed with the same key as the installed one.
 - **iOS**: compares `mobile.build` with its `CFBundleVersion` and sends the user
-  to SideStore, which installs and re-signs it.
+  to SideStore (`sidestore://`), where the update is waiting. SideStore
+  installs and re-signs it.
