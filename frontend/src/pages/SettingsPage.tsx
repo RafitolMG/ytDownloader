@@ -2,6 +2,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { Capacitor } from '@capacitor/core'
 import { Car, Keyboard, LogOut, RefreshCw } from 'lucide-react'
+import { updatesSupported } from '@/features/appUpdate/appUpdate'
+import { UpdateSection, useAppVersion } from '@/features/appUpdate/UpdateSection'
 import { useAuth } from '@/features/auth/AuthProvider'
 import { useOffline } from '@/features/offline/OfflineProvider'
 import { NativeMedia } from '@/features/player/mediaSession'
@@ -20,6 +22,7 @@ export default function SettingsPage() {
   const off = useOffline()
   const desktop = useIsDesktop()
   const pref = useLangPref()
+  const version = useAppVersion()
   const langs: { value: LangPref; label: string }[] = [
     { value: 'auto', label: t('settings.languageAuto') },
     { value: 'es', label: 'Español' },
@@ -82,7 +85,8 @@ export default function SettingsPage() {
       <section className="settings-card">
         <h2 className="settings-heading">{t('settings.app')}</h2>
         <Row label={t('settings.backend')} value={API_BASE || t('settings.sameOrigin')} />
-        <Row label={t('settings.version')} value={__APP_VERSION__} />
+        <Row label={t('settings.version')} value={version} />
+        {updatesSupported && <UpdateSection />}
       </section>
     </div>
   )
