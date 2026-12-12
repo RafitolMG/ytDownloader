@@ -1,13 +1,12 @@
 import { Theme } from "theme.slint";
 import { T } from "i18n.slint";
 import { Icons } from "icons.slint";
-import { Session, Signup, SignupForm, SignupFields, Nav, Toasts, Toast, Player, Act, Cards, CardItem, TrackItem, QueueState, QueueRow, Rows } from "state.slint";
+import { Session, Nav, Toasts, Toast, Player, Act, Cards, CardItem, TrackItem, QueueState, QueueRow, Rows } from "state.slint";
 import { Backdrop, Sunset, Scanlines } from "widgets/backdrop.slint";
 import { Covers } from "widgets/cover.slint";
 import { Logo, Icon, Spinner } from "widgets/base.slint";
 import { Sidebar, TopBar, MobileTopBar, BottomNav, Lists, PlaylistCard } from "shell.slint";
 import { LoginPage } from "pages/login.slint";
-import { RegisterPage } from "pages/register.slint";
 import { HomePage, HomeState } from "pages/home.slint";
 import { PlayerBar, MiniPlayer } from "player.slint";
 import { QueuePanel } from "queue.slint";
@@ -26,7 +25,7 @@ import { Menu, MenuEntry, MenuHost, AddTo, AddToSheet } from "overlays.slint";
 import { PlEdit, PlaylistEditSheet, PlaylistDeleteSheet } from "playlist.slint";
 import { Upd, UpdateNotice } from "update.slint";
 
-export { Icons, Upd, Adm, AdmStat, Info, AdmUser, AdmTrack, Maint, SysCard, St, BarItem, GenreItem, Reading, Prefs, Imp, ImportSkip, YtmRow, Dls, JobItem, Cap, FormatChip, PeekTrack, ShelfData, Srch, VideoItem, Lib, PlEdit, Coll, Menu, MenuEntry, AddTo, Rows, QueueState, QueueRow, T, Theme, Session, Signup, SignupForm, SignupFields, Nav, Toasts, Toast, Backdrop, Covers, Lists, PlaylistCard, Player, Act, Cards, CardItem, TrackItem, HomeState }
+export { Icons, Upd, Adm, AdmStat, Info, AdmUser, AdmTrack, Maint, SysCard, St, BarItem, GenreItem, Reading, Prefs, Imp, ImportSkip, YtmRow, Dls, JobItem, Cap, FormatChip, PeekTrack, ShelfData, Srch, VideoItem, Lib, PlEdit, Coll, Menu, MenuEntry, AddTo, Rows, QueueState, QueueRow, T, Theme, Session, Nav, Toasts, Toast, Backdrop, Covers, Lists, PlaylistCard, Player, Act, Cards, CardItem, TrackItem, HomeState }
 
 component ToastView inherits Rectangle {
     in property <Toast> toast;
@@ -109,8 +108,7 @@ export component AppWindow inherits Window {
         HorizontalLayout { alignment: center; Logo { hero: true; } }
     }
 
-    if !Session.checking && !Session.signed-in && !Signup.open: LoginPage { }
-    if !Session.checking && !Session.signed-in && Signup.open: RegisterPage { }
+    if !Session.checking && !Session.signed-in: LoginPage { }
 
     if !Session.checking && Session.signed-in: main := Rectangle {
         // Under the web's md (768px) the phone layout: top bar, tabs at the

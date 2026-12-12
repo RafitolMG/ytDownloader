@@ -27,7 +27,6 @@ import type {
   QueueNextResponse,
   ListenOutcome,
   RecentResponse,
-  RegisterForm,
   StatsPeriod,
   StatsResponse,
   ResolutionsResponse,
@@ -145,13 +144,9 @@ function withCoverUrl<T extends { cover_url: string | null }>(p: T): T {
 
 export class ApiError extends Error {
   status: number
-  /** The server's `detail` when it's a plain string (some endpoints use it as
-   *  a machine-readable reason, e.g. `bad_code`). */
-  detail: string
-  constructor(status: number, message: string, detail = '') {
+  constructor(status: number, message: string) {
     super(message)
     this.status = status
-    this.detail = detail
   }
 }
 
@@ -199,7 +194,7 @@ async function json<T>(
     } catch {
       // body is not JSON
     }
-    throw new ApiError(res.status, `${res.status}: ${detail}`, typeof detail === 'string' ? detail : '')
+    throw new ApiError(res.status, `${res.status}: ${detail}`)
   }
   const data = await res.json()
   // Validate at the boundary when a schema is supplied — a contract drift then
@@ -296,19 +291,13 @@ export const api = {
       whoamiSchema,
     ),
 
-  /** Create a HomeAuth account and sign it in (sets the session cookie, like login). */
-  register: (form: RegisterForm) =>
-    json('/api/auth/register', { method: 'POST', body: JSON.stringify(form) }, whoamiSchema),
-
   logout: () =>
     fetch(apiUrl('/api/auth/logout'), { method: 'POST', credentials: 'include' }),
 
   whoami: () => json('/api/auth/whoami', undefined, whoamiSchema),
 
-  /** `register` is true when the backend takes sign-ups itself (POST
-   *  /api/auth/register); older ones only offer HomeAuth's own page. */
   authConfig: () =>
-    json<{ homeauth_base_url: string; register_url: string; register?: boolean }>('/api/auth/config'),
+    json<{ homeauth_base_url: string; register_url: string }>('/api/auth/config'),
 
   // ── search ──
   suggest: (q: string, hl = 'es') =>

@@ -16,7 +16,6 @@ import {
   ensureMediaToken,
   setUnauthorizedHandler,
 } from '@/shared/api/client'
-import type { RegisterForm } from '@/shared/api/types'
 
 export type AuthedUser = {
   user_id: string
@@ -28,8 +27,6 @@ type AuthState = {
   user: AuthedUser | null
   loading: boolean
   login: (usernameOrEmail: string, password: string) => Promise<void>
-  /** Create the account and sign it in, like login. */
-  register: (form: RegisterForm) => Promise<void>
   logout: () => Promise<void>
 }
 
@@ -107,31 +104,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => clearInterval(id)
   }, [user])
 
-  // Login and sign-up both end here, with the server's new session for `u`.
-  const startSession = useCallback(
-    async (u: AuthedUser) => {
+  const login = useCallback(
+    async (usernameOrEmail: string, password: string) => {
+      const u = await api.login(usernameOrEmail, password)
       // Drop any cached queries from a previous account before showing this one —
       // React Query keys aren't user-scoped, so without this a second user on a
       // shared device would briefly see the first user's library/playlists/etc.
       queryClient.clear()
-      setUser(u)
+      setUser(u as AuthedUser)
       await ensureMediaToken(true)
     },
     [setUser, queryClient],
-  )
-
-  const login = useCallback(
-    async (usernameOrEmail: string, password: string) => {
-      await startSession((await api.login(usernameOrEmail, password)) as AuthedUser)
-    },
-    [startSession],
-  )
-
-  const register = useCallback(
-    async (form: RegisterForm) => {
-      await startSession((await api.register(form)) as AuthedUser)
-    },
-    [startSession],
   )
 
   const logout = useCallback(async () => {
@@ -154,8 +137,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(null)
       queryClient.clear()
       const here = window.location.pathname + window.location.search
-      // The startup session check 401s on the sign-up page too: stay there.
-      if (!here.startsWith('/login') && !here.startsWith('/register')) {
+      if (!here.startsWith('/login')) {
         navigate('/login', { replace: true, state: { from: here } })
       }
     })
@@ -163,8 +145,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [navigate, setUser, queryClient])
 
   const value = useMemo<AuthState>(
-    () => ({ user, loading, login, register, logout }),
-    [user, loading, login, register, logout],
+    () => ({ user, loading, login, logout }),
+    [user, loading, login, logout],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

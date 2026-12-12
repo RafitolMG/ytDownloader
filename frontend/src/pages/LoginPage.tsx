@@ -1,19 +1,33 @@
-import { useState } from 'react'
-import { Link, Navigate, useLocation, useNavigate, type Location } from 'react-router-dom'
+import { useRef, useState } from 'react'
+import { Navigate, useLocation, useNavigate, type Location } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowUpRight, LogIn } from 'lucide-react'
+import { AlertTriangle, ArrowUpRight, LogIn } from 'lucide-react'
+import { Browser } from '@capacitor/browser'
+import { Capacitor } from '@capacitor/core'
 import { useAuth } from '@/features/auth/AuthProvider'
-import { FormAlert, LangSwitch, LoginField, authLinkClass, type AuthLocationState } from '@/features/auth/AuthForm'
 import { Logo } from '@/app/shell/Sidebar'
 import { Button } from '@/shared/ui/Button'
-import { useT } from '@/shared/i18n'
+import { setLangPref, useLang, useT } from '@/shared/i18n'
 import { ApiError, api } from '@/shared/api/client'
+
+type LocationState = { from?: string }
+
+/** HomeAuth's own sign-up page. In the phone apps it opens over the app (Custom
+ *  Tabs, Safari View) instead of sending the user out to the browser; closing
+ *  it leaves them on this form, ready for the new account. HomeAuth won't be
+ *  framed (frame-ancestors 'none'), and on the web a new tab is fine. */
+function openRegister(e: React.MouseEvent, url: string, back: () => void) {
+  if (!Capacitor.isNativePlatform()) return
+  e.preventDefault()
+  void Browser.removeAllListeners().then(() => Browser.addListener('browserFinished', back))
+  void Browser.open({ url, presentationStyle: 'popover', toolbarColor: '#0d0420' })
+}
 
 export default function LoginPage() {
   const t = useT()
   const { user, login, loading } = useAuth()
   const navigate = useNavigate()
-  const location = useLocation() as Location & { state: AuthLocationState | null }
+  const location = useLocation() as Location & { state: LocationState | null }
   const redirectTo = location.state?.from ?? '/'
 
   // All hooks must run unconditionally and in a stable order — keep them above
@@ -24,17 +38,13 @@ export default function LoginPage() {
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
+  const userInput = useRef<HTMLInputElement>(null)
 
-  // Asked again on every visit: an answer kept from before a server update
-  // would keep offering the old way to sign up until the app restarts.
   const authConfig = useQuery({
     queryKey: ['auth-config'],
     queryFn: api.authConfig,
-    staleTime: 0,
+    staleTime: Infinity,
   })
-  // Sign up in the app unless the server says it can't take one (a backend
-  // from before in-app sign-ups, which only offers HomeAuth's own page).
-  const externalRegister = authConfig.data && !authConfig.data.register ? authConfig.data.register_url : null
 
   // Already authenticated? Skip the form.
   if (!loading && user) return <Navigate to={redirectTo} replace />
@@ -71,6 +81,7 @@ export default function LoginPage() {
 
         <LoginField label={t('login.user')}>
           <input
+            ref={userInput}
             type="text"
             value={usernameOrEmail}
             onChange={(e) => setUsernameOrEmail(e.target.value)}
@@ -91,7 +102,12 @@ export default function LoginPage() {
           />
         </LoginField>
 
-        {err && <FormAlert>{err}</FormAlert>}
+        {err && (
+          <div role="alert" className="mb-4 flex items-center gap-3 rounded-sm border border-crit/40 bg-crit/10 px-3 py-2.5">
+            <AlertTriangle className="size-5 shrink-0 text-crit" aria-hidden />
+            <p className="min-w-0 flex-1 break-words text-sm text-ink-hi">{err}</p>
+          </div>
+        )}
 
         <Button
           type="submit"
@@ -105,17 +121,55 @@ export default function LoginPage() {
           {busy ? t('login.submitting') : t('login.submit')}
         </Button>
 
-        {externalRegister ? (
-          <a href={externalRegister} target="_blank" rel="noopener noreferrer" className={authLinkClass}>
+        {authConfig.data?.register_url && (
+          <a
+            href={authConfig.data.register_url}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={(e) => openRegister(e, authConfig.data.register_url, () => userInput.current?.focus())}
+            className="focus-vis mx-auto mt-5 flex w-fit items-center gap-1 rounded-sm text-sm font-semibold text-cool hover:underline"
+          >
             {t('login.register')} <ArrowUpRight className="inline-icon" aria-hidden />
           </a>
-        ) : (
-          <Link to="/register" state={{ from: location.state?.from, fromLogin: true } satisfies AuthLocationState} className={authLinkClass}>
-            {t('login.register')}
-          </Link>
         )}
       </form>
       <LangSwitch />
+    </div>
+  )
+}
+
+/** A field dressed like the search bar: the prompt, then what you type. */
+function LoginField({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <label className="mb-5 flex flex-col gap-1.5">
+      <span className="field-label">{label}</span>
+      <span className="login-field">
+        <span aria-hidden className="font-pixel text-2xl leading-none text-hot">
+          &gt;
+        </span>
+        {children}
+      </span>
+    </label>
+  )
+}
+
+/** The gate is the first screen a new device sees: let it switch language
+ *  before signing in. */
+function LangSwitch() {
+  const lang = useLang()
+  return (
+    <div className="mt-10 flex gap-2">
+      {(['es', 'en'] as const).map((l) => (
+        <button
+          key={l}
+          type="button"
+          onClick={() => setLangPref(l)}
+          aria-pressed={lang === l}
+          className={`focus-vis chip ${lang === l ? 'chip-on' : ''}`}
+        >
+          {l.toUpperCase()}
+        </button>
+      ))}
     </div>
   )
 }

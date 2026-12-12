@@ -27,9 +27,6 @@ pub struct WhoAmI {
 pub struct AuthConfig {
     #[serde(default)]
     pub register_url: Option<String>,
-    /// The server creates accounts itself (POST /api/auth/register).
-    #[serde(default)]
-    pub register: bool,
 }
 
 #[derive(Deserialize, Serialize, Clone, Debug, Default)]
