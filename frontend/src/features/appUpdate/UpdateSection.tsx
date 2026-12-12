@@ -27,9 +27,9 @@ export function UpdateSection() {
   const check = async () => {
     setChecking(true)
     try {
-      if ((await checkForUpdate(true)) === 'current') toast({ message: t('update.upToDate'), variant: 'success' })
+      if ((await checkForUpdate(true)) === 'current') toast({ message: t('appUpdate.upToDate'), variant: 'success' })
     } catch {
-      toast({ message: t('update.checkFailed'), variant: 'err' })
+      toast({ message: t('appUpdate.checkFailed'), variant: 'err' })
     } finally {
       setChecking(false)
     }
@@ -37,28 +37,28 @@ export function UpdateSection() {
 
   const ios = Capacitor.getPlatform() === 'ios'
   let status: string | null = null
-  if (update.kind === 'downloading') status = t('update.downloading', { version: update.release.version, pct: update.pct })
-  else if (update.kind === 'installing') status = t('update.installing', { version: update.release.version })
-  else if (update.kind === 'ready') status = t('update.ready', { version: update.release.version })
-  else if (update.kind === 'available') status = t('update.available', { version: update.release.version })
+  if (update.kind === 'downloading') status = t('appUpdate.downloading', { version: update.release.version, pct: update.pct })
+  else if (update.kind === 'installing') status = t('appUpdate.installing', { version: update.release.version })
+  else if (update.kind === 'ready') status = t('appUpdate.ready', { version: update.release.version })
+  else if (update.kind === 'available') status = t('appUpdate.available', { version: update.release.version })
 
   return (
     <div className="mt-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <span className={status ? 'text-sm text-ink-hi' : 'text-sm text-ink-lo'}>{status ?? t('update.none')}</span>
+        <span className={status ? 'text-sm text-ink-hi' : 'text-sm text-ink-lo'}>{status ?? t('appUpdate.none')}</span>
         {update.kind === 'ready' || update.kind === 'available' ? (
           <Button variant="primary" icon={<Download className="size-4" />} onClick={() => void runUpdate(t, toast)}>
-            {t(ios ? 'update.openSideStore' : update.kind === 'ready' ? 'update.install' : 'update.update')}
+            {t(ios ? 'appUpdate.openSideStore' : update.kind === 'ready' ? 'appUpdate.install' : 'appUpdate.update')}
           </Button>
         ) : (
           update.kind === 'none' && (
             <Button icon={<RefreshCw className="size-4" />} busy={checking} onClick={() => void check()}>
-              {t('update.check')}
+              {t('appUpdate.check')}
             </Button>
           )
         )}
       </div>
-      {ios && update.kind === 'available' && <p className="mt-3 text-sm leading-relaxed text-ink-lo">{t('update.sideStoreHint')}</p>}
+      {ios && update.kind === 'available' && <p className="mt-3 text-sm leading-relaxed text-ink-lo">{t('appUpdate.sideStoreHint')}</p>}
     </div>
   )
 }

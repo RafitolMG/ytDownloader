@@ -18,7 +18,7 @@ export function UpdateNotice() {
   useEffect(() => {
     if (!updatesSupported) return
     void checkForUpdate().catch(() => {})
-    onInstallFailed(() => toast({ message: t('update.failed'), variant: 'err' }))
+    onInstallFailed(() => toast({ message: t('appUpdate.failed'), variant: 'err' }))
     const sub = App.addListener('resume', () => void checkForUpdate().catch(() => {}))
     return () => void sub.then((h) => h.remove())
   }, [t, toast])
@@ -35,9 +35,9 @@ export function UpdateNotice() {
       // without storage it's said every start, which is fine
     }
     toast({
-      message: t('update.available', { version: offer }),
+      message: t('appUpdate.available', { version: offer }),
       durationMs: 12_000,
-      action: { label: t('update.update'), onClick: () => void runUpdate(t, toast) },
+      action: { label: t('appUpdate.update'), onClick: () => void runUpdate(t, toast) },
     })
   }, [offer, t, toast])
 
@@ -46,6 +46,6 @@ export function UpdateNotice() {
 
 export async function runUpdate(t: ReturnType<typeof useT>, toast: ReturnType<typeof useToast>) {
   const r = await applyUpdate()
-  if (r === 'needs-permission') toast({ message: t('update.allowInstall'), durationMs: 10_000 })
-  else if (r === 'failed') toast({ message: t('update.failed'), variant: 'err' })
+  if (r === 'needs-permission') toast({ message: t('appUpdate.allowInstall'), durationMs: 10_000 })
+  else if (r === 'failed') toast({ message: t('appUpdate.failed'), variant: 'err' })
 }
