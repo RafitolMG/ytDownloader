@@ -24,8 +24,9 @@ import { AdminPage, Adm, AdmStat, Info, AdmUser, AdmTrack, Maint, SysCard } from
 import { ShortcutsSheet } from "shortcuts.slint";
 import { Menu, MenuEntry, MenuHost, AddTo, AddToSheet } from "overlays.slint";
 import { PlEdit, PlaylistEditSheet, PlaylistDeleteSheet } from "playlist.slint";
+import { Upd, UpdateNotice } from "update.slint";
 
-export { Icons, Adm, AdmStat, Info, AdmUser, AdmTrack, Maint, SysCard, St, BarItem, GenreItem, Reading, Prefs, Imp, ImportSkip, YtmRow, Dls, JobItem, Cap, FormatChip, PeekTrack, ShelfData, Srch, VideoItem, Lib, PlEdit, Coll, Menu, MenuEntry, AddTo, Rows, QueueState, QueueRow, T, Theme, Session, Signup, SignupForm, SignupFields, Nav, Toasts, Toast, Backdrop, Covers, Lists, PlaylistCard, Player, Act, Cards, CardItem, TrackItem, HomeState }
+export { Icons, Upd, Adm, AdmStat, Info, AdmUser, AdmTrack, Maint, SysCard, St, BarItem, GenreItem, Reading, Prefs, Imp, ImportSkip, YtmRow, Dls, JobItem, Cap, FormatChip, PeekTrack, ShelfData, Srch, VideoItem, Lib, PlEdit, Coll, Menu, MenuEntry, AddTo, Rows, QueueState, QueueRow, T, Theme, Session, Signup, SignupForm, SignupFields, Nav, Toasts, Toast, Backdrop, Covers, Lists, PlaylistCard, Player, Act, Cards, CardItem, TrackItem, HomeState }
 
 component ToastView inherits Rectangle {
     in property <Toast> toast;
@@ -179,6 +180,10 @@ export component AppWindow inherits Window {
         padding-left: Theme.md ? 20px : 12px; padding-right: self.padding-left;
         padding-bottom: keys.toast-bottom;
         spacing: 8px;
+        if Upd.notice: HorizontalLayout {
+            alignment: Theme.md ? LayoutAlignment.end : LayoutAlignment.center;
+            UpdateNotice { width: Theme.md ? min(416px, self.preferred-width) : min(416px, Theme.width - 24px); }
+        }
         for t in Toasts.items: HorizontalLayout {
             alignment: Theme.md ? LayoutAlignment.end : LayoutAlignment.center;
             ToastView { toast: t; width: Theme.md ? min(416px, self.preferred-width) : min(416px, Theme.width - 24px); }

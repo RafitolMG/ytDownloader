@@ -5,6 +5,7 @@ import { Nav, Session } from "../state.slint";
 import { Button, Variant, Chip } from "../widgets/base.slint";
 import { Page, PageTitle } from "../widgets/page.slint";
 import { Avatar } from "../shell.slint";
+import { Upd } from "../update.slint";
 
 export global Prefs {
     in property <string> lang-pref: "auto";
@@ -146,6 +147,44 @@ export component SettingsPage inherits Page {
                 title: T.tr("settings.app");
                 Row { label: T.tr("settings.backend"); value: Prefs.server; }
                 Row { label: T.tr("settings.version"); value: Prefs.version; last: true; }
+                if Upd.checking || Upd.said() != "": VerticalLayout {
+                    padding-top: 8px;
+                    Hint { text: Upd.checking ? T.tr("update.checking") : Upd.said(); color: Upd.error != "" && !Upd.checking ? Theme.crit : Theme.ink-mid; }
+                }
+                if Upd.stage == "downloading": HorizontalLayout {
+                    padding-top: 10px;
+                    spacing: 12px;
+                    VerticalLayout {
+                        alignment: center;
+                        horizontal-stretch: 1;
+                        Rectangle {
+                            height: 4px;
+                            border-radius: 2px;
+                            background: #fdf4ff24;
+                            clip: true;
+                            Rectangle {
+                                x: 0;
+                                width: parent.width * Upd.pct / 100;
+                                background: @linear-gradient(90deg, Theme.violet 0%, Theme.hot 55%, Theme.cool 100%);
+                            }
+                        }
+                    }
+                    Text { text: Upd.pct + "%"; font-family: Theme.pixel; font-size: 16px; color: Theme.cool; vertical-alignment: center; }
+                }
+                Rectangle { height: 16px; }
+                FlexboxLayout {
+                    spacing: 8px;
+                    Button {
+                        text: T.tr("update.check"); icon: Icons.refresh-cw;
+                        busy: Upd.checking; enabled: !Upd.checking && Upd.stage != "downloading";
+                        clicked => { Upd.check(); }
+                    }
+                    if Upd.action() != "": Button {
+                        text: Upd.action(); variant: Variant.cool;
+                        icon: Upd.stage == "out" ? Icons.arrow-up-right : Upd.kind == "mac" ? Icons.arrow-down-to-line : Icons.rotate-ccw;
+                        clicked => { Upd.act(); }
+                    }
+                }
             }
         }
     }
