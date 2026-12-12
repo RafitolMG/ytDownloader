@@ -12,7 +12,9 @@ export type TrackArt = { url: string | null; native: string | null; local?: bool
 type Track = { video_id: string; thumbnail_url: string | null }
 type Pending = { art: Promise<TrackArt>; preview?: TrackArt; listeners: ((a: TrackArt) => void)[] }
 
-const isNative = Capacitor.isNativePlatform()
+// The data: copies are for the Android media-session plugin; iOS loads the
+// cover from its URL like the web.
+const isAndroid = Capacitor.getPlatform() === 'android'
 // From scratch a cover takes a server request plus the image download, one to
 // three seconds on the phone. So covers are kept on disk (artStore) and the
 // player asks for the neighbouring songs' while one plays.
@@ -64,9 +66,9 @@ async function resolve(t: Track, preview: (a: TrackArt) => void): Promise<TrackA
   const local = offlineIndex.getCover(vid)
   if (local) {
     const native = await localCoverDataUrl(vid)
-    if (native || !isNative) return remember(vid, { url: local, native, local: true })
+    if (native || !isAndroid) return remember(vid, { url: local, native, local: true })
   }
-  if (isNative) {
+  if (isAndroid) {
     const saved = await savedArt(vid)
     if (saved) return remember(vid, saved)
   }
@@ -100,13 +102,13 @@ async function resolve(t: Track, preview: (a: TrackArt) => void): Promise<TrackA
   const art = { url, native: full }
   // Without the server it may only be the video frame, and on the phone a
   // failed image fetch leaves the notification bare: ask again next time.
-  if (!reached || (isNative && !full)) return art
+  if (!reached || (isAndroid && !full)) return art
   if (full) void saveArt(vid, { url, native: full })
   return remember(vid, art)
 }
 
 function remember(videoId: string, art: TrackArt): TrackArt {
-  if (art.native || !isNative) {
+  if (art.native || !isAndroid) {
     done.set(videoId, art)
     if (done.size > KEEP) done.delete(done.keys().next().value!)
   }
@@ -116,7 +118,7 @@ function remember(videoId: string, art: TrackArt): TrackArt {
 /** The same YT Music cover at 544 px, the size its own apps use: Google has it
  *  cached, while the 1080 one is resized on request (~0.5 s more). */
 function smallCover(url: string | null): string | null {
-  if (!isNative || !url || !url.includes('googleusercontent.com/')) return null
+  if (!isAndroid || !url || !url.includes('googleusercontent.com/')) return null
   const small = url.replace(/=w\d+-h\d+/, '=w544-h544')
   return small === url ? null : small
 }

@@ -1,6 +1,6 @@
 [package]
 name = "ytdl-desktop"
-version = "1.0.5"
+version = "1.0.6"
 edition = "2021"
 rust-version = "1.85"
 description = "YTDL for Windows, macOS and Linux, native"
@@ -34,6 +34,8 @@ tokio-tungstenite = { version = "0.28", default-features = false, features = ["c
 rustls = { version = "0.23", default-features = false, features = ["std", "aws_lc_rs"] }
 rustls-platform-verifier = "0.7"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
+# checks the files the updater downloads
+sha2 = "0.10"
 
 [build-dependencies]
 slint-build = "1.19"

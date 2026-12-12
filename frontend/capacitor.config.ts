@@ -20,6 +20,9 @@ const config: CapacitorConfig = {
   android: {
     backgroundColor: '#0d0420',
   },
+  ios: {
+    backgroundColor: '#0d0420',
+  },
   server: {
     // App origin stays https://localhost; the backend must be reachable over
     // HTTPS (no cleartext) for cookies/media to work.

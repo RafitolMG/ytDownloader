@@ -12,7 +12,9 @@ import { Directory, Encoding, Filesystem } from '@capacitor/filesystem'
 import { FileTransfer } from '@capacitor/file-transfer'
 import type { PlaylistTrackRow } from '@/shared/api/types'
 
-const DIR = Directory.Data
+// On iOS Data is Documents, which the Files app shows (that's where saved files
+// go); there the offline copies stay in Library, out of Files and iCloud backups.
+const DIR = Capacitor.getPlatform() === 'ios' ? Directory.LibraryNoCloud : Directory.Data
 const ROOT = 'offline'
 const MANIFEST = `${ROOT}/manifest.json`
 

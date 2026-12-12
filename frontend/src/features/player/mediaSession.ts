@@ -11,7 +11,9 @@ import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor
  * and is what Android Auto browses and controls. Setting the playback state to
  * 'playing' is what starts the service, so we always push it.
  */
-const isNative = Capacitor.isNativePlatform()
+// Only the Android app has the plugin. On iOS the WebView's own
+// navigator.mediaSession drives the lock screen, as on the web.
+const isAndroid = Capacitor.getPlatform() === 'android'
 
 type Meta = {
   title: string
@@ -75,7 +77,7 @@ type NativeMediaSession = {
   addListener(e: 'skipToQueueItem', cb: (d: { id: number }) => void): Promise<PluginListenerHandle>
 }
 
-/** The native plugin; only call it when `Capacitor.isNativePlatform()`. */
+/** The native plugin; only call it in the Android app. */
 export const NativeMedia = registerPlugin<NativeMediaSession>('MediaSession')
 
 function artworkOf(url?: string | null) {
@@ -116,7 +118,7 @@ export function msSetMetadata(m: Meta | null): void {
         })
       : null
   }
-  if (isNative && m) {
+  if (isAndroid && m) {
     void NativeMedia.setMetadata({
       title: m.title,
       artist: m.artist,
@@ -128,7 +130,7 @@ export function msSetMetadata(m: Meta | null): void {
 
 export function msSetPlaybackState(state: 'playing' | 'paused' | 'none'): void {
   if (hasWebMS) navigator.mediaSession.playbackState = state
-  if (isNative) void NativeMedia.setPlaybackState({ playbackState: state })
+  if (isAndroid) void NativeMedia.setPlaybackState({ playbackState: state })
 }
 
 export function msSetActionHandler(
@@ -143,7 +145,7 @@ export function msSetActionHandler(
       // (e.g. seekto on older Safari) — degrade gracefully rather than crash.
     }
   }
-  if (isNative) {
+  if (isAndroid) {
     if (handler) void NativeMedia.setActionHandler({ action }, (d) => handler(d))
     else void NativeMedia.removeActionHandler({ action })
   }
@@ -162,10 +164,10 @@ export function msSetPosition(durationSec: number, positionSec: number, playing:
   if (hasWebMS && navigator.mediaSession.setPositionState) {
     navigator.mediaSession.setPositionState(state)
   }
-  if (isNative) void NativeMedia.setPositionState(state)
+  if (isAndroid) void NativeMedia.setPositionState(state)
 }
 
 /** What's coming up, for Android Auto's queue view. Native only. */
 export function msSetQueue(items: CarQueueItem[], activeId: number | null): void {
-  if (isNative) void NativeMedia.setQueue({ items, activeId })
+  if (isAndroid) void NativeMedia.setQueue({ items, activeId })
 }

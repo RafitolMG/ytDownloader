@@ -1,23 +1,41 @@
 # Android release & signing
 
-How to build a signed release APK, and how to set up + **back up** the signing
-keystore. `applicationId` is `com.rafitol.ytdownloader`.
+How the release APK is built and signed, and how to set up + **back up** the
+signing key. `applicationId` is `com.rafitol.ytdownloader`.
 
 > ⚠️ **Losing the keystore = you can never update the app again.** A new keystore
 > produces a different signature, which Android (and any store) rejects as a
 > different app. Back it up the moment you create it (see below).
 
-## 1. Build the web assets for native
+## 1. Releasing
 
-Always use the capacitor mode — a plain `npm run build` ships a config that
-breaks login (HTML-as-JSON error) on device:
+1. Set the new `version` in `frontend/package.json` (`X.Y.Z`, `Y` and `Z` under
+   100). `app/build.gradle` takes `versionName` from there and makes
+   `versionCode` `X*10000 + Y*100 + Z`; there's nothing to edit in Gradle.
+2. Commit, tag `mobile-vX.Y.Z` and push the tag.
 
-```sh
-cd frontend
-npm run cap:sync   # = build:mobile (mode capacitor, loads VITE_API_BASE) + cap sync
-```
+`.github/workflows/mobile.yml` checks that the tag matches `package.json`,
+builds the web assets with `npm run build:mobile`, runs `cap sync`, builds the
+release APK signed with the key in the repo secrets, checks it with
+`apksigner verify` and publishes it as `YTDL-android.apk` in the release (see
+`docs/app-updates.md`). The installed apps find it on their own.
 
-## 2. Create the keystore (once)
+Pushes and PRs that touch the native project run the same job: signed when the
+secrets are there, unsigned when they aren't (PRs from forks), just to check that
+it builds.
+
+## 2. The signing key
+
+There is no release keystore yet. The APKs installed so far are signed with the
+debug key in `~/.config/.android/debug.keystore` (cert SHA-256
+`FE:B5:23:7D:72:A9:F4:01:…`, `C=US, O=Android, CN=Android Debug`, alias
+`androiddebugkey`, passwords `android`; not `~/.android/debug.keystore`, which is
+a different key). Android only installs an update signed with the same key as the
+installed app, so either that debug key goes into the secrets and the installed
+apps keep updating themselves, or a new keystore is created (below) and each
+installed app has to be uninstalled once and installed again from `/app`.
+
+### Create a keystore
 
 ```sh
 keytool -genkey -v \
@@ -32,9 +50,35 @@ elsewhere). Immediately copy it to at least two durable locations (password
 manager attachment, encrypted backup, etc.) and record the store/key passwords
 and the alias next to it.
 
-## 3. Wire signing into Gradle (once)
+### Put it in the repo secrets
 
-Create `frontend/android/keystore.properties` (gitignored):
+```sh
+base64 -w0 ytdownloader-release.jks | gh secret set ANDROID_KEYSTORE_BASE64
+gh secret set ANDROID_KEYSTORE_PASSWORD   # prompts for the value
+gh secret set ANDROID_KEY_ALIAS
+gh secret set ANDROID_KEY_PASSWORD
+```
+
+The workflow decodes the keystore into the runner's temp dir and writes
+`keystore.properties` there for Gradle. A `mobile-v*` tag without these four
+secrets fails instead of publishing an unsigned APK.
+
+## 3. Building locally
+
+```sh
+cd frontend
+npm run cap:sync   # = build:mobile (mode capacitor, loads VITE_API_BASE) + cap sync
+cd android
+./gradlew assembleRelease   # JDK 21
+```
+
+Always use the capacitor mode — a plain `npm run build` ships a config that
+breaks login (HTML-as-JSON error) on device.
+
+With `frontend/android/keystore.properties` (gitignored) the APK comes out signed
+as `app/build/outputs/apk/release/app-release.apk`; without it, unsigned as
+`app-release-unsigned.apk`. A relative `storeFile` is relative to
+`frontend/android/`.
 
 ```properties
 storeFile=/absolute/path/to/ytdownloader-release.jks
@@ -43,71 +87,32 @@ keyAlias=ytdownloader
 keyPassword=…
 ```
 
-Then add a signing config to `frontend/android/app/build.gradle`. The guard keeps
-debug builds working when the properties file is absent (e.g. in CI):
+`-PappVersion=1.2.3` builds as another version without touching `package.json`,
+e.g. to test an update.
 
-```gradle
-// above android { … }
-def keystorePropsFile = rootProject.file("keystore.properties")
-def keystoreProps = new Properties()
-if (keystorePropsFile.exists()) {
-    keystoreProps.load(new FileInputStream(keystorePropsFile))
-}
+## 4. Updates on the phone
 
-android {
-    signingConfigs {
-        release {
-            if (keystorePropsFile.exists()) {
-                storeFile file(keystoreProps['storeFile'])
-                storePassword keystoreProps['storePassword']
-                keyAlias keystoreProps['keyAlias']
-                keyPassword keystoreProps['keyPassword']
-            }
-        }
-    }
-    buildTypes {
-        release {
-            if (keystorePropsFile.exists()) {
-                signingConfig signingConfigs.release
-            }
-            // already in the repo's build.gradle:
-            // minifyEnabled true / shrinkResources true
-        }
-    }
-}
-```
+The app downloads the new APK into its cache and installs it with
+PackageInstaller (`AppUpdaterPlugin.java`). The first time, the user has to allow
+YTDL to install apps; the plugin opens that settings screen. From then on,
+Android 12+ updates it without asking as long as the new APK targets a recent
+enough SDK (34+ on Android 16) and it isn't the second update in 30 seconds;
+otherwise the system shows its usual "Do you want to update this app?". On phones
+with Google Play Protect, a new APK Google hasn't seen may get Play Protect's "App
+scan recommended" first ("More details" → "Install without scanning").
 
-## 4. Build the signed APK
-
-```sh
-cd frontend/android
-./gradlew assembleRelease
-# → app/build/outputs/apk/release/app-release.apk
-```
-
-## 5. Bump the version before each release
-
-In `frontend/android/app/build.gradle`, increment `versionCode` (integer, must go
-up every release) and set a human `versionName`:
-
-```gradle
-versionCode 2
-versionName "1.1"
-```
+To test it, debug builds also download over plain http, so an emulator can fetch
+the APK from the host at `10.0.2.2`.
 
 ## Notes
 
 - Release builds run R8 (`minifyEnabled` + `shrinkResources`): the APK drops
   from ~4.0 MB to ~1.8 MB. Capacitor finds plugins by reflection, so
   `app/proguard-rules.pro` keeps every plugin class; a new native plugin from a
-  package outside `com.getcapacitor`, `com.capacitorjs`, `io.ionic` or
-  `io.github.jofr` needs its own `-keep` line there, or it fails at runtime only
-  in release builds.
+  package outside `com.rafitol.ytdownloader`, `com.getcapacitor`,
+  `com.capacitorjs`, `io.ionic` or `io.github.jofr` needs its own `-keep` line
+  there, or it fails at runtime only in release builds.
 - Offline audio (`files/offline/`) is excluded from Android backup and device
   transfer (`res/xml/backup_rules.xml`, `data_extraction_rules.xml`).
-
-- The manifest declares only `INTERNET` + the two foreground-service permissions
-  the media-session plugin needs — keep it minimal.
+- Each permission in the manifest says why it's there — keep it minimal.
 - `androidScheme: 'https'` means no cleartext traffic; the backend must be HTTPS.
-- There is currently no automated APK build in CI (the keystore can't live
-  there). Releases are built locally with the steps above.

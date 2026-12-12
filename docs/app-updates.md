@@ -1,0 +1,88 @@
+# App releases and updates
+
+Every app finds out about new versions from its own server, never from GitHub
+directly: the backend reads the repo's releases once in a while and hands the
+apps a small JSON with what's current. One request every few hours per app,
+answered with a 304 almost every time.
+
+## Releases
+
+| Tag | Workflow | Files | Marked Latest |
+|---|---|---|---|
+| `desktop-vX.Y.Z` | `desktop.yml` | `YTDL-windows-x64-setup.exe`, `YTDL-macos-universal.dmg`, `YTDL-linux-x86_64.AppImage`, `YTDL-linux-amd64.deb`, `YTDL-linux-x86_64.rpm` | yes |
+| `mobile-vX.Y.Z` | `mobile.yml` | `YTDL-android.apk`, `YTDL-ios.ipa` | no |
+
+Mobile releases are published with `--latest=false`: the `/app` page links to
+`releases/latest/download/<file>` for the desktop builds, and a mobile release
+taking Latest would break those links.
+
+The tag has to match the version in the code, as the desktop one already does:
+`desktop/Cargo.toml` for desktop, `frontend/package.json` for mobile.
+
+Mobile build number: `X*10000 + Y*100 + Z` (`1.2.3` → `10203`). It is the
+Android `versionCode` and the iOS `CFBundleVersion`, and it's what the apps
+compare, so `Y` and `Z` stay under 100.
+
+## `GET /api/app/releases`
+
+Public, no session. `ETag` + `Cache-Control: public, max-age=300`; a request
+with a matching `If-None-Match` gets an empty 304.
+
+```json
+{
+  "desktop": {
+    "version": "1.0.5",
+    "published_at": "2026-12-11T18:43:21Z",
+    "page": "https://github.com/RafitolMG/ytDownloader/releases/tag/desktop-v1.0.5",
+    "notes": "release body, markdown",
+    "files": {
+      "YTDL-windows-x64-setup.exe": {
+        "url": "https://github.com/RafitolMG/ytDownloader/releases/download/desktop-v1.0.5/YTDL-windows-x64-setup.exe",
+        "size": 10485760,
+        "sha256": "64 hex chars, or null"
+      }
+    }
+  },
+  "mobile": {
+    "version": "1.1.0",
+    "build": 10100,
+    "published_at": "…",
+    "page": "…",
+    "notes": "…",
+    "files": { "YTDL-android.apk": { "url": "…", "size": 0, "sha256": "…" }, "YTDL-ios.ipa": { "url": "…", "size": 0, "sha256": "…" } }
+  }
+}
+```
+
+`desktop` or `mobile` is `null` when there's no release of that kind yet. Each
+one is the newest published (not draft, not prerelease) release whose tag has
+that prefix. `sha256` comes from the `digest` GitHub keeps for each asset.
+
+## `GET /api/app/sidestore.json`
+
+An AltStore/SideStore source built from the mobile releases that have an
+`YTDL-ios.ipa`, newest first. Adding it to SideStore once is enough: SideStore
+checks it on its own and offers the update. How that works and what it needs
+is in [ios-sidestore.md](ios-sidestore.md).
+
+## Clients
+
+All of them check at start and then at most every 6 hours, keeping the last
+`ETag` and body. They only download from
+`https://github.com/RafitolMG/ytDownloader/releases/download/`, and check the
+file's sha256 when the server gives one.
+
+- **Desktop**: compares `desktop.version` with its own. The AppImage downloads
+  the new one next to itself and swaps it in, so the next start is already the
+  new version. Windows downloads the installer and runs it silently when the
+  user agrees to restart. macOS downloads the .dmg and opens it. A .deb or .rpm
+  install can't replace itself, so it just links to the download.
+- **Android**: compares `mobile.build` with its `versionCode`, downloads the
+  APK in the background and installs it when the user taps Install. Android
+  checks that the new APK is signed with the same key as the installed one.
+  Once the user has allowed YTDL to install apps, Android 12+ lets it update
+  itself without the system dialog (the app just closes and is replaced);
+  Play Protect may still ask to scan an APK it hasn't seen.
+- **iOS**: compares `mobile.build` with its `CFBundleVersion` and sends the user
+  to SideStore (`sidestore://`), where the update is waiting. SideStore
+  installs and re-signs it.

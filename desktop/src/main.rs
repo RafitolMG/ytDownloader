@@ -13,6 +13,7 @@ mod model;
 mod pages;
 mod player;
 mod settings;
+mod update;
 mod warm;
 
 slint::include_modules!();
