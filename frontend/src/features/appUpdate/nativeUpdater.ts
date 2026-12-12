@@ -1,5 +1,6 @@
 import { registerPlugin, type PluginListenerHandle } from '@capacitor/core'
 
+/** Native counterpart in android/.../AppUpdaterPlugin.java. Android only. */
 export interface AppUpdaterPlugin {
   /** Downloads the APK into the app's cache (no permission needed). Reuses a finished download
    *  of the same version whose sha256 matches. Rejects on network error or sha256 mismatch. */
