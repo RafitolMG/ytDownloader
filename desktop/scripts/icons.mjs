@@ -13,7 +13,7 @@ const ICONS = `AlertTriangle ArrowDown ArrowDownToLine ArrowLeft ArrowRight Arro
   BarChart3 ChartColumn Check CheckCircle2 ChevronDown ChevronLeft ChevronRight CircleAlert CircleCheck
   CloudDownload Compass Cookie Database Disc3 Download Ellipsis FileDown FileUp GripVertical HardDrive
   Heart HeartOff History House ImageOff ImagePlus Inbox Info Keyboard Library Link2 ListEnd ListMusic
-  ListPlus ListStart LoaderCircle Lock LogIn LogOut UserPlus Maximize2 Mic2 MicVocal MonitorDown Moon Pause Pencil
+  ListPlus ListStart LoaderCircle Lock LogIn LogOut Maximize2 Mic2 MicVocal MonitorDown Moon Pause Pencil
   Play Plus Radio RefreshCw Repeat Repeat1 RotateCcw Search Settings Share2 Shield Shuffle SkipBack
   SkipForward SlidersHorizontal Sparkles Tags Trash2 TriangleAlert UserRound Volume1 Volume2 VolumeX
   Wand2 WifiOff X Minimize2`.split(/\s+/)

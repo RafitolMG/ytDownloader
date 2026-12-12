@@ -8,7 +8,6 @@ held only in the server-side `sessions` table.
 from __future__ import annotations
 
 import logging
-import re
 import secrets
 import threading
 import time
@@ -33,13 +32,6 @@ _login_limiter = rate_limit.SlidingWindowLimiter(
 )
 _login_global_limiter = rate_limit.SlidingWindowLimiter(
     config.LOGIN_RATELIMIT_GLOBAL_MAX, config.LOGIN_RATELIMIT_WINDOW_SEC
-)
-
-# Sign-ups need HomeAuth's current access code, six digits that rotate every
-# few minutes. One shared cap keeps this endpoint from becoming a way to guess
-# it: HomeAuth sees every request come from here, so it can't tell clients apart.
-_register_limiter = rate_limit.SlidingWindowLimiter(
-    config.REGISTER_RATELIMIT_MAX, config.REGISTER_RATELIMIT_WINDOW_SEC
 )
 
 # Identifiers that have completed a login on this process. They are exempt from
@@ -71,37 +63,6 @@ class LoginRequest(BaseModel):
     password: str
 
 
-class RegisterRequest(BaseModel):
-    username: str = ""
-    name: str = ""
-    surname: str = ""
-    email: str = ""
-    password: str = ""
-    code: str = ""
-
-
-_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-
-
-def _register_problems(body: RegisterRequest) -> list[str]:
-    """The fields HomeAuth would refuse, checked here first (same limits) so a
-    typo costs neither an upstream call nor one of the shared attempts."""
-    bad = []
-    if not 3 <= len(body.username.strip()) <= 50:
-        bad.append("username")
-    if not 1 <= len(body.name.strip()) <= 100:
-        bad.append("name")
-    if not 1 <= len(body.surname.strip()) <= 100:
-        bad.append("surname")
-    if len(body.email.strip()) > 255 or not _EMAIL.match(body.email.strip()):
-        bad.append("email")
-    if not 8 <= len(body.password) <= 100:
-        bad.append("password")
-    if not re.fullmatch(r"\d{6}", body.code.strip()):
-        bad.append("code")
-    return bad
-
-
 class WhoAmIResponse(BaseModel):
     user_id: str
     username: str
@@ -129,20 +90,6 @@ def _set_session_cookie(response: Response, session_id: str) -> None:
         secure=config.SESSION_COOKIE_SECURE,
         samesite=config.SESSION_COOKIE_SAMESITE,
     )
-
-
-def _start_session(response: Response, result: homeauth.AuthResult) -> None:
-    session_id = _new_session_id()
-    db.create_session(
-        session_id=session_id,
-        user_id=result.user_id,
-        username=result.username,
-        role=result.role,
-        access_token=result.access_token,
-        refresh_cookie=result.refresh_cookie,
-        access_expires_at=_expires_at(result.expires_in),
-    )
-    _set_session_cookie(response, session_id)
 
 
 def _clear_session_cookie(response: Response) -> None:
@@ -202,53 +149,19 @@ def login(body: LoginRequest, response: Response):
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="invalid credentials") from e
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(e)) from e
 
-    _start_session(response, result)
+    session_id = _new_session_id()
+    db.create_session(
+        session_id=session_id,
+        user_id=result.user_id,
+        username=result.username,
+        role=result.role,
+        access_token=result.access_token,
+        refresh_cookie=result.refresh_cookie,
+        access_expires_at=_expires_at(result.expires_in),
+    )
+    _set_session_cookie(response, session_id)
     _remember_account(ident)
     log.info("login user=%s role=%s", result.user_id, result.role)
-    return WhoAmIResponse(user_id=result.user_id, username=result.username, role=result.role)
-
-
-@router.post("/register", response_model=WhoAmIResponse, status_code=status.HTTP_201_CREATED)
-def register(body: RegisterRequest, response: Response):
-    """
-    Create a HomeAuth account from inside the app and sign it in, like /login.
-    Errors carry a short reason the client turns into a message:
-    `invalid:<field,...>`, `bad_code`, `username_taken`, `email_taken`.
-    """
-    bad = _register_problems(body)
-    if bad:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="invalid:" + ",".join(bad))
-    ok, retry = _register_limiter.check("*")
-    if not ok:
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="too many sign-up attempts — try again in a moment",
-            headers={"Retry-After": str(retry)},
-        )
-    try:
-        result = homeauth.register(
-            username=body.username.strip(),
-            name=body.name.strip(),
-            surname=body.surname.strip(),
-            email=body.email.strip(),
-            password=body.password,
-            code=body.code.strip(),
-        )
-    except homeauth.HomeAuthError as e:
-        if e.unreachable:
-            raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="auth service unreachable") from e
-        if e.reason == "bad_code":
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="bad_code") from e
-        if e.reason in ("username_taken", "email_taken"):
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=e.reason) from e
-        if e.reason == "invalid":
-            detail = "invalid:" + ",".join(sorted(e.fields)) if e.fields else "invalid"
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=detail) from e
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(e)) from e
-
-    _start_session(response, result)
-    _remember_account(body.username.strip().lower())
-    log.info("register user=%s", result.user_id)
     return WhoAmIResponse(user_id=result.user_id, username=result.username, role=result.role)
 
 
@@ -307,9 +220,6 @@ def auth_config():
     return {
         "homeauth_base_url": config.HOMEAUTH_PUBLIC_URL,
         "register_url": f"{config.HOMEAUTH_PUBLIC_URL}/register",
-        # Accounts are created in the app itself (POST /api/auth/register);
-        # register_url stays for clients from before that.
-        "register": True,
     }
 
 

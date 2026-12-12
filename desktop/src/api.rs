@@ -32,10 +32,6 @@ impl ApiError {
     pub fn offline(&self) -> bool {
         self.status == 0
     }
-    /// The server's `detail`, without the status in front.
-    pub fn detail(&self) -> &str {
-        self.message.strip_prefix(&format!("{}: ", self.status)).unwrap_or(&self.message)
-    }
 }
 
 pub type Result<T> = std::result::Result<T, ApiError>;
@@ -127,10 +123,6 @@ impl Api {
     }
     pub async fn login(&self, user: &str, password: &str) -> Result<WhoAmI> {
         self.post("/api/auth/login", json!({ "usernameOrEmail": user, "password": password })).await
-    }
-    /// A new account, signed in like after `login` (the cookie comes back too).
-    pub async fn register(&self, form: Value) -> Result<WhoAmI> {
-        self.post("/api/auth/register", form).await
     }
     pub async fn logout(&self) -> Result<Value> {
         self.call(Method::POST, "/api/auth/logout", None).await

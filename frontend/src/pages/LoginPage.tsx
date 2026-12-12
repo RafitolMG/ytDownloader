@@ -1,19 +1,20 @@
 import { useState } from 'react'
-import { Link, Navigate, useLocation, useNavigate, type Location } from 'react-router-dom'
+import { Navigate, useLocation, useNavigate, type Location } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowUpRight, LogIn } from 'lucide-react'
+import { AlertTriangle, ArrowUpRight, LogIn } from 'lucide-react'
 import { useAuth } from '@/features/auth/AuthProvider'
-import { FormAlert, LangSwitch, LoginField, authLinkClass, type AuthLocationState } from '@/features/auth/AuthForm'
 import { Logo } from '@/app/shell/Sidebar'
 import { Button } from '@/shared/ui/Button'
-import { useT } from '@/shared/i18n'
+import { setLangPref, useLang, useT } from '@/shared/i18n'
 import { ApiError, api } from '@/shared/api/client'
+
+type LocationState = { from?: string }
 
 export default function LoginPage() {
   const t = useT()
   const { user, login, loading } = useAuth()
   const navigate = useNavigate()
-  const location = useLocation() as Location & { state: AuthLocationState | null }
+  const location = useLocation() as Location & { state: LocationState | null }
   const redirectTo = location.state?.from ?? '/'
 
   // All hooks must run unconditionally and in a stable order — keep them above
@@ -25,16 +26,11 @@ export default function LoginPage() {
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
 
-  // Asked again on every visit: an answer kept from before a server update
-  // would keep offering the old way to sign up until the app restarts.
   const authConfig = useQuery({
     queryKey: ['auth-config'],
     queryFn: api.authConfig,
-    staleTime: 0,
+    staleTime: Infinity,
   })
-  // Sign up in the app unless the server says it can't take one (a backend
-  // from before in-app sign-ups, which only offers HomeAuth's own page).
-  const externalRegister = authConfig.data && !authConfig.data.register ? authConfig.data.register_url : null
 
   // Already authenticated? Skip the form.
   if (!loading && user) return <Navigate to={redirectTo} replace />
@@ -91,7 +87,12 @@ export default function LoginPage() {
           />
         </LoginField>
 
-        {err && <FormAlert>{err}</FormAlert>}
+        {err && (
+          <div role="alert" className="mb-4 flex items-center gap-3 rounded-sm border border-crit/40 bg-crit/10 px-3 py-2.5">
+            <AlertTriangle className="size-5 shrink-0 text-crit" aria-hidden />
+            <p className="min-w-0 flex-1 break-words text-sm text-ink-hi">{err}</p>
+          </div>
+        )}
 
         <Button
           type="submit"
@@ -105,17 +106,54 @@ export default function LoginPage() {
           {busy ? t('login.submitting') : t('login.submit')}
         </Button>
 
-        {externalRegister ? (
-          <a href={externalRegister} target="_blank" rel="noopener noreferrer" className={authLinkClass}>
+        {authConfig.data?.register_url && (
+          <a
+            href={authConfig.data.register_url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="focus-vis mx-auto mt-5 flex w-fit items-center gap-1 rounded-sm text-sm font-semibold text-cool hover:underline"
+          >
             {t('login.register')} <ArrowUpRight className="inline-icon" aria-hidden />
           </a>
-        ) : (
-          <Link to="/register" state={{ from: location.state?.from, fromLogin: true } satisfies AuthLocationState} className={authLinkClass}>
-            {t('login.register')}
-          </Link>
         )}
       </form>
       <LangSwitch />
+    </div>
+  )
+}
+
+/** A field dressed like the search bar: the prompt, then what you type. */
+function LoginField({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <label className="mb-5 flex flex-col gap-1.5">
+      <span className="field-label">{label}</span>
+      <span className="login-field">
+        <span aria-hidden className="font-pixel text-2xl leading-none text-hot">
+          &gt;
+        </span>
+        {children}
+      </span>
+    </label>
+  )
+}
+
+/** The gate is the first screen a new device sees: let it switch language
+ *  before signing in. */
+function LangSwitch() {
+  const lang = useLang()
+  return (
+    <div className="mt-10 flex gap-2">
+      {(['es', 'en'] as const).map((l) => (
+        <button
+          key={l}
+          type="button"
+          onClick={() => setLangPref(l)}
+          aria-pressed={lang === l}
+          className={`focus-vis chip ${lang === l ? 'chip-on' : ''}`}
+        >
+          {l.toUpperCase()}
+        </button>
+      ))}
     </div>
   )
 }

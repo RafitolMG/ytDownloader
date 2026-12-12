@@ -27,21 +27,10 @@ _REFRESH_COOKIE_NAME = "homeauth_refresh"
 class HomeAuthError(Exception):
     """Raised when HomeAuth refuses or is unreachable. Translates to 401/503."""
 
-    def __init__(
-        self,
-        message: str,
-        *,
-        status_code: int | None = None,
-        unreachable: bool = False,
-        reason: str | None = None,
-        fields: dict[str, str] | None = None,
-    ):
+    def __init__(self, message: str, *, status_code: int | None = None, unreachable: bool = False):
         super().__init__(message)
         self.status_code = status_code
         self.unreachable = unreachable
-        # Registration only: what was wrong, for the client to say so.
-        self.reason = reason
-        self.fields = fields or {}
 
 
 @dataclass(frozen=True)
@@ -102,39 +91,6 @@ def login(username_or_email: str, password: str) -> AuthResult:
     if resp.status_code >= 400:
         raise HomeAuthError(f"auth service error: {resp.status_code}", status_code=resp.status_code)
     return _result_from_auth_response(resp)
-
-
-def register(*, username: str, name: str, surname: str, email: str, password: str, code: str) -> AuthResult:
-    """Create an account. HomeAuth only lets it through with the current access
-    code (it rotates every few minutes) and signs the new user in straight away."""
-    try:
-        with _client() as cli:
-            resp = cli.post(
-                "/auth/register",
-                json={"username": username, "name": name, "surname": surname, "email": email, "password": password},
-                headers={"X-MFA-Code": code},
-            )
-    except httpx.RequestError as e:
-        log.warning("HomeAuth unreachable on register: %s", e)
-        raise HomeAuthError("auth service unreachable", unreachable=True) from e
-
-    if resp.status_code < 400:
-        return _result_from_auth_response(resp)
-    try:
-        body = resp.json()
-    except ValueError:
-        body = {}
-    message = str(body.get("message") or "")
-    if resp.status_code == 403:
-        raise HomeAuthError("invalid access code", status_code=403, reason="bad_code")
-    if resp.status_code == 409:
-        # HomeAuth says which one in plain words: "Username/Email already in use".
-        reason = "email_taken" if message.lower().startswith("email") else "username_taken"
-        raise HomeAuthError(message or "account already exists", status_code=409, reason=reason)
-    if resp.status_code == 400:
-        fields = {str(k): str(v) for k, v in (body.get("fieldErrors") or {}).items()}
-        raise HomeAuthError("invalid registration", status_code=400, reason="invalid", fields=fields)
-    raise HomeAuthError(f"auth service error: {resp.status_code}", status_code=resp.status_code)
 
 
 def refresh(refresh_cookie_value: str) -> AuthResult:
